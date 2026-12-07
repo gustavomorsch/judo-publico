@@ -1,0 +1,814 @@
+import { eq, sql } from 'drizzle-orm'
+import { afterEach, describe, expect, it } from 'vitest'
+import { DEMO_IDS, semearEspacosDemo } from '../../scripts/seed-demo.ts'
+import { compromissos, grupos } from '../../src/blocos/agenda'
+import { assinaturas, cobrancaItens, cobrancas, ofertas, pausas, recebimentos, regrasPeriodo } from '../../src/blocos/dinheiro'
+import { alertasOperacao, avisosRecebidos, espacos, gerarId, tarefas, TIPO_TAREFA_BATIMENTO } from '../../src/blocos/nucleo'
+import { extrairCodigoErroBanco } from '../../src/servidor/banco'
+import {
+  comTransacaoNoBanco,
+  comTransacaoPublicaSemLinkNoBanco,
+  comTransacaoSistemaNoBanco,
+  comTransacaoSistemaSemEspacoNoBanco,
+} from '../../src/servidor/transacao'
+import { comBancoAuthNoBanco } from '../../src/servidor/autenticacao'
+import { prepararBanco, type BancoTeste } from '../banco/preparar'
+import { CENARIO_DEMO } from './motor'
+
+async function esperarErroPg(fn: () => Promise<unknown>, codigoEsperado: string) {
+  let capturado: unknown
+  try {
+    await fn()
+  } catch (erro) {
+    capturado = erro
+  }
+  expect(capturado).toBeDefined()
+  expect(extrairCodigoErroBanco(capturado)).toBe(codigoEsperado)
+}
+
+describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
+  let banco: BancoTeste | undefined
+
+  afterEach(async () => {
+    if (banco) {
+      await banco.fechar()
+      banco = undefined
+    }
+  })
+
+  it('garante que app_sistema não tem BYPASSRLS, login ou posse de tabelas, e não tem nenhuma permissão em auth ou em outras tabelas de public', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+
+    const papel = await banco.db.execute<{ rolbypassrls: boolean; rolsuper: boolean; rolcanlogin: boolean }>(
+      sql`select rolbypassrls, rolsuper, rolcanlogin from pg_catalog.pg_roles where rolname = 'app_sistema'`,
+    )
+    expect(papel.rows).toEqual([{ rolbypassrls: false, rolsuper: false, rolcanlogin: false }])
+
+    const tabelasDonoSistema = await banco.db.execute<{ tablename: string }>(
+      sql`select tablename from pg_catalog.pg_tables where tableowner = 'app_sistema'`,
+    )
+    expect(tabelasDonoSistema.rows).toEqual([])
+
+    const permissoesAuth = await banco.db.execute<{
+      tabela: string
+      sel: boolean
+      ins: boolean
+      upd: boolean
+      del: boolean
+    }>(
+      sql`
+        select
+          c.relname as tabela,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'SELECT') as sel,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'INSERT') as ins,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'UPDATE') as upd,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'DELETE') as del
+        from pg_catalog.pg_class c
+        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'auth' and c.relkind in ('r', 'p')
+      `,
+    )
+    expect(permissoesAuth.rows.length).toBeGreaterThan(0)
+    for (const linha of permissoesAuth.rows) {
+      expect(linha).toMatchObject({ sel: false, ins: false, upd: false, del: false })
+    }
+
+    const permissoesOutrasPublic = await banco.db.execute<{
+      tabela: string
+      sel: boolean
+      ins: boolean
+      upd: boolean
+      del: boolean
+    }>(
+      sql`
+        select
+          c.relname as tabela,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'SELECT') as sel,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'INSERT') as ins,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'UPDATE') as upd,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'DELETE') as del
+        from pg_catalog.pg_class c
+        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public'
+          and c.relkind in ('r', 'p')
+          and c.relname not in ('tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'regras_periodo', 'pausas')
+      `,
+    )
+    expect(permissoesOutrasPublic.rows.map((r) => r.tabela).sort()).toEqual([
+      'aceites',
+      'acessos_suporte',
+      'acordos',
+      'alocacoes',
+      'contratos_equipe',
+      'demo_marcacoes',
+      'descontos',
+      'importacoes',
+      'leituras_saude',
+      'links_acesso',
+      'locais',
+      'membros',
+      'niveis',
+      'observacoes',
+      'organizacoes',
+      'pedidos_titular',
+      'pessoas',
+      'precos_oferta',
+      'presencas',
+      'presencas_ligacoes',
+      'progressoes',
+      'recebimentos',
+      'relacoes',
+      'termo_versoes',
+      'termos',
+      'vinculos',
+    ])
+    for (const linha of permissoesOutrasPublic.rows) {
+      expect(linha).toMatchObject({ sel: false, ins: false, upd: false, del: false })
+    }
+
+    // Privilégios mínimos de app_sistema em espacos, grupos, compromissos (AGD.4),
+    // assinaturas (DIN.4), ofertas, cobrancas e cobranca_itens (DIN.7).
+    const permissoesAgendaSistema = await banco.db.execute<{
+      tabela: string
+      sel: boolean
+      ins: boolean
+      upd: boolean
+      del: boolean
+      trunc: boolean
+    }>(
+      sql`
+        select
+          c.relname as tabela,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'SELECT') as sel,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'INSERT') as ins,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'UPDATE') as upd,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'DELETE') as del,
+          pg_catalog.has_table_privilege('app_sistema', c.oid, 'TRUNCATE') as trunc
+        from pg_catalog.pg_class c
+        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public'
+          and c.relname in ('assinaturas', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'ofertas', 'pausas', 'regras_periodo')
+        order by c.relname
+      `,
+    )
+    expect(permissoesAgendaSistema.rows).toEqual([
+      { tabela: 'assinaturas', sel: true, ins: true, upd: true, del: false, trunc: false },
+      { tabela: 'cobranca_itens', sel: true, ins: true, upd: false, del: false, trunc: false },
+      { tabela: 'cobrancas', sel: true, ins: true, upd: true, del: false, trunc: false },
+      { tabela: 'compromissos', sel: true, ins: true, upd: true, del: false, trunc: false },
+      { tabela: 'espacos', sel: true, ins: false, upd: false, del: false, trunc: false },
+      { tabela: 'grupos', sel: true, ins: false, upd: false, del: false, trunc: false },
+      { tabela: 'ofertas', sel: true, ins: false, upd: false, del: false, trunc: false },
+      { tabela: 'pausas', sel: true, ins: false, upd: false, del: false, trunc: false },
+      { tabela: 'regras_periodo', sel: true, ins: false, upd: false, del: false, trunc: false },
+    ])
+
+    // RLS de app_sistema em espacos e grupos: enxerga só o espaço ativo, e zero linhas sem espaço ativo.
+    const espacosA = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx.select({ id: espacos.id }).from(espacos),
+    )
+    expect(espacosA).toEqual([{ id: DEMO_IDS.espacoA }])
+    const espacosSemContexto = await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
+      tx.select({ id: espacos.id }).from(espacos),
+    )
+    expect(espacosSemContexto).toEqual([])
+
+    const gruposA = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx.select({ id: grupos.id, espacoId: grupos.espacoId }).from(grupos),
+    )
+    expect(gruposA.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+      { id: DEMO_IDS.grupoA, espacoId: DEMO_IDS.espacoA },
+      { id: DEMO_IDS.grupoHojeSemEquipe, espacoId: DEMO_IDS.espacoA },
+    ])
+    const gruposSemContexto = await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
+      tx.select({ id: grupos.id }).from(grupos),
+    )
+    expect(gruposSemContexto).toEqual([])
+
+    // app_sistema não pode apagar nem truncar compromissos nem assinaturas.
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.delete(compromissos).where(eq(compromissos.espacoId, DEMO_IDS.espacoA)),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.execute(sql`truncate table public.compromissos`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.delete(assinaturas).where(eq(assinaturas.espacoId, DEMO_IDS.espacoA)),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.execute(sql`truncate table public.assinaturas`),
+        ),
+      '42501',
+    )
+    const assinaturasSemContexto = await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
+      tx.select({ id: assinaturas.id }).from(assinaturas),
+    )
+    expect(assinaturasSemContexto).toEqual([])
+
+    // DIN.7: app_sistema tem zero privilégios em recebimentos, não edita cobranca_itens nem ofertas,
+    // não apaga/trunca nada e recebe zero linhas sem espaço ativo.
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.select({ id: recebimentos.id }).from(recebimentos),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.update(cobrancaItens).set({ descricao: 'Indevido' }).where(eq(cobrancaItens.id, DEMO_IDS.cobrancaItemPagaA)),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.update(ofertas).set({ nome: 'Indevido' }).where(eq(ofertas.id, DEMO_IDS.ofertaMensalSedeA)),
+        ),
+      '42501',
+    )
+    for (const tabela of ['ofertas', 'cobrancas', 'cobranca_itens', 'regras_periodo', 'pausas'] as const) {
+      await esperarErroPg(
+        () =>
+          comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+            tx.execute(sql`delete from public.${sql.identifier(tabela)}`),
+          ),
+        '42501',
+      )
+      await esperarErroPg(
+        () =>
+          comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+            tx.execute(sql`truncate table public.${sql.identifier(tabela)}`),
+          ),
+        '42501',
+      )
+      const semEspaco = await comTransacaoSistemaSemEspacoNoBanco(banco!.db, (tx) =>
+        tx.execute(sql`select id from public.${sql.identifier(tabela)}`),
+      )
+      expect(semEspaco.rows, tabela).toEqual([])
+    }
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.update(regrasPeriodo).set({ ativa: false }).where(eq(regrasPeriodo.id, DEMO_IDS.regraFeriasJulhoA)),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.update(pausas).set({ ativa: false }).where(eq(pausas.id, DEMO_IDS.pausaA1)),
+        ),
+      '42501',
+    )
+    const cobrancasSistemaA = await comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+      tx.select({ id: cobrancas.id, espacoId: cobrancas.espacoId }).from(cobrancas),
+    )
+    expect(cobrancasSistemaA.every((c) => c.espacoId === DEMO_IDS.espacoA)).toBe(true)
+    expect(cobrancasSistemaA.length).toBeGreaterThan(0)
+  })
+
+  it('recusa com 42501 acesso de app_sistema a tabelas privadas, funções de usuário/auth e DELETE/TRUNCATE/DISABLE RLS em tarefas', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+    await banco.db.execute(sql`create table privado.interno_sistema (id uuid primary key)`)
+
+    const tarefasAntes = await banco.db.select().from(tarefas)
+
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaSemEspacoNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.interno_sistema`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaSemEspacoNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select privado.e_membro(${DEMO_IDS.espacoA}::uuid)`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaSemEspacoNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.meus_espacos()`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaSemEspacoNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select privado.usuario_e_membro(${DEMO_IDS.donoA}::uuid)`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.delete(tarefas).where(eq(tarefas.id, DEMO_IDS.tarefaA)),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.execute(sql`truncate table public.tarefas`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.execute(sql`alter table public.tarefas disable row level security`),
+        ),
+      '42501',
+    )
+
+    expect(await banco.db.select().from(tarefas)).toEqual(tarefasAntes)
+  })
+
+  it('recusa com 42501 escrita de app_usuario em tarefas, uso das funções do agendador por app_usuario e troca de espaco_id pelo gatilho', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+
+    const tarefasAntes = await banco.db.select().from(tarefas)
+
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.insert(tarefas).values({
+            id: gerarId(),
+            espacoId: DEMO_IDS.espacoA,
+            tipo: TIPO_TAREFA_BATIMENTO,
+            chaveIdempotencia: 'intruso',
+          }),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.update(tarefas).set({ situacao: 'desistiu' }).where(eq(tarefas.id, DEMO_IDS.tarefaA)),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.execute(sql`select * from privado.listar_espacos_agendador()`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.execute(sql`select * from privado.listar_espacos_agendador_com_blocos()`),
+        ),
+      '42501',
+    )
+
+    const configFuncao = await banco.db.execute<{ proconfig: string[] | null }>(sql`
+      select p.proconfig
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'privado' and p.proname = 'listar_espacos_agendador_com_blocos'
+    `)
+    expect(configFuncao.rows[0]?.proconfig).toContain('search_path=""')
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.execute(sql`select * from privado.reservar_tarefas_pendentes(now(), 10)`),
+        ),
+      '42501',
+    )
+
+    // Gatilho impedir_troca_de_espaco bloqueia mesmo como dono da tabela.
+    await esperarErroPg(
+      () =>
+        banco!.db
+          .update(tarefas)
+          .set({ espacoId: DEMO_IDS.espacoB })
+          .where(eq(tarefas.id, DEMO_IDS.tarefaA)),
+      '42501',
+    )
+
+    expect(await banco.db.select().from(tarefas)).toEqual(tarefasAntes)
+  })
+
+  it('isola privado.avisos_recebidos por RLS para app_sistema e nega qualquer acesso a app_usuario (FUN.9)', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+
+    // Catálogo: app_usuario não tem privilégios em privado.avisos_recebidos; app_sistema só tem SELECT/INSERT/UPDATE.
+    const privs = await banco.db.execute<{
+      papel: string
+      sel: boolean
+      ins: boolean
+      upd: boolean
+      del: boolean
+      trunc: boolean
+    }>(
+      sql`
+        select
+          p.papel,
+          pg_catalog.has_table_privilege(p.papel, 'privado.avisos_recebidos', 'SELECT') as sel,
+          pg_catalog.has_table_privilege(p.papel, 'privado.avisos_recebidos', 'INSERT') as ins,
+          pg_catalog.has_table_privilege(p.papel, 'privado.avisos_recebidos', 'UPDATE') as upd,
+          pg_catalog.has_table_privilege(p.papel, 'privado.avisos_recebidos', 'DELETE') as del,
+          pg_catalog.has_table_privilege(p.papel, 'privado.avisos_recebidos', 'TRUNCATE') as trunc
+        from (values ('app_sistema'), ('app_usuario'), ('app_auth')) as p(papel)
+        order by p.papel
+      `,
+    )
+    expect(privs.rows).toEqual([
+      { papel: 'app_auth', sel: false, ins: false, upd: false, del: false, trunc: false },
+      { papel: 'app_sistema', sel: true, ins: true, upd: true, del: false, trunc: false },
+      { papel: 'app_usuario', sel: false, ins: false, upd: false, del: false, trunc: false },
+    ])
+
+    // Com app_sistema no espaço A: SELECT devolve apenas o aviso do espaço A, nunca o do espaço B.
+    const avisosVisiveisA = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx.select({ id: avisosRecebidos.id, espacoId: avisosRecebidos.espacoId }).from(avisosRecebidos),
+    )
+    expect(avisosVisiveisA).toEqual([{ id: DEMO_IDS.avisoA, espacoId: DEMO_IDS.espacoA }])
+
+    // Sem espaço ativo na sessão, app_sistema não enxerga nenhuma linha de avisos_recebidos.
+    const avisosSemEspaco = await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
+      tx.select({ id: avisosRecebidos.id }).from(avisosRecebidos),
+    )
+    expect(avisosSemEspaco).toEqual([])
+
+    // Com app_sistema no espaço A: INSERT com espaco_id do espaço B falha com 42501 (RLS WITH CHECK).
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.insert(avisosRecebidos).values({
+            id: gerarId(),
+            espacoId: DEMO_IDS.espacoB,
+            origem: 'teste',
+            idExterno: 'cruzado-b-como-a',
+            corpo: { tipo: 'teste' },
+          }),
+        ),
+      '42501',
+    )
+
+    // UPDATE de app_sistema no espaço A sobre aviso de B não altera nada.
+    const atualizados = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx
+        .update(avisosRecebidos)
+        .set({ corpo: null })
+        .where(eq(avisosRecebidos.id, DEMO_IDS.avisoB))
+        .returning({ id: avisosRecebidos.id }),
+    )
+    expect(atualizados).toEqual([])
+
+    // DELETE e TRUNCATE em privado.avisos_recebidos dão 42501 para app_sistema.
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.delete(avisosRecebidos).where(eq(avisosRecebidos.id, DEMO_IDS.avisoA)),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.execute(sql`truncate table privado.avisos_recebidos`),
+        ),
+      '42501',
+    )
+
+    // Troca de espaco_id bloqueada pelo gatilho mesmo como dono.
+    await esperarErroPg(
+      () =>
+        banco!.db
+          .update(avisosRecebidos)
+          .set({ espacoId: DEMO_IDS.espacoB })
+          .where(eq(avisosRecebidos.id, DEMO_IDS.avisoA)),
+      '42501',
+    )
+
+    // app_usuario recebe 42501 em avisos_recebidos e nas funções privado.espaco_existe / limpar_corpos_avisos_antigos.
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.select().from(avisosRecebidos),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.execute(sql`select privado.espaco_existe(${DEMO_IDS.espacoA}::uuid)`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.execute(sql`select privado.limpar_corpos_avisos_antigos(now())`),
+        ),
+      '42501',
+    )
+  })
+
+  it('restringe privado.alertas_operacao e reserva apenas a app_sistema (sem DELETE/TRUNCATE) e nega acesso a app_usuario e app_auth (FUN.11)', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+
+    const privs = await banco.db.execute<{
+      papel: string
+      sel: boolean
+      ins: boolean
+      upd: boolean
+      del: boolean
+      trunc: boolean
+    }>(
+      sql`
+        select
+          p.papel,
+          pg_catalog.has_table_privilege(p.papel, 'privado.alertas_operacao', 'SELECT') as sel,
+          pg_catalog.has_table_privilege(p.papel, 'privado.alertas_operacao', 'INSERT') as ins,
+          pg_catalog.has_table_privilege(p.papel, 'privado.alertas_operacao', 'UPDATE') as upd,
+          pg_catalog.has_table_privilege(p.papel, 'privado.alertas_operacao', 'DELETE') as del,
+          pg_catalog.has_table_privilege(p.papel, 'privado.alertas_operacao', 'TRUNCATE') as trunc
+        from (values ('app_sistema'), ('app_usuario'), ('app_auth')) as p(papel)
+        order by p.papel
+      `,
+    )
+    expect(privs.rows).toEqual([
+      { papel: 'app_auth', sel: false, ins: false, upd: false, del: false, trunc: false },
+      { papel: 'app_sistema', sel: true, ins: true, upd: true, del: false, trunc: false },
+      { papel: 'app_usuario', sel: false, ins: false, upd: false, del: false, trunc: false },
+    ])
+
+    const alertaId = gerarId()
+    await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
+      tx.insert(alertasOperacao).values({
+        id: alertaId,
+        contaId: 'conta-teste-permissoes',
+        medida: 'cloudflare_workers_requisicoes_dia',
+        diaUtc: '2026-11-22',
+        chaveIdempotencia: 'operacao:cloudflare_workers_requisicoes_dia:conta-teste-permissoes:2026-11-22',
+        percentual: 71,
+        valorMedido: 71000,
+        limiteReferencia: 100000,
+      }),
+    )
+
+    // app_sistema não pode DELETE nem TRUNCATE em alertas_operacao.
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaSemEspacoNoBanco(banco!.db, (tx) =>
+          tx.delete(alertasOperacao).where(eq(alertasOperacao.id, alertaId)),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaSemEspacoNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`truncate table privado.alertas_operacao`),
+        ),
+      '42501',
+    )
+
+    // app_usuario recebe 42501 em privado.alertas_operacao e na função de reserva.
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.select().from(alertasOperacao),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.execute(sql`select * from privado.reservar_alertas_operacao_pendentes(now(), 5)`),
+        ),
+      '42501',
+    )
+  })
+
+  it('mantém privado.operadores_rahz fechado a todos os papéis do app e restringe as funções da NUC.5 a app_usuario (NUC.5)', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+
+    const privsTabela = await banco.db.execute<{
+      papel: string
+      sel: boolean
+      ins: boolean
+      upd: boolean
+      del: boolean
+      trunc: boolean
+    }>(sql`
+      select
+        p.papel,
+        pg_catalog.has_table_privilege(p.papel, 'privado.operadores_rahz', 'SELECT') as sel,
+        pg_catalog.has_table_privilege(p.papel, 'privado.operadores_rahz', 'INSERT') as ins,
+        pg_catalog.has_table_privilege(p.papel, 'privado.operadores_rahz', 'UPDATE') as upd,
+        pg_catalog.has_table_privilege(p.papel, 'privado.operadores_rahz', 'DELETE') as del,
+        pg_catalog.has_table_privilege(p.papel, 'privado.operadores_rahz', 'TRUNCATE') as trunc
+      from (values ('app_usuario'), ('app_auth'), ('app_sistema'), ('app_publico')) as p(papel)
+      order by p.papel
+    `)
+    expect(privsTabela.rows).toEqual([
+      { papel: 'app_auth', sel: false, ins: false, upd: false, del: false, trunc: false },
+      { papel: 'app_publico', sel: false, ins: false, upd: false, del: false, trunc: false },
+      { papel: 'app_sistema', sel: false, ins: false, upd: false, del: false, trunc: false },
+      { papel: 'app_usuario', sel: false, ins: false, upd: false, del: false, trunc: false },
+    ])
+
+    // Nenhum papel do app consegue ler privado.operadores_rahz diretamente (42501).
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.membroAmbosAtivoA, (tx) =>
+          tx.execute(sql`select * from privado.operadores_rahz`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comBancoAuthNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.operadores_rahz`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaSemEspacoNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.operadores_rahz`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoPublicaSemLinkNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.operadores_rahz`),
+        ),
+      '42501',
+    )
+
+    // Funções novas com SECURITY DEFINER + search_path="", EXECUTE apenas para app_usuario.
+    const metaFuncoes = await banco.db.execute<{
+      nome: string
+      secdef: boolean
+      proconfig: string[] | null
+      exec_usuario: boolean
+      exec_auth: boolean
+      exec_sistema: boolean
+      exec_publico: boolean
+    }>(sql`
+      select
+        p.proname as nome,
+        p.prosecdef as secdef,
+        p.proconfig,
+        pg_catalog.has_function_privilege('app_usuario', p.oid, 'EXECUTE') as exec_usuario,
+        pg_catalog.has_function_privilege('app_auth', p.oid, 'EXECUTE') as exec_auth,
+        pg_catalog.has_function_privilege('app_sistema', p.oid, 'EXECUTE') as exec_sistema,
+        pg_catalog.has_function_privilege('app_publico', p.oid, 'EXECUTE') as exec_publico
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'privado'
+        and p.proname in ('e_operador_rahz', 'listar_espacos_operador', 'criar_espaco')
+      order by p.proname
+    `)
+    expect(metaFuncoes.rows).toHaveLength(3)
+    for (const fn of metaFuncoes.rows) {
+      expect(fn.secdef).toBe(true)
+      expect(fn.proconfig).toContain('search_path=""')
+      expect(fn.exec_usuario).toBe(true)
+      expect(fn.exec_auth).toBe(false)
+      expect(fn.exec_sistema).toBe(false)
+      expect(fn.exec_publico).toBe(false)
+    }
+
+    // app_sistema, app_publico e app_auth recebem 42501 ao tentar executar as funções novas.
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaSemEspacoNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select privado.e_operador_rahz()`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoPublicaSemLinkNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select privado.e_operador_rahz()`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comBancoAuthNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.listar_espacos_operador()`),
+        ),
+      '42501',
+    )
+  })
+
+  it('restringe privado.locais_dos_vinculos(uuid[]) a app_sistema com search_path vazio e isolamento por app.espaco_id (DIN.11)', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+
+    const meta = await banco.db.execute<{
+      nome: string
+      secdef: boolean
+      proconfig: string[] | null
+      exec_usuario: boolean
+      exec_auth: boolean
+      exec_sistema: boolean
+      exec_publico: boolean
+    }>(sql`
+      select
+        p.proname as nome,
+        p.prosecdef as secdef,
+        p.proconfig,
+        pg_catalog.has_function_privilege('app_usuario', p.oid, 'EXECUTE') as exec_usuario,
+        pg_catalog.has_function_privilege('app_auth', p.oid, 'EXECUTE') as exec_auth,
+        pg_catalog.has_function_privilege('app_sistema', p.oid, 'EXECUTE') as exec_sistema,
+        pg_catalog.has_function_privilege('app_publico', p.oid, 'EXECUTE') as exec_publico
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'privado'
+        and p.proname = 'locais_dos_vinculos'
+    `)
+    expect(meta.rows).toHaveLength(1)
+    expect(meta.rows[0]).toMatchObject({
+      nome: 'locais_dos_vinculos',
+      secdef: true,
+      exec_usuario: false,
+      exec_auth: false,
+      exec_sistema: true,
+      exec_publico: false,
+    })
+    expect(meta.rows[0]?.proconfig).toContain('search_path=""')
+
+    // app_sistema no espaço A recebe apenas vínculos de A, mesmo pedindo vínculo de B junto.
+    const resultadoA = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx.execute<{ vinculo_id: string; local_id: string }>(sql`
+        select vinculo_id::text as vinculo_id, local_id::text as local_id
+        from privado.locais_dos_vinculos(array[${DEMO_IDS.vinculoA1}::uuid, ${DEMO_IDS.vinculoB1}::uuid])
+      `),
+    )
+    expect(resultadoA.rows).toEqual([
+      { vinculo_id: DEMO_IDS.vinculoA1, local_id: DEMO_IDS.localColegioX },
+    ])
+
+    // Sem app.espaco_id na sessão, devolve zero linhas.
+    const semEspaco = await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
+      tx.execute<{ vinculo_id: string; local_id: string }>(sql`
+        select vinculo_id::text as vinculo_id, local_id::text as local_id
+        from privado.locais_dos_vinculos(array[${DEMO_IDS.vinculoA1}::uuid])
+      `),
+    )
+    expect(semEspaco.rows).toEqual([])
+
+    // app_usuario (dono ou equipe), app_auth e app_publico recebem 42501.
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.execute(sql`select * from privado.locais_dos_vinculos(array[${DEMO_IDS.vinculoA1}::uuid])`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco!.db, CENARIO_DEMO.equipeA, (tx) =>
+          tx.execute(sql`select * from privado.locais_dos_vinculos(array[${DEMO_IDS.vinculoA1}::uuid])`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comBancoAuthNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.locais_dos_vinculos(array[${DEMO_IDS.vinculoA1}::uuid])`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoPublicaSemLinkNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.locais_dos_vinculos(array[${DEMO_IDS.vinculoA1}::uuid])`),
+        ),
+      '42501',
+    )
+  })
+})

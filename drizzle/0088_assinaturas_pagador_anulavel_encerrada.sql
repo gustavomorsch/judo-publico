@@ -1,0 +1,2 @@
+ALTER TABLE "assinaturas" ALTER COLUMN "pagador_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "assinaturas" ADD CONSTRAINT "assinaturas_pagador_obrigatorio_aberta" CHECK ("assinaturas"."fim_em" is not null or "assinaturas"."pagador_id" is not null);

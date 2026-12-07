@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest'
+import { criarApp } from './app.ts'
+import { CLASSIFICACAO_ROTAS, conferirCoberturaAutorizacao } from './autorizacao.ts'
+import { obterAutorizacaoTipoFila } from './fila.ts'
+
+describe('cobertura de autorização das rotas montadas', () => {
+  it('detecta papel ou bloco ausente e bloco desconhecido no registro', () => {
+    const rota = [{ method: 'GET', path: '/nova' }]
+    for (const registro of [
+      { 'GET /nova': { papelMinimo: 'equipe' } },
+      { 'GET /nova': { bloco: 'presenca' } },
+      { 'GET /nova': { bloco: 'inexistente', papelMinimo: 'equipe' } },
+    ]) expect(conferirCoberturaAutorizacao(rota, registro)).toEqual(['GET /nova'])
+    expect(conferirCoberturaAutorizacao(rota, { 'GET /nova': { bloco: 'presenca', papelMinimo: 'equipe' } })).toEqual([])
+  })
+
+  it('classifica todos os métodos e caminhos reais, incluindo subrotas', () => {
+    expect(conferirCoberturaAutorizacao(criarApp().routes)).toEqual([])
+  })
+
+  it('PES.7 exige equipe em cada método de observações, inclusive nas recusas de alteração', () => {
+    for (const rota of ['GET /api/pessoas/:id/observacoes', 'POST /api/pessoas/:id/observacoes', 'PATCH /api/pessoas/:id/observacoes/:observacaoId', 'PUT /api/pessoas/:id/observacoes/:observacaoId', 'DELETE /api/pessoas/:id/observacoes/:observacaoId']) {
+      expect(CLASSIFICACAO_ROTAS[rota]).toEqual({ bloco: 'pessoas', papelMinimo: 'equipe' })
+    }
+  })
+
+  it('detecta rota nova não classificada e nega sua execução por padrão', async () => {
+    const app = criarApp()
+    app.get('/nova-sem-papel', (c) => c.json({ protegido: true }))
+    expect(conferirCoberturaAutorizacao(app.routes)).toContain('GET /nova-sem-papel')
+    const resposta = await app.request('/nova-sem-papel')
+    expect(resposta.status).toBe(403)
+    expect(await resposta.text()).not.toContain('protegido')
+  })
+
+  it('não confunde uma rota all curinga adicionada com middleware conhecido', async () => {
+    const app = criarApp()
+    app.all('*', (c) => c.json({ protegido: true }))
+    expect(conferirCoberturaAutorizacao(app.routes)).toContain('ALL /*')
+    const resposta = await app.request('/recurso-curinga')
+    expect(resposta.status).toBe(403)
+    expect(await resposta.text()).not.toContain('protegido')
+  })
+
+  it('mantém a lista exata de exceções públicas e autenticadas com motivo', () => {
+    const publicas = Object.entries(CLASSIFICACAO_ROTAS).filter(([, r]) => 'publica' in r)
+    expect(publicas.map(([chave]) => chave).sort()).toEqual([
+      'GET /api/saude', 'GET /api/saude/banco', 'POST /api/auth/pedir-codigo',
+      'POST /api/auth/segundo-fator/verificar',
+      'POST /api/auth/verificar-codigo', 'POST /api/publico/aceite', 'POST /api/publico/link', 'POST /webhooks/:origem',
+    ].sort())
+    const semEspaco = Object.entries(CLASSIFICACAO_ROTAS).filter(([, r]) => 'autenticadaSemEspaco' in r)
+    expect(semEspaco.map(([chave]) => chave).sort()).toEqual([
+      'GET /api/auth/segundo-fator/estado',
+      'GET /api/auth/sessao',
+      'GET /api/espacos',
+      'POST /api/auth/sair',
+      'POST /api/auth/segundo-fator/codigos-recuperacao',
+      'POST /api/auth/segundo-fator/confirmar',
+      'POST /api/auth/segundo-fator/desativar',
+      'POST /api/auth/segundo-fator/iniciar',
+      'POST /api/espacos/ativo',
+    ].sort())
+    const operador = Object.entries(CLASSIFICACAO_ROTAS).filter(([, r]) => 'operadorRahz' in r)
+    expect(operador.map(([chave]) => chave).sort()).toEqual([
+      'GET /api/rahz/acesso',
+      'GET /api/rahz/espacos',
+      'POST /api/rahz/espacos',
+      'POST /api/rahz/espacos/:id/suporte',
+    ].sort())
+    for (const [, rota] of [...publicas, ...semEspaco, ...operador]) expect('motivo' in rota && rota.motivo).toBeTruthy()
+  })
+})
+
+it('EQP.2: leitura de escala exige equipe, edição exige dono e ações de aulas validam titular no serviço', () => {
+ expect(CLASSIFICACAO_ROTAS['GET /api/equipe/alocacoes']).toEqual({bloco:'equipe',papelMinimo:'equipe'})
+ for(const rota of ['POST /api/equipe/alocacoes','PATCH /api/equipe/alocacoes/:id']) expect(CLASSIFICACAO_ROTAS[rota]).toEqual({bloco:'equipe',papelMinimo:'dono'})
+ for(const rota of ['POST /api/agenda/compromissos','POST /api/agenda/compromissos/:id/cancelar','POST /api/agenda/compromissos/:id/remarcar']) expect(CLASSIFICACAO_ROTAS[rota]).toEqual({bloco:'agenda',papelMinimo:'equipe'})
+})
+
+it('PRE.7: rotas de frequência exigem bloco presenca e papel mínimo equipe', () => {
+  for (const rota of [
+    'GET /api/presencas/pessoas/:id/frequencia',
+    'GET /api/presencas/grupos/frequencia',
+    'GET /api/presencas/grupos/:id/frequencia',
+  ]) {
+    expect(CLASSIFICACAO_ROTAS[rota]).toEqual({ bloco: 'presenca', papelMinimo: 'equipe' })
+  }
+})
+
+it('DOC.3: pendências e geração de link de aceite exigem bloco documentos e papel mínimo dono', () => {
+  expect(CLASSIFICACAO_ROTAS['GET /api/documentos/pendentes']).toEqual({
+    bloco: 'documentos',
+    papelMinimo: 'dono',
+  })
+  expect(CLASSIFICACAO_ROTAS['GET /api/presencas/sem-registro']).toEqual({
+    bloco: 'presenca',
+    papelMinimo: 'dono',
+  })
+  expect(CLASSIFICACAO_ROTAS['POST /api/documentos/links-aceite']).toEqual({
+    bloco: 'documentos',
+    papelMinimo: 'dono',
+  })
+})
+
+it('PRE.5: tipo de fila observacao exige bloco pessoas e papel mínimo equipe', () => {
+  expect(obterAutorizacaoTipoFila('observacao')).toEqual({
+    bloco: 'pessoas',
+    papelMinimo: 'equipe',
+  })
+})
+
+it('DIN.1: todas as rotas de ofertas exigem bloco dinheiro e papel mínimo dono', () => {
+  for (const rota of [
+    'GET /api/ofertas',
+    'GET /api/ofertas/:id',
+    'POST /api/ofertas',
+    'PATCH /api/ofertas/:id',
+    'POST /api/ofertas/:id/precos',
+  ]) {
+    expect(CLASSIFICACAO_ROTAS[rota]).toEqual({ bloco: 'dinheiro', papelMinimo: 'dono' })
+  }
+})
+
+it('DIN.2: todas as rotas de descontos exigem bloco dinheiro e papel mínimo dono', () => {
+  for (const rota of [
+    'GET /api/descontos',
+    'POST /api/descontos',
+    'PATCH /api/descontos/:id',
+  ]) {
+    expect(CLASSIFICACAO_ROTAS[rota]).toEqual({ bloco: 'dinheiro', papelMinimo: 'dono' })
+  }
+})
+
+it('DIN.4: todas as rotas demo de assinaturas exigem bloco dinheiro, papel mínimo dono e ambientes desenvolvimento/teste', () => {
+  for (const rota of [
+    'POST /api/demo/assinaturas',
+    'POST /api/demo/assinaturas/trocar',
+    'POST /api/demo/assinaturas/sincronizar',
+    'GET /api/demo/assinaturas/a-cobrar',
+    'GET /api/demo/assinaturas/vinculo/:vinculoId',
+  ]) {
+    expect(CLASSIFICACAO_ROTAS[rota]).toEqual({
+      bloco: 'dinheiro',
+      papelMinimo: 'dono',
+      ambientes: ['desenvolvimento', 'teste'],
+    })
+  }
+})
+
+it('DIN.6: todas as rotas demo de cobranças exigem bloco dinheiro, papel mínimo dono e ambientes desenvolvimento/teste', () => {
+  for (const rota of [
+    'GET /api/demo/cobrancas',
+    'GET /api/demo/cobrancas/em-aberto',
+    'GET /api/demo/cobrancas/:id',
+    'POST /api/demo/cobrancas',
+    'POST /api/demo/cobrancas/:id/recebimentos',
+    'POST /api/demo/cobrancas/:id/cancelar',
+  ]) {
+    expect(CLASSIFICACAO_ROTAS[rota]).toEqual({
+      bloco: 'dinheiro',
+      papelMinimo: 'dono',
+      ambientes: ['desenvolvimento', 'teste'],
+    })
+  }
+})
+
+it('DIN.8: todas as rotas reais de cobranças exigem bloco dinheiro e papel mínimo dono', () => {
+  for (const rota of [
+    'GET /api/cobrancas',
+    'POST /api/cobrancas/:id/recebimentos',
+    'POST /api/cobrancas/:id/recebimentos/:recebimentoId/desfazer',
+  ]) {
+    expect(CLASSIFICACAO_ROTAS[rota]).toEqual({ bloco: 'dinheiro', papelMinimo: 'dono' })
+  }
+})
+
+it('DIN.5: todas as rotas reais de assinaturas exigem bloco dinheiro e papel mínimo dono', () => {
+  for (const rota of [
+    'GET /api/assinaturas',
+    'POST /api/assinaturas',
+    'POST /api/assinaturas/:id/trocar',
+  ]) {
+    expect(CLASSIFICACAO_ROTAS[rota]).toEqual({ bloco: 'dinheiro', papelMinimo: 'dono' })
+  }
+})

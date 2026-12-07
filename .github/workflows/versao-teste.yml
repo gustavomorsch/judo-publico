@@ -1,0 +1,144 @@
+# Versão de teste por PR (card FUN.7). Escrito fora da fábrica: o executor não altera este arquivo.
+# Ao abrir ou atualizar um PR: branch pr-<n> no projeto judo-teste da Neon, migrations, seed de
+# demonstração e uma versão do Worker rahz-escola-teste no endereço de prévia pr-<n>-..., protegida
+# só pelo login por código (débito F-16: Cloudflare Access pendente). Ao fechar o PR: apaga a branch da Neon.
+# Segredos daqui alcançam só a área de teste: NEON_API_KEY é restrita ao projeto judo-teste.
+# A produção não é publicada por aqui (pnpm publicar:producao, no Mac, até o GitHub Pro).
+name: Versão de teste
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: versao-teste-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+env:
+  NEON_PROJETO: ${{ vars.NEON_PROJECT_ID_TESTE }}
+  NEON_BANCO: neondb
+  NEON_PAPEL: neondb_owner
+  NUMERO_PR: ${{ github.event.pull_request.number }}
+  BRANCH_NEON: pr-${{ github.event.pull_request.number }}
+  ENDERECO: https://pr-${{ github.event.pull_request.number }}-rahz-escola-teste.mtdmanagement.workers.dev
+
+jobs:
+  publicar:
+    name: Publicar versão de teste
+    # Só PR do próprio repositório (nunca de fork) recebe os segredos.
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+
+      - name: Branch da Neon (cria se não existir)
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          api="https://console.neon.tech/api/v2/projects/$NEON_PROJETO"
+          neon() { curl -fsS -H "Authorization: Bearer $NEON_API_KEY" -H "Accept: application/json" "$@"; }
+          id=$(neon "$api/branches" | jq -r --arg n "$BRANCH_NEON" '[.branches[] | select(.name == $n) | .id][0] // empty')
+          if [ -z "$id" ]; then
+            resposta=$(curl -sS -w "\n%{http_code}" -X POST \
+              -H "Authorization: Bearer $NEON_API_KEY" \
+              -H "Accept: application/json" \
+              -H "Content-Type: application/json" \
+              "$api/branches" \
+              -d "{\"branch\":{\"name\":\"$BRANCH_NEON\"},\"endpoints\":[{\"type\":\"read_write\"}]}")
+            codigo="${resposta##*$'\n'}"
+            corpo="${resposta%$'\n'*}"
+            if [ "$codigo" -lt 200 ] || [ "$codigo" -ge 300 ]; then
+              echo "::error::Não foi possível criar a branch $BRANCH_NEON na Neon (HTTP $codigo). Confira o limite de 10 branches do projeto judo-teste."
+              exit 1
+            fi
+            id=$(printf '%s' "$corpo" | jq -r '.branch.id')
+            echo "Branch $BRANCH_NEON criada."
+          else
+            echo "Branch $BRANCH_NEON já existia."
+          fi
+          uri_bruta=$(neon "$api/connection_uri?branch_id=$id&database_name=$NEON_BANCO&role_name=$NEON_PAPEL&pooled=false" | jq -r '.uri')
+          # Remove channel_binding se vier na URI (compatibilidade do driver pg no workerd).
+          uri=$(node -e '
+            const u = new URL(process.argv[1]);
+            u.searchParams.delete("channel_binding");
+            process.stdout.write(u.toString());
+          ' "$uri_bruta")
+          senha=$(node -e 'process.stdout.write(decodeURIComponent(new URL(process.argv[1]).password))' "$uri")
+          # Mascara antes de qualquer comando que possa imprimir a conexão.
+          echo "::add-mask::$senha"
+          echo "::add-mask::$uri_bruta"
+          echo "::add-mask::$uri"
+          echo "DATABASE_URL=$uri" >> "$GITHUB_ENV"
+
+      - name: Migrations
+        run: pnpm db:migrar
+
+      - name: Seed de demonstração
+        env:
+          AMBIENTE: teste
+          SEED_EMAIL_OPERADOR: ${{ secrets.SEED_EMAIL_OPERADOR }}
+        run: node scripts/seed-demo.ts
+
+      - name: Build
+        run: pnpm build
+
+      - name: Versão do Worker no endereço de prévia
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          arquivo_segredos=$(mktemp)
+          chmod 600 "$arquivo_segredos"
+          trap 'rm -f "$arquivo_segredos"' EXIT
+          # Envia DATABASE_URL cifrada como secret desta versão (preserva os demais secrets do Worker).
+          node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync(process.argv[1], JSON.stringify({ DATABASE_URL: process.env.DATABASE_URL }), { mode: 0o600 });
+          ' "$arquivo_segredos"
+          pnpm exec wrangler versions upload --env teste \
+            --preview-alias "pr-$NUMERO_PR" \
+            --message "PR #$NUMERO_PR ${GITHUB_SHA::7}" \
+            --secrets-file "$arquivo_segredos"
+
+      - name: Comentar o endereço no PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment "$NUMERO_PR" --edit-last --create-if-none --body "**Versão de teste** do commit \`${GITHUB_SHA::7}\`: $ENDERECO
+
+          Banco: branch \`$BRANCH_NEON\` do projeto judo-teste, com o seed de demonstração. Protegida só pelo login por código. Débito F-16: Cloudflare Access pendente."
+
+  apagar:
+    name: Apagar a branch da Neon
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Apagar pr-<n> no projeto judo-teste
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          api="https://console.neon.tech/api/v2/projects/$NEON_PROJETO"
+          neon() { curl -fsS -H "Authorization: Bearer $NEON_API_KEY" -H "Accept: application/json" "$@"; }
+          id=$(neon "$api/branches" | jq -r --arg n "$BRANCH_NEON" '[.branches[] | select(.name == $n) | .id][0] // empty')
+          if [ -z "$id" ]; then
+            echo "Branch $BRANCH_NEON não existe; nada a apagar."
+          else
+            neon -X DELETE "$api/branches/$id" > /dev/null
+            echo "Branch $BRANCH_NEON apagada."
+          fi

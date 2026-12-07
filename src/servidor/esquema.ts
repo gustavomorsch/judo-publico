@@ -1,0 +1,42 @@
+// Composição exclusiva do Drizzle Kit: blocos não importam esta camada.
+import { compromissos, grupos, locais } from '../blocos/agenda/index.ts'
+import {
+  criarTabelaAcordos,
+  criarTabelaAssinaturas,
+  criarTabelaCobrancaItens,
+  criarTabelaCobrancas,
+  criarTabelaPausas,
+  criarTabelaRecebimentos,
+} from '../blocos/dinheiro/index.ts'
+import { criarTabelaAceites } from '../blocos/documentos/index.ts'
+import { criarTabelaEventos, criarTabelaLinksAcesso } from '../blocos/nucleo/index.ts'
+import { criarTabelaObservacoes, criarTabelaVinculos, organizacoes, pessoas, relacoes } from '../blocos/pessoas/index.ts'
+import { criarTabelaPresencas, criarTabelaPresencasLigacoes } from '../blocos/presenca/index.ts'
+export {
+  acessosSuporte, alertasOperacao, authAccounts, authLimitesLogin, authSessions, authTwoFactors, authUsers,
+  authVerifications, avisosRecebidos, demoMarcacoes, espacos, membros, importacoes,
+  operadoresRahz, schemaAuth, schemaPrivado, tarefas,
+} from '../blocos/nucleo/index.ts'
+export { organizacoes, pessoas, relacoes } from '../blocos/pessoas/index.ts'
+export { compromissos, grupos, locais } from '../blocos/agenda/index.ts'
+export { niveis, progressoes } from '../blocos/niveis/index.ts'
+export { alocacoes, contratosEquipe } from '../blocos/equipe/index.ts'
+export { termos, termoVersoes } from '../blocos/documentos/index.ts'
+export { descontos, ofertas, precosOferta, regrasPeriodo } from '../blocos/dinheiro/index.ts'
+
+export const eventos = criarTabelaEventos(pessoas)
+export const observacoes = criarTabelaObservacoes(compromissos)
+export { leiturasSaude } from '../blocos/pessoas/index.ts'
+export const linksAcesso = criarTabelaLinksAcesso(pessoas)
+export const vinculos = criarTabelaVinculos({ grupo: grupos, local: locais })
+export const assinaturas = criarTabelaAssinaturas({ vinculo: vinculos, pessoa: pessoas, organizacao: organizacoes })
+export const cobrancas = criarTabelaCobrancas({ pessoa: pessoas })
+export const cobrancaItens = criarTabelaCobrancaItens({ cobranca: cobrancas, assinatura: assinaturas })
+export const recebimentos = criarTabelaRecebimentos({ cobranca: cobrancas })
+export const acordos = criarTabelaAcordos({ cobranca: cobrancas, pessoa: pessoas })
+export const pausas = criarTabelaPausas({ assinatura: assinaturas })
+export const presencas = criarTabelaPresencas({ compromisso: compromissos, pessoa: pessoas })
+export const presencasLigacoes = criarTabelaPresencasLigacoes({ presenca: presencas, pessoa: pessoas })
+export const aceites = criarTabelaAceites({ relacao: relacoes })
+
+export { pedidosTitular } from '../blocos/nucleo/index.ts'

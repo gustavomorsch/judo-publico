@@ -1,0 +1,21 @@
+// Registro central de rotinas agendadas por bloco (AGD.4), fora de src/blocos/ para evitar ciclos.
+import { EXECUTORES_AGENDA, ROTINAS_AGENDA } from '../blocos/agenda/index.ts'
+import { EXECUTORES_DINHEIRO, ROTINAS_DINHEIRO } from '../blocos/dinheiro/index.ts'
+import {
+  EXECUTORES_NUCLEO,
+  ROTINAS_NUCLEO,
+  type ExecutorTarefa,
+  type RotinaAgendada,
+} from '../blocos/nucleo/index.ts'
+
+export const ROTINAS_PRODUCAO: ReadonlyArray<RotinaAgendada> = [
+  ...ROTINAS_NUCLEO,
+  ...ROTINAS_AGENDA,
+  ...ROTINAS_DINHEIRO,
+]
+
+export const EXECUTORES_PRODUCAO: Readonly<Record<string, ExecutorTarefa>> = {
+  ...EXECUTORES_NUCLEO,
+  ...EXECUTORES_AGENDA,
+  ...EXECUTORES_DINHEIRO,
+}

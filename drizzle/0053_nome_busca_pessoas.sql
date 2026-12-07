@@ -1,0 +1,2 @@
+ALTER TABLE "pessoas" ADD COLUMN "nome_busca" text DEFAULT '' NOT NULL;--> statement-breakpoint
+CREATE INDEX "pessoas_espaco_nome_busca_idx" ON "pessoas" USING btree ("espaco_id","nome_busca" text_pattern_ops,"id");

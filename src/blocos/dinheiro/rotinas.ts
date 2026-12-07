@@ -1,0 +1,59 @@
+import type { ExecutorTarefa, RotinaAgendada } from '../nucleo/index.ts'
+import { sincronizarAssinaturasPorEventosVinculoNoBanco } from './assinaturas.ts'
+import { gerarCobrancasDoEspacoNoBanco } from './geracao-cobrancas.ts'
+
+export const TIPO_TAREFA_SINCRONIZAR_ASSINATURAS_VINCULOS =
+  'dinheiro.sincronizar_assinaturas_vinculos'
+
+export const TIPO_TAREFA_GERAR_COBRANCAS = 'dinheiro.gerar_cobrancas'
+
+// Rotina horária (DIN.4): escuta eventos de encerramento e troca de grupo em vínculos e atualiza assinaturas.
+export const rotinaSincronizarAssinaturasVinculos: RotinaAgendada = {
+  nome: TIPO_TAREFA_SINCRONIZAR_ASSINATURAS_VINCULOS,
+  bloco: 'dinheiro',
+  quando: 'hora',
+  criarTarefas: (ctx) => [
+    {
+      tipo: TIPO_TAREFA_SINCRONIZAR_ASSINATURAS_VINCULOS,
+      chaveIdempotencia: `${TIPO_TAREFA_SINCRONIZAR_ASSINATURAS_VINCULOS}:${ctx.dataLocal}T${ctx.horaLocalTexto}`,
+      dados: {
+        dataLocal: ctx.dataLocal,
+        horaLocal: ctx.horaLocalTexto,
+      },
+    },
+  ],
+}
+
+// Rotina diária (DIN.7): gera cobranças da competência para assinaturas ativas com o espaço como recebedor.
+export const rotinaGerarCobrancas: RotinaAgendada = {
+  nome: TIPO_TAREFA_GERAR_COBRANCAS,
+  bloco: 'dinheiro',
+  quando: 'diaria',
+  criarTarefas: (ctx) => [
+    {
+      tipo: TIPO_TAREFA_GERAR_COBRANCAS,
+      chaveIdempotencia: `${TIPO_TAREFA_GERAR_COBRANCAS}:${ctx.dataLocal}`,
+      dados: {
+        dataLocal: ctx.dataLocal,
+      },
+    },
+  ],
+}
+
+export const executarSincronizarAssinaturasVinculos: ExecutorTarefa = async ({ tx, tarefa, agora }) => {
+  await sincronizarAssinaturasPorEventosVinculoNoBanco(tx, tarefa.espacoId, { agora })
+}
+
+export const executarGerarCobrancas: ExecutorTarefa = async ({ tx, tarefa, agora }) => {
+  await gerarCobrancasDoEspacoNoBanco(tx, tarefa.espacoId, { agora })
+}
+
+export const ROTINAS_DINHEIRO: ReadonlyArray<RotinaAgendada> = [
+  rotinaSincronizarAssinaturasVinculos,
+  rotinaGerarCobrancas,
+]
+
+export const EXECUTORES_DINHEIRO: Readonly<Record<string, ExecutorTarefa>> = {
+  [TIPO_TAREFA_SINCRONIZAR_ASSINATURAS_VINCULOS]: executarSincronizarAssinaturasVinculos,
+  [TIPO_TAREFA_GERAR_COBRANCAS]: executarGerarCobrancas,
+}

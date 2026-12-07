@@ -1,0 +1,56 @@
+# fabrica.toml: o que os scripts da fábrica conferem neste repositório.
+# Modelo da stack vite-hono-neon. Copiar para a raiz do repositório e trocar a seção [banco]
+# pelos nomes do projeto (os daqui são os do judo).
+
+stack = "vite-hono-neon"
+
+[banco]
+migrations = ["drizzle/*.sql"]
+nome_migration = '^\d{4}_[a-z0-9_]+\.sql$'
+exigir_rollback = false          # o Drizzle não tem migration de volta: toda mudança é compatível com a anterior
+arquivo_tipos = ""               # tipos inferidos do esquema em TypeScript, sem arquivo gerado
+coluna_espaco = "espaco_id"
+tabela_espaco = "espacos"
+tabelas_raiz = ["espacos", "membros"]
+coluna_criado = "criado_em"
+coluna_atualizado = "atualizado_em"
+funcao_atualizado = "privado.definir_atualizado_em"
+schemas_privados = ["privado", "auth"]
+pastas_isolamento = ["tests/isolamento"]
+papeis_publicos = ["public"]
+
+[codigo]
+arquivos_rota = ["src/blocos/*/rotas.ts", "src/servidor/**/*.ts"]
+export_rota = '''\.(get|post|put|patch|delete)\s*\(\s*['"`]'''
+rota_mutacao = '''\.(post|put|patch|delete)\s*\(\s*['"`]'''
+marcador_mutacao = ""            # não há server action: mutação é rota
+validacao_entrada = '\bzValidator\s*\(|\.safeParse\(|\bz\.\w+\('
+leitura_env = ['c\.env\.([A-Z][A-Z0-9_]+)', 'import\.meta\.env\.([A-Z][A-Z0-9_]+)']
+env_do_sistema = ["MODE", "DEV", "PROD", "SSR", "BASE_URL"]
+prefixo_publico = "VITE_"
+select_tudo = ""
+diretiva_cliente = ""            # tudo nas telas roda no navegador
+codigo_navegador = ["src/web/**", "src/encaixes/**", "src/components/**", "src/blocos/*/encaixes.ts"]
+codigo_servidor = ["src/servidor/**", "src/blocos/*/rotas.ts", "src/blocos/*/servico.ts", "scripts/**"]
+
+[seguranca]
+credencial_admin = '''DATABASE_URL|HYPERDRIVE|BYPASSRLS|app_sistema|RESEND_API_KEY|BETTER_AUTH_SECRET|NEON_API_KEY|CLOUDFLARE_API_TOKEN'''
+autorizacao_fraca = ""           # no Better Auth, validar a sessão no servidor é o caminho certo
+checagem_usuario = '''obterContexto\s*\(|exigirPapel\s*\(|auth\.api\.getSession\s*\('''
+
+[telas]
+busca_dados = '''useQuery\s*\(|useSuspenseQuery\s*\(|\bapi\.'''
+pagina = ""                      # sem arquivos de rota para carregando e erro: os estados vêm do Query
+estados_rota = []
+sem_teste = ['\.d\.ts$', '/components/ui/', '\.config\.', 'src/web/main\.tsx$', '/esquema\.ts$', '/config\.ts$', '/index\.ts$']
+
+[testes]
+mock_proibido = ["pglite", "drizzle", "/banco"]
+
+[sensivel]
+configuracao = [".env.example", "wrangler.toml", "wrangler.jsonc", "vite.config.*", "drizzle.config.*", ".dev.vars*"]
+plataforma = ["drizzle/**", "scripts/tabelas-globais.ts", "tests/isolamento/**", "src/servidor/**"]
+api = ["src/blocos/*/rotas.ts", "src/servidor/webhooks*", "src/servidor/agendador*"]
+
+[comandos]
+ordem = ["typecheck", "lint", "test", "checar:tabelas", "test:isolamento", "build", "tamanho"]

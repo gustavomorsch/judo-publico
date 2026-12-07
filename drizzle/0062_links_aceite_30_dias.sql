@@ -1,0 +1,2 @@
+ALTER TABLE "links_acesso" DROP CONSTRAINT "links_acesso_expira_em_valido";--> statement-breakpoint
+ALTER TABLE "links_acesso" ADD CONSTRAINT "links_acesso_expira_em_valido" CHECK ("links_acesso"."expira_em" > "links_acesso"."criado_em" and "links_acesso"."expira_em" <= "links_acesso"."criado_em" + case when "links_acesso"."finalidade" = 'aceite' then interval '30 days' else interval '90 days' end);

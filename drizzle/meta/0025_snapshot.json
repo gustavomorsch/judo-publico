@@ -1,0 +1,2052 @@
+{
+  "id": "05d14ea2-77ba-4ec4-8ad4-ad367d9a0f49",
+  "prevId": "127b2bb3-28a1-4afa-aae6-c7e047485e0a",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "privado.alertas_operacao": {
+      "name": "alertas_operacao",
+      "schema": "privado",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "conta_id": {
+          "name": "conta_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "medida": {
+          "name": "medida",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dia_utc": {
+          "name": "dia_utc",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chave_idempotencia": {
+          "name": "chave_idempotencia",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "percentual": {
+          "name": "percentual",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "valor_medido": {
+          "name": "valor_medido",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "limite_referencia": {
+          "name": "limite_referencia",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "situacao": {
+          "name": "situacao",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pendente'"
+        },
+        "tentativas": {
+          "name": "tentativas",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "proxima_tentativa_em": {
+          "name": "proxima_tentativa_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "iniciada_em": {
+          "name": "iniciada_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ultimo_erro": {
+          "name": "ultimo_erro",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "atualizado_em": {
+          "name": "atualizado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "enviado_em": {
+          "name": "enviado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "alertas_operacao_fila_pendente_idx": {
+          "name": "alertas_operacao_fila_pendente_idx",
+          "columns": [
+            {
+              "expression": "situacao",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "proxima_tentativa_em",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "criado_em",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"privado\".\"alertas_operacao\".\"situacao\" in ('pendente', 'falhou', 'enviando')",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "alertas_operacao_conta_medida_dia_unique": {
+          "name": "alertas_operacao_conta_medida_dia_unique",
+          "columns": [
+            "conta_id",
+            "medida",
+            "dia_utc"
+          ],
+          "nullsNotDistinct": false
+        },
+        "alertas_operacao_chave_unique": {
+          "name": "alertas_operacao_chave_unique",
+          "columns": [
+            "chave_idempotencia"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "alertas_operacao_conta_valida": {
+          "name": "alertas_operacao_conta_valida",
+          "value": "char_length(\"privado\".\"alertas_operacao\".\"conta_id\") between 1 and 120"
+        },
+        "alertas_operacao_medida_valida": {
+          "name": "alertas_operacao_medida_valida",
+          "value": "char_length(\"privado\".\"alertas_operacao\".\"medida\") between 1 and 80"
+        },
+        "alertas_operacao_chave_valida": {
+          "name": "alertas_operacao_chave_valida",
+          "value": "char_length(\"privado\".\"alertas_operacao\".\"chave_idempotencia\") between 1 and 200"
+        },
+        "alertas_operacao_percentual_nao_negativo": {
+          "name": "alertas_operacao_percentual_nao_negativo",
+          "value": "\"privado\".\"alertas_operacao\".\"percentual\" >= 0"
+        },
+        "alertas_operacao_valor_nao_negativo": {
+          "name": "alertas_operacao_valor_nao_negativo",
+          "value": "\"privado\".\"alertas_operacao\".\"valor_medido\" >= 0"
+        },
+        "alertas_operacao_limite_positivo": {
+          "name": "alertas_operacao_limite_positivo",
+          "value": "\"privado\".\"alertas_operacao\".\"limite_referencia\" > 0"
+        },
+        "alertas_operacao_situacao_valida": {
+          "name": "alertas_operacao_situacao_valida",
+          "value": "\"privado\".\"alertas_operacao\".\"situacao\" in ('pendente', 'enviando', 'enviado', 'falhou', 'desistiu')"
+        },
+        "alertas_operacao_tentativas_nao_negativas": {
+          "name": "alertas_operacao_tentativas_nao_negativas",
+          "value": "\"privado\".\"alertas_operacao\".\"tentativas\" >= 0"
+        },
+        "alertas_operacao_ultimo_erro_codigo": {
+          "name": "alertas_operacao_ultimo_erro_codigo",
+          "value": "\"privado\".\"alertas_operacao\".\"ultimo_erro\" is null or (char_length(\"privado\".\"alertas_operacao\".\"ultimo_erro\") <= 120 and \"privado\".\"alertas_operacao\".\"ultimo_erro\" ~ '^[A-Z0-9_.:-]+$')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "auth.account": {
+      "name": "account",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_id": {
+          "name": "provider_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "access_token": {
+          "name": "access_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_token": {
+          "name": "refresh_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "id_token": {
+          "name": "id_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "access_token_expires_at": {
+          "name": "access_token_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_token_expires_at": {
+          "name": "refresh_token_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "password": {
+          "name": "password",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "auth_account_user_id_idx": {
+          "name": "auth_account_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "account_user_id_user_id_fk": {
+          "name": "account_user_id_user_id_fk",
+          "tableFrom": "account",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.limites_login": {
+      "name": "limites_login",
+      "schema": "auth",
+      "columns": {
+        "chave": {
+          "name": "chave",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "contagem": {
+          "name": "contagem",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "janela_inicio": {
+          "name": "janela_inicio",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "auth_limites_login_janela_idx": {
+          "name": "auth_limites_login_janela_idx",
+          "columns": [
+            {
+              "expression": "janela_inicio",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.session": {
+      "name": "session",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token": {
+          "name": "token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ip_address": {
+          "name": "ip_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "auth_session_user_id_idx": {
+          "name": "auth_session_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "session_user_id_user_id_fk": {
+          "name": "session_user_id_user_id_fk",
+          "tableFrom": "session",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "session_token_unique": {
+          "name": "session_token_unique",
+          "columns": [
+            "token"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.user": {
+      "name": "user",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email_verified": {
+          "name": "email_verified",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "image": {
+          "name": "image",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "user_email_unique": {
+          "name": "user_email_unique",
+          "columns": [
+            "email"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.verification": {
+      "name": "verification",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "identifier": {
+          "name": "identifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "auth_verification_identifier_idx": {
+          "name": "auth_verification_identifier_idx",
+          "columns": [
+            {
+              "expression": "identifier",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "privado.avisos_recebidos": {
+      "name": "avisos_recebidos",
+      "schema": "privado",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "espaco_id": {
+          "name": "espaco_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "origem": {
+          "name": "origem",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id_externo": {
+          "name": "id_externo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "corpo": {
+          "name": "corpo",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recebido_em": {
+          "name": "recebido_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "processado_em": {
+          "name": "processado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "avisos_recebidos_espaco_recebido_idx": {
+          "name": "avisos_recebidos_espaco_recebido_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recebido_em",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "avisos_recebidos_limpeza_corpo_idx": {
+          "name": "avisos_recebidos_limpeza_corpo_idx",
+          "columns": [
+            {
+              "expression": "recebido_em",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"privado\".\"avisos_recebidos\".\"corpo\" is not null",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "avisos_recebidos_espaco_id_espacos_id_fk": {
+          "name": "avisos_recebidos_espaco_id_espacos_id_fk",
+          "tableFrom": "avisos_recebidos",
+          "columnsFrom": [
+            "espaco_id"
+          ],
+          "tableTo": "espacos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "avisos_recebidos_origem_id_externo_unique": {
+          "name": "avisos_recebidos_origem_id_externo_unique",
+          "columns": [
+            "origem",
+            "id_externo"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "avisos_recebidos_origem_valida": {
+          "name": "avisos_recebidos_origem_valida",
+          "value": "char_length(\"privado\".\"avisos_recebidos\".\"origem\") between 1 and 60"
+        },
+        "avisos_recebidos_id_externo_valido": {
+          "name": "avisos_recebidos_id_externo_valido",
+          "value": "char_length(\"privado\".\"avisos_recebidos\".\"id_externo\") between 1 and 200"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.demo_marcacoes": {
+      "name": "demo_marcacoes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "espaco_id": {
+          "name": "espaco_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_codigo": {
+          "name": "item_codigo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "marcado": {
+          "name": "marcado",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "marcado_em": {
+          "name": "marcado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "atualizado_em": {
+          "name": "atualizado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "demo_marcacoes_espaco_marcado_em_idx": {
+          "name": "demo_marcacoes_espaco_marcado_em_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "marcado_em",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "demo_marcacoes_espaco_id_espacos_id_fk": {
+          "name": "demo_marcacoes_espaco_id_espacos_id_fk",
+          "tableFrom": "demo_marcacoes",
+          "columnsFrom": [
+            "espaco_id"
+          ],
+          "tableTo": "espacos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "demo_marcacoes_espaco_id_id_unique": {
+          "name": "demo_marcacoes_espaco_id_id_unique",
+          "columns": [
+            "espaco_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "demo_marcacoes_item_codigo_valido": {
+          "name": "demo_marcacoes_item_codigo_valido",
+          "value": "char_length(\"demo_marcacoes\".\"item_codigo\") between 1 and 40"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.espacos": {
+      "name": "espacos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "nome": {
+          "name": "nome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fuso": {
+          "name": "fuso",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'America/Sao_Paulo'"
+        },
+        "pacote_id": {
+          "name": "pacote_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'artes-marciais'"
+        },
+        "pacote_versao": {
+          "name": "pacote_versao",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'1.0.0'"
+        },
+        "blocos_ligados": {
+          "name": "blocos_ligados",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "ARRAY['nucleo', 'pessoas', 'agenda', 'presenca', 'niveis', 'documentos', 'equipe']::text[]"
+        },
+        "marca": {
+          "name": "marca",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "espacos_blocos_ligados_validos": {
+          "name": "espacos_blocos_ligados_validos",
+          "value": "case when array_ndims(\"espacos\".\"blocos_ligados\") = 1 then\n    \"espacos\".\"blocos_ligados\" <@ ARRAY['nucleo', 'pessoas', 'agenda', 'presenca', 'niveis', 'documentos', 'equipe']::text[]\n    and \"espacos\".\"blocos_ligados\" @> ARRAY['nucleo']::text[]\n    and array_position(\"espacos\".\"blocos_ligados\", null) is null\n    and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'nucleo')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'pessoas')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'agenda')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'presenca')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'niveis')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'documentos')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'equipe')) <= 1\n    else false end"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.eventos": {
+      "name": "eventos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "espaco_id": {
+          "name": "espaco_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pessoa_id": {
+          "name": "pessoa_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "alvo_tipo": {
+          "name": "alvo_tipo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "alvo_id": {
+          "name": "alvo_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ator_id": {
+          "name": "ator_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ocorrido_em": {
+          "name": "ocorrido_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "dados": {
+          "name": "dados",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        }
+      },
+      "indexes": {
+        "eventos_linha_do_tempo_idx": {
+          "name": "eventos_linha_do_tempo_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "pessoa_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ocorrido_em",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "eventos_espaco_id_espacos_id_fk": {
+          "name": "eventos_espaco_id_espacos_id_fk",
+          "tableFrom": "eventos",
+          "columnsFrom": [
+            "espaco_id"
+          ],
+          "tableTo": "espacos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "eventos_espaco_pessoa_fk": {
+          "name": "eventos_espaco_pessoa_fk",
+          "tableFrom": "eventos",
+          "columnsFrom": [
+            "espaco_id",
+            "pessoa_id"
+          ],
+          "tableTo": "pessoas",
+          "columnsTo": [
+            "espaco_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "eventos_espaco_ator_fk": {
+          "name": "eventos_espaco_ator_fk",
+          "tableFrom": "eventos",
+          "columnsFrom": [
+            "espaco_id",
+            "ator_id"
+          ],
+          "tableTo": "membros",
+          "columnsTo": [
+            "espaco_id",
+            "usuario_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "eventos_espaco_id_id_pk": {
+          "name": "eventos_espaco_id_id_pk",
+          "columns": [
+            "espaco_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "eventos_tipo_valido": {
+          "name": "eventos_tipo_valido",
+          "value": "char_length(\"eventos\".\"tipo\") between 1 and 120"
+        },
+        "eventos_alvo_tipo_valido": {
+          "name": "eventos_alvo_tipo_valido",
+          "value": "char_length(\"eventos\".\"alvo_tipo\") between 1 and 60"
+        },
+        "eventos_dados_objeto": {
+          "name": "eventos_dados_objeto",
+          "value": "jsonb_typeof(\"eventos\".\"dados\") = 'object'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.links_acesso": {
+      "name": "links_acesso",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "espaco_id": {
+          "name": "espaco_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pessoa_id": {
+          "name": "pessoa_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finalidade": {
+          "name": "finalidade",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "alvo_id": {
+          "name": "alvo_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expira_em": {
+          "name": "expira_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revogado_em": {
+          "name": "revogado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ultimo_uso_em": {
+          "name": "ultimo_uso_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "criado_por": {
+          "name": "criado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "links_acesso_espaco_pessoa_idx": {
+          "name": "links_acesso_espaco_pessoa_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "pessoa_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "criado_em",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "links_acesso_espaco_ativos_idx": {
+          "name": "links_acesso_espaco_ativos_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expira_em",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"links_acesso\".\"revogado_em\" is null",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "links_acesso_espaco_id_espacos_id_fk": {
+          "name": "links_acesso_espaco_id_espacos_id_fk",
+          "tableFrom": "links_acesso",
+          "columnsFrom": [
+            "espaco_id"
+          ],
+          "tableTo": "espacos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "links_acesso_espaco_pessoa_fk": {
+          "name": "links_acesso_espaco_pessoa_fk",
+          "tableFrom": "links_acesso",
+          "columnsFrom": [
+            "espaco_id",
+            "pessoa_id"
+          ],
+          "tableTo": "pessoas",
+          "columnsTo": [
+            "espaco_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "links_acesso_token_hash_unique": {
+          "name": "links_acesso_token_hash_unique",
+          "columns": [
+            "token_hash"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "links_acesso_finalidade_valida": {
+          "name": "links_acesso_finalidade_valida",
+          "value": "\"links_acesso\".\"finalidade\" in ('teste', 'documento', 'confirmacao', 'reposicao')"
+        },
+        "links_acesso_token_hash_valido": {
+          "name": "links_acesso_token_hash_valido",
+          "value": "\"links_acesso\".\"token_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "links_acesso_expira_em_valido": {
+          "name": "links_acesso_expira_em_valido",
+          "value": "\"links_acesso\".\"expira_em\" > \"links_acesso\".\"criado_em\" and \"links_acesso\".\"expira_em\" <= \"links_acesso\".\"criado_em\" + interval '90 days'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.locais": {
+      "name": "locais",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "espaco_id": {
+          "name": "espaco_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nome": {
+          "name": "nome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "endereco": {
+          "name": "endereco",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "organizacao_id": {
+          "name": "organizacao_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ativo": {
+          "name": "ativo",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "atualizado_em": {
+          "name": "atualizado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "locais_espaco_ativo_nome_idx": {
+          "name": "locais_espaco_ativo_nome_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ativo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "nome",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "locais_espaco_organizacao_idx": {
+          "name": "locais_espaco_organizacao_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "organizacao_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "locais_espaco_id_espacos_id_fk": {
+          "name": "locais_espaco_id_espacos_id_fk",
+          "tableFrom": "locais",
+          "columnsFrom": [
+            "espaco_id"
+          ],
+          "tableTo": "espacos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "locais_espaco_organizacao_fk": {
+          "name": "locais_espaco_organizacao_fk",
+          "tableFrom": "locais",
+          "columnsFrom": [
+            "espaco_id",
+            "organizacao_id"
+          ],
+          "tableTo": "organizacoes",
+          "columnsTo": [
+            "espaco_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "locais_espaco_id_id_unique": {
+          "name": "locais_espaco_id_id_unique",
+          "columns": [
+            "espaco_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "locais_tipo_valido": {
+          "name": "locais_tipo_valido",
+          "value": "\"locais\".\"tipo\" in ('sede', 'colegio_parceiro', 'outro')"
+        },
+        "locais_nome_tamanho": {
+          "name": "locais_nome_tamanho",
+          "value": "char_length(trim(\"locais\".\"nome\")) > 0 and char_length(\"locais\".\"nome\") <= 200"
+        },
+        "locais_endereco_tamanho": {
+          "name": "locais_endereco_tamanho",
+          "value": "\"locais\".\"endereco\" is null or (char_length(trim(\"locais\".\"endereco\")) > 0 and char_length(\"locais\".\"endereco\") <= 300)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.membros": {
+      "name": "membros",
+      "schema": "",
+      "columns": {
+        "espaco_id": {
+          "name": "espaco_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "usuario_id": {
+          "name": "usuario_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nome": {
+          "name": "nome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "papel": {
+          "name": "papel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "membros_usuario_espaco_idx": {
+          "name": "membros_usuario_espaco_idx",
+          "columns": [
+            {
+              "expression": "usuario_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "membros_espaco_id_espacos_id_fk": {
+          "name": "membros_espaco_id_espacos_id_fk",
+          "tableFrom": "membros",
+          "columnsFrom": [
+            "espaco_id"
+          ],
+          "tableTo": "espacos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "membros_espaco_id_usuario_id_pk": {
+          "name": "membros_espaco_id_usuario_id_pk",
+          "columns": [
+            "espaco_id",
+            "usuario_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "membros_papel_valido": {
+          "name": "membros_papel_valido",
+          "value": "\"membros\".\"papel\" in ('dono', 'equipe', 'rahz')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.organizacoes": {
+      "name": "organizacoes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "espaco_id": {
+          "name": "espaco_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nome": {
+          "name": "nome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "atualizado_em": {
+          "name": "atualizado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "organizacoes_espaco_nome_idx": {
+          "name": "organizacoes_espaco_nome_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "nome",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "organizacoes_espaco_id_espacos_id_fk": {
+          "name": "organizacoes_espaco_id_espacos_id_fk",
+          "tableFrom": "organizacoes",
+          "columnsFrom": [
+            "espaco_id"
+          ],
+          "tableTo": "espacos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "organizacoes_espaco_id_id_unique": {
+          "name": "organizacoes_espaco_id_id_unique",
+          "columns": [
+            "espaco_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "organizacoes_nome_tamanho": {
+          "name": "organizacoes_nome_tamanho",
+          "value": "char_length(trim(\"organizacoes\".\"nome\")) > 0 and char_length(\"organizacoes\".\"nome\") <= 200"
+        },
+        "organizacoes_tipo_tamanho": {
+          "name": "organizacoes_tipo_tamanho",
+          "value": "char_length(trim(\"organizacoes\".\"tipo\")) > 0 and char_length(\"organizacoes\".\"tipo\") <= 60"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.pessoas": {
+      "name": "pessoas",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "espaco_id": {
+          "name": "espaco_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "organizacao_id": {
+          "name": "organizacao_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "nome": {
+          "name": "nome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "telefone": {
+          "name": "telefone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "origem": {
+          "name": "origem",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "atualizado_em": {
+          "name": "atualizado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "pessoas_espaco_telefone_idx": {
+          "name": "pessoas_espaco_telefone_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "telefone",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "pessoas_espaco_organizacao_idx": {
+          "name": "pessoas_espaco_organizacao_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "organizacao_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "pessoas_espaco_nome_idx": {
+          "name": "pessoas_espaco_nome_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "nome",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "pessoas_espaco_id_espacos_id_fk": {
+          "name": "pessoas_espaco_id_espacos_id_fk",
+          "tableFrom": "pessoas",
+          "columnsFrom": [
+            "espaco_id"
+          ],
+          "tableTo": "espacos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "pessoas_espaco_organizacao_fk": {
+          "name": "pessoas_espaco_organizacao_fk",
+          "tableFrom": "pessoas",
+          "columnsFrom": [
+            "espaco_id",
+            "organizacao_id"
+          ],
+          "tableTo": "organizacoes",
+          "columnsTo": [
+            "espaco_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "pessoas_espaco_id_id_unique": {
+          "name": "pessoas_espaco_id_id_unique",
+          "columns": [
+            "espaco_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "pessoas_nome_tamanho": {
+          "name": "pessoas_nome_tamanho",
+          "value": "char_length(trim(\"pessoas\".\"nome\")) > 0 and char_length(\"pessoas\".\"nome\") <= 200"
+        },
+        "pessoas_email_tamanho": {
+          "name": "pessoas_email_tamanho",
+          "value": "\"pessoas\".\"email\" is null or (char_length(trim(\"pessoas\".\"email\")) > 0 and char_length(\"pessoas\".\"email\") <= 254)"
+        },
+        "pessoas_origem_tamanho": {
+          "name": "pessoas_origem_tamanho",
+          "value": "\"pessoas\".\"origem\" is null or (char_length(trim(\"pessoas\".\"origem\")) > 0 and char_length(\"pessoas\".\"origem\") <= 60)"
+        },
+        "pessoas_telefone_tamanho": {
+          "name": "pessoas_telefone_tamanho",
+          "value": "\"pessoas\".\"telefone\" is null or (char_length(trim(\"pessoas\".\"telefone\")) > 0 and char_length(\"pessoas\".\"telefone\") <= 20)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.tarefas": {
+      "name": "tarefas",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "espaco_id": {
+          "name": "espaco_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chave_idempotencia": {
+          "name": "chave_idempotencia",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dados": {
+          "name": "dados",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "situacao": {
+          "name": "situacao",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pendente'"
+        },
+        "tentativas": {
+          "name": "tentativas",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "proxima_tentativa_em": {
+          "name": "proxima_tentativa_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "iniciada_em": {
+          "name": "iniciada_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ultimo_erro": {
+          "name": "ultimo_erro",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "atualizado_em": {
+          "name": "atualizado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "concluida_em": {
+          "name": "concluida_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tarefas_fila_pendente_idx": {
+          "name": "tarefas_fila_pendente_idx",
+          "columns": [
+            {
+              "expression": "situacao",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "proxima_tentativa_em",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "criado_em",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"tarefas\".\"situacao\" in ('pendente', 'falhou', 'rodando')",
+          "concurrently": false
+        },
+        "tarefas_espaco_criado_idx": {
+          "name": "tarefas_espaco_criado_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "criado_em",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tarefas_espaco_id_espacos_id_fk": {
+          "name": "tarefas_espaco_id_espacos_id_fk",
+          "tableFrom": "tarefas",
+          "columnsFrom": [
+            "espaco_id"
+          ],
+          "tableTo": "espacos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tarefas_espaco_id_id_unique": {
+          "name": "tarefas_espaco_id_id_unique",
+          "columns": [
+            "espaco_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        },
+        "tarefas_espaco_chave_unique": {
+          "name": "tarefas_espaco_chave_unique",
+          "columns": [
+            "espaco_id",
+            "chave_idempotencia"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "tarefas_tipo_valido": {
+          "name": "tarefas_tipo_valido",
+          "value": "char_length(\"tarefas\".\"tipo\") between 1 and 120"
+        },
+        "tarefas_chave_valida": {
+          "name": "tarefas_chave_valida",
+          "value": "char_length(\"tarefas\".\"chave_idempotencia\") between 1 and 200"
+        },
+        "tarefas_situacao_valida": {
+          "name": "tarefas_situacao_valida",
+          "value": "\"tarefas\".\"situacao\" in ('pendente', 'rodando', 'feita', 'falhou', 'desistiu')"
+        },
+        "tarefas_tentativas_nao_negativas": {
+          "name": "tarefas_tentativas_nao_negativas",
+          "value": "\"tarefas\".\"tentativas\" >= 0"
+        },
+        "tarefas_ultimo_erro_codigo": {
+          "name": "tarefas_ultimo_erro_codigo",
+          "value": "\"tarefas\".\"ultimo_erro\" is null or (char_length(\"tarefas\".\"ultimo_erro\") <= 120 and \"tarefas\".\"ultimo_erro\" ~ '^[A-Z0-9_.:-]+$')"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "auth": "auth",
+    "privado": "privado"
+  },
+  "views": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

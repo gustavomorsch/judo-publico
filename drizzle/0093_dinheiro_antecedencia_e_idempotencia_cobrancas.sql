@@ -1,0 +1,3 @@
+ALTER TABLE "espacos" ADD COLUMN "antecedencia_cobranca_dias" smallint DEFAULT 10 NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "cobranca_itens_espaco_assinatura_competencia_uidx" ON "cobranca_itens" USING btree ("espaco_id","assinatura_id","competencia") WHERE "cobranca_itens"."assinatura_id" is not null;--> statement-breakpoint
+ALTER TABLE "espacos" ADD CONSTRAINT "espacos_antecedencia_cobranca_dias_valida" CHECK ("espacos"."antecedencia_cobranca_dias" is not null and "espacos"."antecedencia_cobranca_dias" between 0 and 28);

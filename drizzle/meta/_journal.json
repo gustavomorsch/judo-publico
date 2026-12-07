@@ -1,0 +1,748 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795208903607,
+      "tag": "0000_schema_privado",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795208930796,
+      "tag": "0001_permissoes_schema_privado",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795213117970,
+      "tag": "0002_espacos_e_membros",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795213118441,
+      "tag": "0003_rls_espacos_e_membros",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795217445303,
+      "tag": "0004_schema_e_tabelas_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795217445751,
+      "tag": "0005_permissoes_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795220297756,
+      "tag": "0006_funcao_meus_espacos",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795222167953,
+      "tag": "0007_pessoas_e_organizacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795222168500,
+      "tag": "0008_rls_pessoas_e_organizacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795223845720,
+      "tag": "0009_tarefas",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795223846223,
+      "tag": "0010_rls_tarefas_e_app_sistema",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795293669886,
+      "tag": "0011_demo_marcacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795293670417,
+      "tag": "0012_rls_demo_marcacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795303423650,
+      "tag": "0013_privado_avisos_recebidos",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795303424151,
+      "tag": "0014_permissoes_avisos_recebidos",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795371852434,
+      "tag": "0015_privado_alertas_operacao",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795371852939,
+      "tag": "0016_permissoes_alertas_operacao",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795550447231,
+      "tag": "0017_eventos",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795550448305,
+      "tag": "0018_rls_eventos",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795613998291,
+      "tag": "0019_papel_atual",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795723028597,
+      "tag": "0020_pacotes_e_blocos",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795723194818,
+      "tag": "0021_funcoes_pacotes_e_blocos",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795738202612,
+      "tag": "0022_locais",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795738203176,
+      "tag": "0023_rls_locais",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795740239476,
+      "tag": "0024_links_acesso",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795740240037,
+      "tag": "0025_rls_links_acesso_e_app_publico",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795779418079,
+      "tag": "0026_funcao_validar_dicionario",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795779418652,
+      "tag": "0027_espacos_dicionario",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795779419206,
+      "tag": "0028_funcoes_dicionario",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795782157724,
+      "tag": "0029_grupos_e_eventos_pessoa_opcional",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795782158357,
+      "tag": "0030_rls_grupos",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795787457842,
+      "tag": "0031_pessoas_nascimento_e_veio_de",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795790342115,
+      "tag": "0032_converter_tipo_organizacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795790376321,
+      "tag": "0033_organizacoes_tipo_e_observacao",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795790377226,
+      "tag": "0034_rls_organizacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1795795357781,
+      "tag": "0035_compromissos",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1795795358373,
+      "tag": "0036_rls_compromissos_e_agendador",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1795800487989,
+      "tag": "0037_relacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1795800489450,
+      "tag": "0038_rls_relacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1795803412275,
+      "tag": "0039_vinculos",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1795803413006,
+      "tag": "0040_rls_vinculos",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1795806776862,
+      "tag": "0041_operadores_rahz",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1795806777468,
+      "tag": "0042_funcoes_criar_espaco",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1795809355933,
+      "tag": "0043_eventos_implantacao_unicos",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1795862922602,
+      "tag": "0044_acessos_suporte",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1795862923496,
+      "tag": "0045_rls_e_funcoes_suporte",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1795866068307,
+      "tag": "0046_segundo_fator_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1795866069108,
+      "tag": "0047_permissoes_segundo_fator",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795878137143,
+      "tag": "0048_niveis_e_progressoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795878146461,
+      "tag": "0049_rls_niveis_e_progressoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795882358454,
+      "tag": "0050_motivos_e_remarcacao_compromissos",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795889743647,
+      "tag": "0051_presencas",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795889744405,
+      "tag": "0052_rls_e_gatilhos_presencas",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795891767070,
+      "tag": "0053_nome_busca_pessoas",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795891767714,
+      "tag": "0054_gatilho_nome_busca_pessoas",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1795902361849,
+      "tag": "0055_contratos_equipe_e_encerramento_membros",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1795902362499,
+      "tag": "0056_rls_e_funcoes_equipe",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1795905223220,
+      "tag": "0057_vinculos_insercao_equipe",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1795908826878,
+      "tag": "0058_documentos_termos_e_aceites",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1795908849664,
+      "tag": "0059_rls_termos_e_aceites",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795954020489,
+      "tag": "0060_links_finalidade_aceite",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795954057530,
+      "tag": "0061_rls_publico_aceite_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795955583437,
+      "tag": "0062_links_aceite_30_dias",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795955584106,
+      "tag": "0063_aceite_so_versao_vigente",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1795981854179,
+      "tag": "0064_importacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1795981855590,
+      "tag": "0065_rls_importacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1795989032523,
+      "tag": "0066_observacoes_e_leituras_saude",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1795989032552,
+      "tag": "0067_rls_observacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1796044032836,
+      "tag": "0068_loving_vengeance",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1796088000051,
+      "tag": "0069_pedidos_titular",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1796088014344,
+      "tag": "0070_privacidade_titular",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1796127673546,
+      "tag": "0071_alocacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796127674546,
+      "tag": "0072_rls_alocacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1796127675546,
+      "tag": "0073_alocacao_encerrada_no_inicio",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796127676546,
+      "tag": "0074_dados_titular_alocacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796134250906,
+      "tag": "0075_presencas_indice_pessoa_compromisso",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796153338709,
+      "tag": "0076_pessoas_campos_extras",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796257699681,
+      "tag": "0077_presencas_visitantes_e_ligacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796257710858,
+      "tag": "0078_rls_e_gatilhos_presencas_ligacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1796260031885,
+      "tag": "0079_dicionario_termo_visitante",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1796262213093,
+      "tag": "0080_rls_observacoes_compromisso",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796483589431,
+      "tag": "0081_dinheiro_ofertas_e_precos",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796483599289,
+      "tag": "0082_rls_dinheiro_e_bloco",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796512648620,
+      "tag": "0083_dinheiro_descontos",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796512655547,
+      "tag": "0084_rls_descontos",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1796520251579,
+      "tag": "0085_dinheiro_assinaturas",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796520260206,
+      "tag": "0086_rls_assinaturas",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796521134135,
+      "tag": "0087_dados_titular_assinaturas",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796522360951,
+      "tag": "0088_assinaturas_pagador_anulavel_encerrada",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796522361713,
+      "tag": "0089_dados_titular_pagador_assinaturas",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796553828932,
+      "tag": "0090_dinheiro_cobrancas_e_pagamentos",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796553838555,
+      "tag": "0091_rls_e_gatilhos_cobrancas",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796553840333,
+      "tag": "0092_dados_titular_cobrancas",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796557682439,
+      "tag": "0093_dinheiro_antecedencia_e_idempotencia_cobrancas",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796557683237,
+      "tag": "0094_rls_sistema_cobrancas_e_ofertas",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796559478762,
+      "tag": "0095_assinaturas_ligacao_anterior_e_ciclo",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1796559479524,
+      "tag": "0096_dados_titular_assinatura_anterior",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796586183421,
+      "tag": "0097_recebimentos_desfazer",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796586192088,
+      "tag": "0098_rls_e_gatilhos_desfazer_recebimento",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1796598085648,
+      "tag": "0099_dinheiro_acordos_e_itens_ajuste_parcela",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796598099010,
+      "tag": "0100_rls_e_gatilhos_acordos",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796598099796,
+      "tag": "0101_dados_titular_acordos",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796603265798,
+      "tag": "0102_dinheiro_cobranca_avulsa",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796607441007,
+      "tag": "0103_dinheiro_regras_periodo_e_pausas",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796607450053,
+      "tag": "0104_rls_e_gatilhos_regras_periodo_e_pausas",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796607450827,
+      "tag": "0105_dados_titular_pausas",
+      "breakpoints": true
+    }
+  ]
+}

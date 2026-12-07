@@ -1,0 +1,4 @@
+ALTER TABLE "recebimentos" ADD COLUMN "desfeito_em" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "recebimentos" ADD COLUMN "desfeito_por" uuid;--> statement-breakpoint
+ALTER TABLE "recebimentos" ADD CONSTRAINT "recebimentos_espaco_desfeito_por_fk" FOREIGN KEY ("espaco_id","desfeito_por") REFERENCES "public"."membros"("espaco_id","usuario_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "recebimentos" ADD CONSTRAINT "recebimentos_desfeito_consistente" CHECK (("recebimentos"."desfeito_em" is null and "recebimentos"."desfeito_por" is null) or ("recebimentos"."desfeito_em" is not null and "recebimentos"."desfeito_por" is not null and "recebimentos"."origem" = 'manual'));

@@ -1,0 +1,2 @@
+ALTER TABLE "links_acesso" DROP CONSTRAINT "links_acesso_finalidade_valida";--> statement-breakpoint
+ALTER TABLE "links_acesso" ADD CONSTRAINT "links_acesso_finalidade_valida" CHECK ("links_acesso"."finalidade" in ('teste', 'documento', 'confirmacao', 'reposicao', 'aceite'));

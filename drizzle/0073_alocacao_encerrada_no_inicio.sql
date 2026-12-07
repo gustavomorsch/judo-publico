@@ -1,0 +1,2 @@
+ALTER TABLE "alocacoes" DROP CONSTRAINT "alocacoes_periodo_valido";--> statement-breakpoint
+ALTER TABLE "alocacoes" ADD CONSTRAINT "alocacoes_periodo_valido" CHECK ("alocacoes"."fim_em" is null or "alocacoes"."fim_em" >= "alocacoes"."inicio_em");

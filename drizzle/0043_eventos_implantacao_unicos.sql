@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX "eventos_app_instalado_unico_uidx" ON "eventos" USING btree ("espaco_id","alvo_id") WHERE "eventos"."tipo" = 'nucleo.app_instalado' and "eventos"."alvo_tipo" = 'usuario';--> statement-breakpoint
+CREATE UNIQUE INDEX "eventos_implantacao_concluida_unica_uidx" ON "eventos" USING btree ("espaco_id") WHERE "eventos"."tipo" = 'nucleo.implantacao_concluida';

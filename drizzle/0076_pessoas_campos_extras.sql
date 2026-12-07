@@ -1,0 +1,2 @@
+ALTER TABLE "pessoas" ADD COLUMN "campos_extras" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "pessoas" ADD CONSTRAINT "pessoas_campos_extras_objeto" CHECK (jsonb_typeof("pessoas"."campos_extras") = 'object');

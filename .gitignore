@@ -1,0 +1,17 @@
+# Segredos: nunca no repositório (AGENTS.md, seção 6)
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+
+# Gerados
+node_modules
+dist
+.wrangler
+*.tsbuildinfo
+/playwright-report/
+/test-results/
+/coverage/
+/.cache/
+.DS_Store

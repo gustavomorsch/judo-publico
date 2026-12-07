@@ -1,0 +1,31 @@
+CREATE TABLE "privado"."alertas_operacao" (
+	"id" uuid PRIMARY KEY NOT NULL,
+	"conta_id" text NOT NULL,
+	"medida" text NOT NULL,
+	"dia_utc" date NOT NULL,
+	"chave_idempotencia" text NOT NULL,
+	"percentual" integer NOT NULL,
+	"valor_medido" bigint NOT NULL,
+	"limite_referencia" bigint NOT NULL,
+	"situacao" text DEFAULT 'pendente' NOT NULL,
+	"tentativas" integer DEFAULT 0 NOT NULL,
+	"proxima_tentativa_em" timestamp with time zone DEFAULT now() NOT NULL,
+	"iniciada_em" timestamp with time zone,
+	"ultimo_erro" text,
+	"criado_em" timestamp with time zone DEFAULT now() NOT NULL,
+	"atualizado_em" timestamp with time zone DEFAULT now() NOT NULL,
+	"enviado_em" timestamp with time zone,
+	CONSTRAINT "alertas_operacao_conta_medida_dia_unique" UNIQUE("conta_id","medida","dia_utc"),
+	CONSTRAINT "alertas_operacao_chave_unique" UNIQUE("chave_idempotencia"),
+	CONSTRAINT "alertas_operacao_conta_valida" CHECK (char_length("privado"."alertas_operacao"."conta_id") between 1 and 120),
+	CONSTRAINT "alertas_operacao_medida_valida" CHECK (char_length("privado"."alertas_operacao"."medida") between 1 and 80),
+	CONSTRAINT "alertas_operacao_chave_valida" CHECK (char_length("privado"."alertas_operacao"."chave_idempotencia") between 1 and 200),
+	CONSTRAINT "alertas_operacao_percentual_nao_negativo" CHECK ("privado"."alertas_operacao"."percentual" >= 0),
+	CONSTRAINT "alertas_operacao_valor_nao_negativo" CHECK ("privado"."alertas_operacao"."valor_medido" >= 0),
+	CONSTRAINT "alertas_operacao_limite_positivo" CHECK ("privado"."alertas_operacao"."limite_referencia" > 0),
+	CONSTRAINT "alertas_operacao_situacao_valida" CHECK ("privado"."alertas_operacao"."situacao" in ('pendente', 'enviando', 'enviado', 'falhou', 'desistiu')),
+	CONSTRAINT "alertas_operacao_tentativas_nao_negativas" CHECK ("privado"."alertas_operacao"."tentativas" >= 0),
+	CONSTRAINT "alertas_operacao_ultimo_erro_codigo" CHECK ("privado"."alertas_operacao"."ultimo_erro" is null or (char_length("privado"."alertas_operacao"."ultimo_erro") <= 120 and "privado"."alertas_operacao"."ultimo_erro" ~ '^[A-Z0-9_.:-]+$'))
+);
+--> statement-breakpoint
+CREATE INDEX "alertas_operacao_fila_pendente_idx" ON "privado"."alertas_operacao" USING btree ("situacao","proxima_tentativa_em","criado_em","id") WHERE "privado"."alertas_operacao"."situacao" in ('pendente', 'falhou', 'enviando');

@@ -1,0 +1,2 @@
+ALTER TABLE "espacos" ADD COLUMN "dicionario" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "espacos" ADD CONSTRAINT "espacos_dicionario_valido" CHECK (privado.dicionario_espaco_valido("espacos"."dicionario"));

@@ -1,0 +1,126 @@
+# Configuração principal = desenvolvimento local (wrangler dev). Nome próprio, para um
+# "wrangler deploy" sem --env nunca publicar por cima da produção (FUN.7).
+name = "rahz-escola-dev"
+main = "dist/worker/app.js"
+compatibility_date = "2026-11-20"
+compatibility_flags = ["nodejs_compat"]
+
+[build]
+command = "node scripts/construir-worker.mjs"
+watch_dir = "src/servidor"
+
+[assets]
+directory = "./dist/web"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/webhooks/*"]
+
+[vars]
+AMBIENTE = "desenvolvimento"
+EMAIL_REMETENTE = "Acesso <acesso@envio.mtd.management>"
+
+# Exclusivo de judo/desenvolvimento, aprovado no FUN.13. Não usar em produção.
+[[ratelimits]]
+name = "LIMITE_SAUDE"
+namespace_id = "2026112001301"
+simple = { limit = 60, period = 60 }
+
+# Exclusivo de judo/desenvolvimento para webhooks (FUN.9): 60 avisos por minuto por IP.
+[[ratelimits]]
+name = "LIMITE_WEBHOOK"
+namespace_id = "2026112101901"
+simple = { limit = 60, period = 60 }
+
+# Exclusivo de judo/desenvolvimento para links públicos (NUC.10): 30 tentativas por minuto por IP.
+[[ratelimits]]
+name = "LIMITE_LINK_PUBLICO"
+namespace_id = "2026112701001"
+simple = { limit = 30, period = 60 }
+
+# Horário: 7h a 22h (inclusivo) em Brasília (UTC-3), sem tocar o banco de 02:00 a 08:59 UTC.
+# Diário: 6h em Brasília (09:00 UTC).
+[triggers]
+crons = ["0 10-23,0-1 * * *", "0 9 * * *"]
+
+[env.teste]
+name = "rahz-escola-teste"
+# Versões de teste por PR (FUN.7): só pelos endereços de prévia pr-<n>-rahz-escola-teste
+# (débito F-16: Cloudflare Access pendente; até lá, protegidas pelo login por código).
+# O endereço principal do Worker de teste fica desligado.
+workers_dev = false
+preview_urls = true
+
+[env.teste.vars]
+AMBIENTE = "teste"
+EMAIL_REMETENTE = "Acesso <acesso@envio.mtd.management>"
+
+[env.teste.assets]
+directory = "./dist/web"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/webhooks/*"]
+
+# Explícito: ambiente de teste não agenda cron automático para não acordar branches da Neon.
+[env.teste.triggers]
+crons = []
+
+# Exclusivo de judo/teste, distinto de desenvolvimento e de outros apps.
+[[env.teste.ratelimits]]
+name = "LIMITE_SAUDE"
+namespace_id = "2026112001302"
+simple = { limit = 60, period = 60 }
+
+# Exclusivo de judo/teste para webhooks (FUN.9): 60 avisos por minuto por IP.
+[[env.teste.ratelimits]]
+name = "LIMITE_WEBHOOK"
+namespace_id = "2026112101902"
+simple = { limit = 60, period = 60 }
+
+# Exclusivo de judo/teste para links públicos (NUC.10): 30 tentativas por minuto por IP.
+[[env.teste.ratelimits]]
+name = "LIMITE_LINK_PUBLICO"
+namespace_id = "2026112701002"
+simple = { limit = 30, period = 60 }
+
+# Produção (FUN.7). Publicada só pelo pnpm publicar:producao, no Mac do Gustavo, até o GitHub Pro.
+[env.producao]
+name = "rahz-escola"
+workers_dev = true
+preview_urls = false
+
+[env.producao.vars]
+AMBIENTE = "producao"
+EMAIL_REMETENTE = "Acesso <acesso@envio.mtd.management>"
+
+[env.producao.assets]
+directory = "./dist/web"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/webhooks/*"]
+
+# Mesmos crons do desenvolvimento: 7h a 22h e 6h de Brasília (FUN.8).
+[env.producao.triggers]
+crons = ["0 10-23,0-1 * * *", "0 9 * * *"]
+
+# Exclusivo de judo/produção, distinto de desenvolvimento e de teste.
+[[env.producao.ratelimits]]
+name = "LIMITE_SAUDE"
+namespace_id = "2026112001303"
+simple = { limit = 60, period = 60 }
+
+# Exclusivo de judo/produção para webhooks (FUN.9): 60 avisos por minuto por IP.
+[[env.producao.ratelimits]]
+name = "LIMITE_WEBHOOK"
+namespace_id = "2026112101903"
+simple = { limit = 60, period = 60 }
+
+# Exclusivo de judo/produção para links públicos (NUC.10): 30 tentativas por minuto por IP.
+[[env.producao.ratelimits]]
+name = "LIMITE_LINK_PUBLICO"
+namespace_id = "2026112701003"
+simple = { limit = 30, period = 60 }
+
+# Conexão de produção pela Hyperdrive judo-producao (login judo_worker, sem cache, FUN.7).
+[[env.producao.hyperdrive]]
+binding = "HYPERDRIVE"
+id = "2022e7a70173419f8c1f763fcd42c29b"

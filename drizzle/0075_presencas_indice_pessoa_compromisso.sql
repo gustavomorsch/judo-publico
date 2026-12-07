@@ -1,0 +1,1 @@
+CREATE INDEX "presencas_espaco_pessoa_compromisso_idx" ON "presencas" USING btree ("espaco_id","pessoa_id","compromisso_id");

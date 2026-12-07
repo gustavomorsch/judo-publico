@@ -1,0 +1,4 @@
+ALTER TABLE "pessoas" ADD COLUMN "data_nascimento" date;--> statement-breakpoint
+ALTER TABLE "pessoas" ADD COLUMN "veio_de" text;--> statement-breakpoint
+ALTER TABLE "pessoas" ADD CONSTRAINT "pessoas_data_nascimento_valida" CHECK ("pessoas"."data_nascimento" is null or ("pessoas"."data_nascimento" >= date '1900-01-01' and "pessoas"."data_nascimento" <= current_date));--> statement-breakpoint
+ALTER TABLE "pessoas" ADD CONSTRAINT "pessoas_veio_de_tamanho" CHECK ("pessoas"."veio_de" is null or (btrim("pessoas"."veio_de") = "pessoas"."veio_de" and char_length("pessoas"."veio_de") between 1 and 80));
