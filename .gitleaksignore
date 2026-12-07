@@ -1,7 +1,3 @@
-# Constante fictícia de autenticação no teste E2E com PGlite, PR #53.
-# Exceção somente deste achado histórico; novos valores e commits continuam sendo examinados.
-391775b4922f9879130f1db766a0b0035a813c14:e2e/observacoes.spec.ts:generic-api-key:18
-
-# Constante fictícia de autenticação no E2E de graduação com PGlite, PR #56.
-# Só este fingerprint histórico; o teste atual gera um valor sintético de baixa entropia.
-cef2fc813153b243f08e53bc940ff56c4d053dd9:e2e/graduacao.spec.ts:generic-api-key:19
+# Constante fictícia de autenticação no E2E de observações com PGlite.
+# Fingerprint do commit inicial público; não ignora o arquivo inteiro nem achados futuros.
+82047804ebe7db493a93bb932cdd02ed1ac1d485:e2e/observacoes.spec.ts:generic-api-key:18

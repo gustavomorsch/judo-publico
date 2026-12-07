@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
 import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts'
 import { concluirSegundoFatorSeNecessarioHttp } from '../../../tests/banco/segundo-fator-teste.ts'
@@ -133,9 +133,20 @@ async function prepararAppHttp(
 describe('bloco dinheiro: mensalidades do mês e baixa rápida (DIN.8)', () => {
   let banco: BancoTeste | undefined
 
+  beforeEach(() => {
+    // O PGlite também usa Date.now() para o DEFAULT now() de criado_em.
+    // Aplicação e banco precisam do mesmo relógio para a regra de desfazer no dia.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(AGORA_BASE)
+  })
+
   afterEach(async () => {
-    await banco?.fechar()
-    banco = undefined
+    try {
+      await banco?.fechar()
+    } finally {
+      banco = undefined
+      vi.useRealTimers()
+    }
   })
 
   it('CA1: fecha Previsto R$ 5.400,00 · Recebido R$ 3.240,00 · Em aberto R$ 2.160,00, exclui canceladas e resolve pagador e clientes em lote', async () => {
