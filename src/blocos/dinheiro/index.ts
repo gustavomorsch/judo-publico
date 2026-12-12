@@ -413,3 +413,7 @@ export {
   type SugestaoOfertaAvulsa,
   type VinculoAssinaturasFichaDto,
 } from '../../lib/dinheiro.ts'
+
+export { categorias, lancamentos } from './esquema.ts'
+export { categoriasDoPacote, aoCriarEspacoDinheiro } from './config.ts'
+export { criarRotasCategorias, criarRotasLancamentos } from './rotas-lancamentos.ts'

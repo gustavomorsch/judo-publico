@@ -166,7 +166,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'equipe', 'alocacoes',
   'dinheiro', 'ofertas', 'precos', 'descontos', 'assinaturas', 'sincronizar', 'a-cobrar', 'vinculo',
   'cobrancas', 'recebimentos', 'em-aberto', 'gerar', 'atrasos', 'acordos', 'avulsas',
-  'regras-periodo', 'pausas', 'ferias-e-pausas',
+  'regras-periodo', 'pausas', 'ferias-e-pausas', 'categorias', 'lancamentos',
   'ordem',
   'agenda',
   'semana',

@@ -4,6 +4,12 @@ import { CLASSIFICACAO_ROTAS, conferirCoberturaAutorizacao } from './autorizacao
 import { obterAutorizacaoTipoFila } from './fila.ts'
 
 describe('cobertura de autorização das rotas montadas', () => {
+  it('DIN.12 exige dono e bloco dinheiro para categorias e lançamentos', () => {
+    for (const rota of ['GET /api/categorias', 'POST /api/categorias', 'PATCH /api/categorias/:id', 'DELETE /api/categorias/:id', 'GET /api/lancamentos', 'POST /api/lancamentos']) {
+      expect(CLASSIFICACAO_ROTAS[rota]).toEqual({ bloco: 'dinheiro', papelMinimo: 'dono' })
+    }
+  })
+
   it('detecta papel ou bloco ausente e bloco desconhecido no registro', () => {
     const rota = [{ method: 'GET', path: '/nova' }]
     for (const registro of [

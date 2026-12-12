@@ -43,6 +43,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'acordos',
       'alocacoes',
       'assinaturas',
+      'categorias',
       'cobranca_itens',
       'cobrancas',
       'compromissos',
@@ -53,6 +54,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'eventos',
       'grupos',
       'importacoes',
+      'lancamentos',
       'leituras_saude',
       'links_acesso',
       'locais',
@@ -80,6 +82,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'acordos',
       'alocacoes',
       'assinaturas',
+      'categorias',
       'cobranca_itens',
       'cobrancas',
       'compromissos',
@@ -89,6 +92,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'eventos',
       'grupos',
       'importacoes',
+      'lancamentos',
       'leituras_saude',
       'links_acesso',
       'locais',
@@ -112,6 +116,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
     ])
     expect(resultado.tabelasSistemaTestadas).toEqual([
       'assinaturas',
+      'categorias',
       'cobranca_itens',
       'cobrancas',
       'compromissos',
@@ -124,6 +129,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
     ])
     expect(resultado.tabelasSistemaGravaveisTestadas).toEqual([
       'assinaturas',
+      'categorias',
       'cobranca_itens',
       'cobrancas',
       'compromissos',
@@ -179,9 +185,9 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
     expect(papel.rows).toEqual([{ rolbypassrls: false, rolsuper: false, rolcanlogin: false }])
 
     const donos = await banco.db.execute<{ tablename: string; tableowner: string }>(
-      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'grupos', 'importacoes', 'links_acesso', 'locais', 'membros', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'recebimentos', 'regras_periodo', 'relacoes', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
+      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'categorias', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'grupos', 'importacoes', 'links_acesso', 'locais', 'membros', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'recebimentos', 'regras_periodo', 'relacoes', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
     )
-    expect(donos.rows).toHaveLength(33)
+    expect(donos.rows).toHaveLength(35)
     for (const linha of donos.rows) {
       expect(linha.tableowner).not.toBe('app_usuario')
       expect(linha.tableowner).not.toBe('app_sistema')

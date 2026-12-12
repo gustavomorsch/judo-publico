@@ -164,3 +164,5 @@ export {
 export { pedidosTitular } from './pedidos-titular-esquema.ts'
 
 export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
+
+export { lerConfiguracaoEspacoNoBanco } from './configuracao-espaco.ts'

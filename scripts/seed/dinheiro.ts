@@ -1,5 +1,8 @@
 import { sql } from 'drizzle-orm'
 import {
+  categoriasDoPacote,
+  categorias,
+  lancamentos,
   acordos,
   assinaturas,
   cobrancaItens,
@@ -11,6 +14,8 @@ import {
   recebimentos,
   regrasPeriodo,
 } from '../../src/blocos/dinheiro/index.ts'
+import { PACOTE_ARTES_MARCIAIS } from '../../src/pacotes/artes-marciais/index.ts'
+import { obterDiaIsoNoFuso } from '../../src/lib/dinheiro.ts'
 import { DEMO_IDS, type SeedBloco } from './tipos.ts'
 
 // Planos e preços de demonstração nos dois espaços (DIN.1).
@@ -20,6 +25,20 @@ export const seedDinheiro: SeedBloco = {
   nome: 'dinheiro',
 
   async semear(db, { agora }) {
+    for (const [indice, espacoId, criadoPor] of [[0, DEMO_IDS.espacoA, DEMO_IDS.donoA], [1, DEMO_IDS.espacoB, DEMO_IDS.donoB]] as const) {
+      const linhas = categoriasDoPacote(PACOTE_ARTES_MARCIAIS).map((c, i) => ({
+        id: `019a0000-0000-7000-8000-${String(1900 + indice * 100 + i).padStart(12, '0')}`,
+        espacoId, nome: c.nome, tipo: c.tipo, chavePacote: c.chave,
+      }))
+      await db.insert(categorias).values(linhas).onConflictDoNothing()
+      await db.insert(lancamentos).values({
+        id: indice === 0 ? DEMO_IDS.lancamentoA : DEMO_IDS.lancamentoB,
+        espacoId, criadoPor, categoriaId: linhas.find((c) => c.chavePacote === 'material')!.id,
+        tipo: 'despesa', valorCentavos: 8000, data: obterDiaIsoNoFuso(agora, 'America/Sao_Paulo'),
+        descricao: 'Compra de material',
+      }).onConflictDoNothing()
+    }
+
     const datas = await db.execute<{ inicio: string; futuro: string }>(sql`
       select
         to_char((${agora.toISOString()}::timestamptz at time zone 'America/Sao_Paulo')::date - 30, 'YYYY-MM-DD') as inicio,

@@ -22,7 +22,7 @@ export { compromissos, grupos, locais } from '../blocos/agenda/index.ts'
 export { niveis, progressoes } from '../blocos/niveis/index.ts'
 export { alocacoes, contratosEquipe } from '../blocos/equipe/index.ts'
 export { termos, termoVersoes } from '../blocos/documentos/index.ts'
-export { descontos, ofertas, precosOferta, regrasPeriodo } from '../blocos/dinheiro/index.ts'
+export { categorias, lancamentos, descontos, ofertas, precosOferta, regrasPeriodo } from '../blocos/dinheiro/index.ts'
 
 export const eventos = criarTabelaEventos(pessoas)
 export const observacoes = criarTabelaObservacoes(compromissos)

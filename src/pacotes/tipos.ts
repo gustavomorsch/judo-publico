@@ -123,6 +123,7 @@ export interface ConfiguracaoPessoasPacote {
 }
 
 export interface ConfiguracaoDinheiroPacote {
+  readonly categorias?: readonly { readonly chave: string; readonly nome: string; readonly tipo: 'receita' | 'despesa' }[]
   readonly motivosDesconto?: readonly MotivoDesconto[]
 }
 
