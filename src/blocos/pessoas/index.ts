@@ -3,6 +3,7 @@ export { consultarContatosImportacao } from './importacao.ts'
 export { PASSOS_IMPLANTACAO_PESSOAS } from './config.ts'
 export { DESCRITOR_EVENTOS_PESSOAS } from './descrever-eventos.ts'
 export { ENCAIXES_PESSOAS } from './encaixes.ts'
+export { INDICADORES_PESSOAS } from './indicadores.ts'
 export type {
   ContextoFiltroSqlPessoas,
   ContextoProjecaoSqlPessoas,
@@ -49,6 +50,8 @@ export {
 export {
   abrirVinculo,
   consultarLinhaDoTempoVinculosDemo,
+  contarPessoasAtivasExcluindoNoBanco,
+  contarPessoasAtivasNoBanco,
   contarVinculosAtivosPorGrupo,
   encerrarVinculo,
   listarAtivos,

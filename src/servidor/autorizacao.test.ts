@@ -184,3 +184,10 @@ it('DIN.5: todas as rotas reais de assinaturas exigem bloco dinheiro e papel mí
     expect(CLASSIFICACAO_ROTAS[rota]).toEqual({ bloco: 'dinheiro', papelMinimo: 'dono' })
   }
 })
+
+it('GES.1: rota de indicadores exige bloco nucleo e papel mínimo equipe (com filtro por indicador no serviço)', () => {
+  expect(CLASSIFICACAO_ROTAS['GET /api/indicadores']).toEqual({
+    bloco: 'nucleo',
+    papelMinimo: 'equipe',
+  })
+})

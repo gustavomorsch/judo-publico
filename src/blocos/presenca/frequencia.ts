@@ -690,3 +690,75 @@ export async function listarFrequenciaGrupos(
     }
   })
 }
+
+// Razão agregada de frequência regular no espaço para o período (SQL agregado, equivalente à regra da PRE.7).
+export async function obterFrequenciaMediaEspacoNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  periodo: PeriodoFrequencia,
+): Promise<number | null> {
+  const res = await tx.execute<{
+    realizadas: number
+    presencas: number
+  }>(sql`
+    with compromissos_elegiveis as (
+      select
+        c.id as compromisso_id,
+        c.espaco_id,
+        c.grupo_id,
+        c.dia
+      from public.compromissos c
+      inner join public.grupos g
+        on g.espaco_id = c.espaco_id
+       and g.id = c.grupo_id
+      where c.espaco_id = ${espacoId}::uuid
+        and c.situacao = 'realizada'
+        and c.dia >= ${periodo.inicio}::date
+        and c.dia <= ${periodo.fim}::date
+        and privado.pode_acessar_grupo(g.id)
+        and not (
+          exists (
+            select 1
+            from public.presenca_atual pa_any
+            where pa_any.espaco_id = c.espaco_id
+              and pa_any.compromisso_id = c.id
+          )
+          and not exists (
+            select 1
+            from public.presenca_atual pa_reg
+            where pa_reg.espaco_id = c.espaco_id
+              and pa_reg.compromisso_id = c.id
+              and pa_reg.situacao in ('presente', 'falta', 'falta_justificada')
+          )
+        )
+    ),
+    pares_ativos as (
+      select distinct
+        ce.espaco_id,
+        ce.compromisso_id,
+        v.pessoa_id
+      from compromissos_elegiveis ce
+      inner join public.vinculos v
+        on v.espaco_id = ce.espaco_id
+       and v.grupo_id = ce.grupo_id
+       and v.inicio_em <= ce.dia
+       and (v.fim_em is null or v.fim_em > ce.dia)
+    )
+    select
+      count(*)::int as realizadas,
+      count(*) filter (where pa.situacao = 'presente')::int as presencas
+    from pares_ativos p
+    left join public.presenca_atual pa
+      on pa.espaco_id = p.espaco_id
+     and pa.compromisso_id = p.compromisso_id
+     and pa.pessoa_id = p.pessoa_id
+    where pa.situacao is null
+       or pa.situacao not in ('experimental', 'visitante')
+  `)
+
+  const linha = res.rows[0]
+  return calcularPercentualFrequencia(
+    Number(linha?.presencas ?? 0),
+    Number(linha?.realizadas ?? 0),
+  )
+}

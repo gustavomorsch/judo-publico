@@ -34,6 +34,7 @@ import {
   criarRotasSemanaAgenda,
 } from '../blocos/agenda/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
+import { criarRotasGestao } from '../blocos/gestao/index.ts'
 import {
   criarRotasAssinaturas,
   criarRotasCobrancas,
@@ -67,6 +68,7 @@ import {
 } from '../encaixes/index.ts'
 import { obterEncaixesTeste } from '../encaixes/teste.ts'
 import { GANCHOS_CRIACAO_ESPACO, type MapaGanchosCriacaoEspaco } from '../ganchos/index.ts'
+import { INDICADORES_PRODUCAO, type Indicador } from '../indicadores/index.ts'
 import { criarRotasImplantacao } from '../implantacao/rotas.ts'
 import { MENSAGEM_LINK_INVALIDO, PRAZO_MAXIMO_LINK_DIAS } from '../lib/links.ts'
 import {
@@ -177,6 +179,8 @@ export interface DependenciasApp {
   // Só para testes da ficha (PES.6): por padrão, ENCAIXES_PRODUCAO e DESCRITORES_EVENTOS_PRODUCAO.
   encaixesFicha?: readonly Encaixe[]
   descritoresEventos?: readonly DescritorEventos[]
+  // Só para testes do catálogo de indicadores (GES.1): por padrão, INDICADORES_PRODUCAO.
+  indicadores?: readonly Indicador[]
   capturarErro?: (erro: unknown, contexto: ContextoErroWorker) => void
   fetchEmail?: FetchEmail
   agora?: () => Date
@@ -1908,6 +1912,14 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/agenda', criarRotasSemanaAgenda({ executarTransacao: executarTransacaoLeitura, agora }))
   app.route('/api/dados-titular', criarRotasDadosTitular({ executarTransacao }))
   app.route('/api/presencas', criarRotasPresenca({ executarTransacaoLeitura, agora }))
+  app.route(
+    '/api/indicadores',
+    criarRotasGestao({
+      executarTransacaoLeitura,
+      indicadores: dependencias.indicadores ?? INDICADORES_PRODUCAO,
+      agora,
+    }),
+  )
   app.route('/api/fila', criarRotasFila({ executarTransacao }))
   // Rota pública fora do middleware de /api/*: autenticada por assinatura HMAC por origem e limitada por LIMITE_WEBHOOK.
   app.route(

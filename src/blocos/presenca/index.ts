@@ -1,6 +1,7 @@
 export { DESCRITOR_EVENTOS_PRESENCA } from './descrever-eventos.ts'
 export { PASSOS_IMPLANTACAO_PRESENCA } from './config.ts'
 export { ENCAIXES_PRESENCA } from './encaixes.ts'
+export { INDICADORES_PRESENCA } from './indicadores.ts'
 export {
   criarTabelaPresencas,
   criarTabelaPresencasLigacoes,
@@ -32,12 +33,14 @@ export {
   frequencia,
   frequenciaGrupo,
   listarFrequenciaGrupos,
+  obterFrequenciaMediaEspacoNoBanco,
   obterResumoFrequenciaPessoa,
   type OpcoesFrequencia,
 } from './frequencia.ts'
 export {
   DIAS_JANELA_CORRECAO_EQUIPE,
   listarCompromissosSemPresenca,
+  obterPercentualComPresencaNoBanco,
   // eslint-disable-next-line termos/sem-vocabulario-de-nicho -- Contrato público fixado pelo card PRE.6 (painel GES.1 e critério da V0).
   percentualComPresenca as percentualComChamada,
   type OpcoesConsultaPresencaPendente,

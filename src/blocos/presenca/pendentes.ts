@@ -224,6 +224,74 @@ export async function listarCompromissosSemPresenca(
   }
 }
 
+export async function obterPercentualComPresencaNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  periodo: PeriodoFrequencia | undefined,
+  agoraIso: string,
+): Promise<PercentualComPresencaDto | null> {
+  const inicioInformado = periodo?.inicio ?? null
+  const fimInformado = periodo?.fim ?? null
+
+  const res = await tx.execute<{
+    inicio: string
+    fim: string
+    realizadas: number
+    com_presenca: number
+  }>(sql`
+    with espaco_ref as (
+      select
+        e.id as espaco_id,
+        (${agoraIso}::timestamptz at time zone e.fuso) as agora_local,
+        coalesce(
+          ${inicioInformado}::date,
+          pg_catalog.date_trunc('week', (${agoraIso}::timestamptz at time zone e.fuso)::date::timestamp)::date
+        ) as periodo_inicio,
+        coalesce(
+          ${fimInformado}::date,
+          pg_catalog.date_trunc('week', (${agoraIso}::timestamptz at time zone e.fuso)::date::timestamp)::date + 6
+        ) as periodo_fim
+      from public.espacos e
+      where e.id = ${espacoId}::uuid
+    )
+    select
+      to_char(er.periodo_inicio, 'YYYY-MM-DD') as inicio,
+      to_char(er.periodo_fim, 'YYYY-MM-DD') as fim,
+      count(c.id)::int as realizadas,
+      count(c.id) filter (
+        where exists (
+          select 1
+          from public.presencas pr
+          where pr.espaco_id = c.espaco_id
+            and pr.compromisso_id = c.id
+        )
+      )::int as com_presenca
+    from espaco_ref er
+    left join public.compromissos c
+      on c.espaco_id = er.espaco_id
+     and c.dia >= er.periodo_inicio
+     and c.dia <= er.periodo_fim
+     and c.situacao <> 'cancelada'
+     and (
+       c.situacao = 'realizada'
+       or ((c.dia + c.hora_inicio) + make_interval(mins => c.duracao_min)) <= er.agora_local
+     )
+    group by er.espaco_id, er.periodo_inicio, er.periodo_fim
+  `)
+  const linha = res.rows[0]
+  if (!linha) return null
+
+  const realizadas = Number(linha.realizadas ?? 0)
+  const comPresenca = Number(linha.com_presenca ?? 0)
+
+  return {
+    periodo: { inicio: linha.inicio, fim: linha.fim },
+    comPresenca,
+    realizadas,
+    percentual: calcularPercentualComPresenca(comPresenca, realizadas),
+  }
+}
+
 // Percentual de compromissos acontecidos no período (não cancelados e já terminados ou realizados) com ao menos uma marcação.
 // Exposto no index.ts como percentualComChamada para o painel (GES.1) e o critério da V0 (PRE.6).
 export async function percentualComPresenca(
@@ -245,59 +313,12 @@ export async function percentualComPresenca(
   }
 
   const agoraIso = (opcoes.agora ?? (() => new Date()))().toISOString()
-  const inicioInformado = periodo?.inicio ?? null
-  const fimInformado = periodo?.fim ?? null
 
-  const linha = await executar(contexto, async (tx) => {
-    const res = await tx.execute<{
-      inicio: string
-      fim: string
-      realizadas: number
-      com_presenca: number
-    }>(sql`
-      with espaco_ref as (
-        select
-          e.id as espaco_id,
-          (${agoraIso}::timestamptz at time zone e.fuso) as agora_local,
-          coalesce(
-            ${inicioInformado}::date,
-            pg_catalog.date_trunc('week', (${agoraIso}::timestamptz at time zone e.fuso)::date::timestamp)::date
-          ) as periodo_inicio,
-          coalesce(
-            ${fimInformado}::date,
-            pg_catalog.date_trunc('week', (${agoraIso}::timestamptz at time zone e.fuso)::date::timestamp)::date + 6
-          ) as periodo_fim
-        from public.espacos e
-        where e.id = ${contexto.espacoId}::uuid
-      )
-      select
-        to_char(er.periodo_inicio, 'YYYY-MM-DD') as inicio,
-        to_char(er.periodo_fim, 'YYYY-MM-DD') as fim,
-        count(c.id)::int as realizadas,
-        count(c.id) filter (
-          where exists (
-            select 1
-            from public.presencas pr
-            where pr.espaco_id = c.espaco_id
-              and pr.compromisso_id = c.id
-          )
-        )::int as com_presenca
-      from espaco_ref er
-      left join public.compromissos c
-        on c.espaco_id = er.espaco_id
-       and c.dia >= er.periodo_inicio
-       and c.dia <= er.periodo_fim
-       and c.situacao <> 'cancelada'
-       and (
-         c.situacao = 'realizada'
-         or ((c.dia + c.hora_inicio) + make_interval(mins => c.duracao_min)) <= er.agora_local
-       )
-      group by er.espaco_id, er.periodo_inicio, er.periodo_fim
-    `)
-    return res.rows[0] ?? null
-  })
+  const dados = await executar(contexto, (tx) =>
+    obterPercentualComPresencaNoBanco(tx, contexto.espacoId, periodo, agoraIso),
+  )
 
-  if (!linha) {
+  if (!dados) {
     return {
       ok: false,
       status: 404,
@@ -306,16 +327,8 @@ export async function percentualComPresenca(
     }
   }
 
-  const realizadas = Number(linha.realizadas ?? 0)
-  const comPresenca = Number(linha.com_presenca ?? 0)
-
   return {
     ok: true,
-    dados: {
-      periodo: { inicio: linha.inicio, fim: linha.fim },
-      comPresenca,
-      realizadas,
-      percentual: calcularPercentualComPresenca(comPresenca, realizadas),
-    },
+    dados,
   }
 }
