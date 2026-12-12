@@ -4,6 +4,18 @@ Regras deste repositório para qualquer agente (executor, revisor, Claude, Codex
 
 Escrito fora da fábrica (card FUN.0). O executor não altera este arquivo nem `.github/workflows/`. Mudança aqui é pedida ao Gustavo.
 
+## 0. Repositório ativo (decisão de Gustavo em 07/12/2026)
+
+O desenvolvimento, os novos cards, PRs e CI deste projeto passam a usar `gustavomorsch/judo-publico` (https://github.com/gustavomorsch/judo-publico). No Mac de Gustavo, a pasta ativa é `/Users/gustavomorsch/Projects/judo-publico`.
+
+`gustavomorsch/judo` e `/Users/gustavomorsch/Projects/judo` ficam como histórico privado para consulta. Não abrir novos PRs, enviar commits ou implementar cards no antigo por padrão. O board de coordenação continua sendo `judo`; referências a esse nome não autorizam publicar no repositório antigo. Confirme que o origin da worktree aponta para `gustavomorsch/judo-publico` antes de qualquer push.
+
+O público começou com histórico independente para preservar a privacidade do anterior. Não fazer merge, cherry-pick, importação de branches ou push de histórico do privado para o público. Alterações pendentes no privado só podem ser reaplicadas como conteúdo revisado, em commits novos do público, após conferir compatibilidade e exposição.
+
+Novos commits de Gustavo usam exclusivamente `66748607+gustavomorsch@users.noreply.github.com` como autor e committer. Confira ambos antes de publicar; não reescreva histórico nem altere configuração global sem pedido correspondente.
+
+No Mac, leia também `ORIENTACOES-LOCAIS.md`, se existir. Os arquivos locais de entrada de Claude e Gemini apontam para estas mesmas regras. `.contexto/` e `.agents/skills/` são atalhos privados de contexto e ferramentas, não conteúdo para publicar. Não copiar segredos, logs privados ou arquivos de ambiente do antigo para o público. A migração do código não configura automaticamente os acessos de prévia na Neon/Cloudflare nem autoriza deploy.
+
 ## 1. O que é
 
 Plataforma de gestão do dia a dia para empreendedor individual e microempresa, montada em blocos, pensada a partir de uma escola de judô infantil (o caso de referência). Projeto da Rahz Comunicação.
@@ -46,6 +58,8 @@ Versões fixadas: Node em `.nvmrc`; pnpm no campo `packageManager` do `package.j
 ### Execução local e Hermes (decisão de Gustavo em 30/11/2026)
 
 Implementação, revisão e testes rodam **no Mac**, com `mise exec --`. O PGlite executa os testes de banco localmente, sem Docker. **Hermes é somente Kanban e histórico de coordenação deste projeto**: consultar cards e comentários, conferir concorrência, reservar para `local` e registrar PR, SHA, revisão e conclusão após merge confirmado. Não acionar agentes/modelos do Hermes, criar worktrees de código na VPS, instalar ferramentas ou executar testes/build no container para validar cards. Esta decisão substitui as orientações históricas de execução no container, inclusive nas skills e no guia da stack, para este fluxo local.
+
+No fluxo local, a revisão independente ocorre antes do primeiro push e da abertura do PR, salvo pedido explícito de Gustavo. O executor entrega commit local, branch, base com SHA, caminho e evidências; outra sessão revisa o SHA em worktree separada. Após aprovação local, o executor publica o mesmo SHA e acompanha o CI. Correção posterior volta à revisão local antes de novo push. Aprovação local não substitui CI verde no SHA publicado nem autoriza merge. Esta decisão de 06/12/2026 substitui o fluxo anterior de abrir PR antes da revisão.
 
 Antes de pedir revisão, o executor roda no Mac `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm checar:tabelas` e `pnpm test:isolamento` (os que já existirem), sempre pelo `mise exec --`, e registra no PR o resultado de cada um. Build e tamanho também devem passar; mudanças de tela incluem Playwright após o build. Teste de banco escrito mas não executado não conta como aprovado. Se faltar Chromium ou outro requisito local, registrar a limitação e usar o CI existente, sem transferir a execução para a VPS.
 
