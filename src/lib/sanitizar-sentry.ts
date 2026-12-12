@@ -186,6 +186,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'webhooks',
   'teste',
   'hoje',
+  'indicadores',
   'entrar',
   'demo',
   'l',

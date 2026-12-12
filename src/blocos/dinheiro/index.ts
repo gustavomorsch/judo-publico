@@ -109,6 +109,9 @@ export {
   listarCobrancas,
   listarCobrancasMes,
   obterCobranca,
+  obterContagemPagosAteVencimentoNoBanco,
+  obterRecebidoNoMesNoBanco,
+  obterReferenciasEmAtrasoNoBanco,
   obterSituacaoCobrancasMesPessoa,
   obterSituacaoCobrancasMesPessoaNoBanco,
   obterSugestaoOfertaAvulsa,
@@ -118,7 +121,9 @@ export {
   registrarRecebimento,
   registrarRecebimentoNoBanco,
   TIPOS_EVENTO_COBRANCA,
+  type ContagemPagosAteVencimentoBanco,
   type ItemCobrancaGeradoEntrada,
+  type ReferenciasEmAtrasoBanco,
   type ResultadoDesfazerRecebimento,
   type ResultadoListarCobrancas,
   type ResultadoPersistenciaGrupoCobranca,
@@ -177,6 +182,7 @@ export {
   TIPO_TAREFA_SINCRONIZAR_ASSINATURAS_VINCULOS,
 } from './rotinas.ts'
 export { apagarDadosDaPessoa, dadosDaPessoa } from './dados-titular.ts'
+export { INDICADORES_DINHEIRO } from './indicadores.ts'
 export {
   atualizarDesconto,
   atualizarOferta,

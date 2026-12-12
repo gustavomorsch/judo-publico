@@ -1614,3 +1614,77 @@ export async function listarVinculosPessoaComContextoNoBanco(
     vinculos: lista,
   }
 }
+
+// Conta pessoas distintas com ao menos um vínculo ativo na data de referência (SQL agregado, respeita RLS/EQP.2).
+export async function contarPessoasAtivasNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  dataReferencia: string,
+): Promise<number> {
+  const res = await tx.execute<{ total: number }>(sql`
+    select count(distinct v.pessoa_id)::int as total
+    from public.vinculos v
+    inner join public.pessoas p
+      on p.espaco_id = v.espaco_id
+     and p.id = v.pessoa_id
+    where v.espaco_id = ${espacoId}::uuid
+      and v.inicio_em <= ${dataReferencia}::date
+      and (v.fim_em is null or v.fim_em > ${dataReferencia}::date)
+  `)
+  return Number(res.rows[0]?.total ?? 0)
+}
+
+// Conta pessoas ativas na data de referência excluindo quem esteja nos IDs de pessoa ou possua qualquer vínculo listado.
+export async function contarPessoasAtivasExcluindoNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  dataReferencia: string,
+  excluir: {
+    pessoasIds?: readonly string[]
+    vinculosIds?: readonly string[]
+  },
+): Promise<number> {
+  const pessoasIds = [...new Set((excluir.pessoasIds ?? []).filter(Boolean))]
+  const vinculosIds = [...new Set((excluir.vinculosIds ?? []).filter(Boolean))]
+
+  if (pessoasIds.length === 0 && vinculosIds.length === 0) {
+    return contarPessoasAtivasNoBanco(tx, espacoId, dataReferencia)
+  }
+
+  const condicoesExclusao = []
+  if (pessoasIds.length > 0) {
+    const listaPessoas = sql.join(
+      pessoasIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )
+    condicoesExclusao.push(sql`v.pessoa_id in (${listaPessoas})`)
+  }
+  if (vinculosIds.length > 0) {
+    const listaVinculos = sql.join(
+      vinculosIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )
+    condicoesExclusao.push(sql`exists (
+      select 1
+      from public.vinculos v_ex
+      where v_ex.espaco_id = v.espaco_id
+        and v_ex.pessoa_id = v.pessoa_id
+        and v_ex.id in (${listaVinculos})
+    )`)
+  }
+
+  const filtroExclusao = sql.join(condicoesExclusao, sql` or `)
+
+  const res = await tx.execute<{ total: number }>(sql`
+    select count(distinct v.pessoa_id)::int as total
+    from public.vinculos v
+    inner join public.pessoas p
+      on p.espaco_id = v.espaco_id
+     and p.id = v.pessoa_id
+    where v.espaco_id = ${espacoId}::uuid
+      and v.inicio_em <= ${dataReferencia}::date
+      and (v.fim_em is null or v.fim_em > ${dataReferencia}::date)
+      and not (${filtroExclusao})
+  `)
+  return Number(res.rows[0]?.total ?? 0)
+}

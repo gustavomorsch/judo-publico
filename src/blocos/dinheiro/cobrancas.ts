@@ -1533,6 +1533,26 @@ export async function obterCobranca(
   })
 }
 
+function cteRecebidosAtivosPorCobrancaSql(espacoId: string) {
+  return sql`
+    select r.cobranca_id, coalesce(sum(r.valor_centavos), 0)::bigint as recebido
+    from public.recebimentos r
+    where r.espaco_id = ${espacoId}::uuid
+      and r.desfeito_em is null
+    group by r.cobranca_id
+  `
+}
+
+function condicaoCobrancaSaldoAbertoSql(espacoId: string) {
+  return sql`c.espaco_id = ${espacoId}::uuid
+    and c.situacao in ('aberta', 'parcial')
+    and c.valor_total_centavos > coalesce(r.recebido, 0)`
+}
+
+function condicaoCobrancaVencidaSql(dataReferencia: string) {
+  return sql`c.vencimento < ${dataReferencia}::date`
+}
+
 export async function obterTotalEmAbertoNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,
@@ -1543,6 +1563,7 @@ export async function obterTotalEmAbertoNoBanco(
   const pagadorId = opcoes.pagadorId ?? null
 
   const filtroPagador = pagadorId ? sql`and c.pagador_id = ${pagadorId}::uuid` : sql``
+  const filtroVencida = condicaoCobrancaVencidaSql(hojeEspaco)
 
   const resultado = await tx.execute<{
     quantidade_em_aberto: number
@@ -1551,27 +1572,21 @@ export async function obterTotalEmAbertoNoBanco(
     total_em_atraso: string
   }>(sql`
     with recebidos as (
-      select r.cobranca_id, coalesce(sum(r.valor_centavos), 0)::bigint as recebido
-      from public.recebimentos r
-      where r.espaco_id = ${espacoId}::uuid
-        and r.desfeito_em is null
-      group by r.cobranca_id
+      ${cteRecebidosAtivosPorCobrancaSql(espacoId)}
     )
     select
       count(*)::int as quantidade_em_aberto,
       coalesce(sum(greatest(c.valor_total_centavos - coalesce(r.recebido, 0), 0)), 0)::text as total_em_aberto,
-      count(*) filter (where c.vencimento < ${hojeEspaco}::date)::int as quantidade_em_atraso,
+      count(*) filter (where ${filtroVencida})::int as quantidade_em_atraso,
       coalesce(
         sum(greatest(c.valor_total_centavos - coalesce(r.recebido, 0), 0))
-          filter (where c.vencimento < ${hojeEspaco}::date),
+          filter (where ${filtroVencida}),
         0
       )::text as total_em_atraso
     from public.cobrancas c
     left join recebidos r on r.cobranca_id = c.id
-    where c.espaco_id = ${espacoId}::uuid
-      and c.situacao in ('aberta', 'parcial')
+    where ${condicaoCobrancaSaldoAbertoSql(espacoId)}
       ${filtroPagador}
-      and c.valor_total_centavos > coalesce(r.recebido, 0)
   `)
 
   const linha = resultado.rows[0]
@@ -2110,4 +2125,161 @@ export async function obterSituacaoCobrancasMesPessoa(
     }),
   )
   return { ok: true, dados }
+}
+
+export interface ReferenciasEmAtrasoBanco {
+  pagadoresIds: string[]
+  vinculosIds: string[]
+}
+
+export interface ContagemPagosAteVencimentoBanco {
+  total: number
+  pagasNoPrazo: number
+}
+
+// Soma recebimentos ativos (desfeito_em IS NULL) no intervalo [inicio, proximoMes) no fuso do espaço (PR-07 caixa).
+export async function obterRecebidoNoMesNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  inicio: string,
+  proximoMes: string,
+  fuso: string,
+): Promise<number> {
+  const resultado = await tx.execute<{ recebido_centavos: string }>(sql`
+    select coalesce(sum(r.valor_centavos), 0)::text as recebido_centavos
+    from public.recebimentos r
+    where r.espaco_id = ${espacoId}::uuid
+      and r.desfeito_em is null
+      and r.recebido_em >= (${inicio}::timestamp at time zone ${fuso})
+      and r.recebido_em < (${proximoMes}::timestamp at time zone ${fuso})
+  `)
+  return Number(resultado.rows[0]?.recebido_centavos ?? 0)
+}
+
+// Conta cobranças do mês já vencidas até dataReferencia (ou já quitadas até o vencimento) e quantas foram pagas no prazo.
+export async function obterContagemPagosAteVencimentoNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  inicio: string,
+  proximoMes: string,
+  dataReferencia: string,
+  fuso: string,
+): Promise<ContagemPagosAteVencimentoBanco> {
+  const resultado = await tx.execute<{
+    total: number
+    pagas_no_prazo: number
+  }>(sql`
+    with cobrancas_mes as (
+      select c.id, c.vencimento, c.situacao
+      from public.cobrancas c
+      where c.espaco_id = ${espacoId}::uuid
+        and c.situacao <> 'cancelada'
+        and c.vencimento >= ${inicio}::date
+        and c.vencimento < ${proximoMes}::date
+    ),
+    quitacao as (
+      select
+        r.cobranca_id,
+        max((r.recebido_em at time zone ${fuso})::date) as quitado_em_local
+      from public.recebimentos r
+      inner join cobrancas_mes cm on cm.id = r.cobranca_id
+      where r.espaco_id = ${espacoId}::uuid
+        and r.desfeito_em is null
+      group by r.cobranca_id
+    )
+    select
+      count(*) filter (
+        where cm.vencimento <= ${dataReferencia}::date
+           or (
+             cm.situacao = 'paga'
+             and q.quitado_em_local is not null
+             and q.quitado_em_local <= cm.vencimento
+           )
+      )::int as total,
+      count(*) filter (
+        where cm.situacao = 'paga'
+          and q.quitado_em_local is not null
+          and q.quitado_em_local <= cm.vencimento
+      )::int as pagas_no_prazo
+    from cobrancas_mes cm
+    left join quitacao q on q.cobranca_id = cm.id
+  `)
+  const linha = resultado.rows[0]
+  return {
+    total: Number(linha?.total ?? 0),
+    pagasNoPrazo: Number(linha?.pagas_no_prazo ?? 0),
+  }
+}
+
+// Reaproveita a regra de atraso da DIN.9 (incluindo acordos) e devolve apenas IDs de pagadores e vínculos em atraso.
+export async function obterReferenciasEmAtrasoNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  dataReferencia: string,
+): Promise<ReferenciasEmAtrasoBanco> {
+  const resultado = await tx.execute<{
+    pagadores_ids: unknown
+    vinculos_ids: unknown
+  }>(sql`
+    with recebidos as (
+      ${cteRecebidosAtivosPorCobrancaSql(espacoId)}
+    ),
+    cobrancas_atraso as (
+      select c.id, c.espaco_id, c.pagador_id
+      from public.cobrancas c
+      left join recebidos r on r.cobranca_id = c.id
+      where ${condicaoCobrancaSaldoAbertoSql(espacoId)}
+        and ${condicaoCobrancaVencidaSql(dataReferencia)}
+    ),
+    vinculos_diretos as (
+      select distinct a.vinculo_id
+      from cobrancas_atraso ca
+      inner join public.cobranca_itens ci
+        on ci.espaco_id = ca.espaco_id
+       and ci.cobranca_id = ca.id
+       and ci.assinatura_id is not null
+      inner join public.assinaturas a
+        on a.espaco_id = ci.espaco_id
+       and a.id = ci.assinatura_id
+    ),
+    vinculos_parcelamento as (
+      select distinct a.vinculo_id
+      from cobrancas_atraso ca
+      inner join public.acordos ac
+        on ac.espaco_id = ca.espaco_id
+       and ac.tipo = 'parcelamento'
+       and ac.detalhes -> 'parcelas' @> jsonb_build_array(jsonb_build_object('cobrancaId', ca.id::text))
+      inner join public.cobranca_itens ci
+        on ci.espaco_id = ac.espaco_id
+       and ci.cobranca_id = ac.cobranca_id
+       and ci.assinatura_id is not null
+      inner join public.assinaturas a
+        on a.espaco_id = ci.espaco_id
+       and a.id = ci.assinatura_id
+    ),
+    todos_vinculos as (
+      select vinculo_id from vinculos_diretos
+      union
+      select vinculo_id from vinculos_parcelamento
+    )
+    select
+      coalesce(
+        (select jsonb_agg(distinct ca.pagador_id::text) from cobrancas_atraso ca where ca.pagador_id is not null),
+        '[]'::jsonb
+      ) as pagadores_ids,
+      coalesce(
+        (select jsonb_agg(tv.vinculo_id::text) from todos_vinculos tv),
+        '[]'::jsonb
+      ) as vinculos_ids
+  `)
+
+  const linha = resultado.rows[0]
+  const pagadoresIds = Array.isArray(linha?.pagadores_ids)
+    ? (linha.pagadores_ids as string[])
+    : []
+  const vinculosIds = Array.isArray(linha?.vinculos_ids)
+    ? (linha.vinculos_ids as string[])
+    : []
+
+  return { pagadoresIds, vinculosIds }
 }
