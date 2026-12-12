@@ -18,7 +18,7 @@ import type { BancoTeste } from '../banco/preparar'
 
 const IDENTIFICADOR_SQL = /^[a-z_][a-z0-9_]*$/
 // Tabelas cuja política RLS de SELECT é restrita a dono e rahz (equipe deve receber 0 linhas).
-const TABELAS_LEITURA_RESTRITA_DONO = new Set(['acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo'])
+const TABELAS_LEITURA_RESTRITA_DONO = new Set(['categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo'])
 
 export interface TabelaIsolada {
   tabela: string
@@ -487,6 +487,8 @@ async function verificarEscritaTabela(
         ...amostraA.dados,
         id_externo: amostraA.dados.id_externo ? `iso-${gerarId()}` : null,
       }
+    } else if (item.tabela === 'categorias') {
+      dadosBaseA = { ...amostraA.dados, nome: `Categoria ${gerarId()}`, chave_pacote: null }
     } else if (item.tabela === 'precos_oferta') {
       // Data estritamente posterior à maior vigência da oferta para não colidir com a UNIQUE (espaco_id, oferta_id, vale_desde).
       const proxima = await banco.db.execute<{ vale_desde: string }>(sql`
@@ -510,7 +512,7 @@ async function verificarEscritaTabela(
     }
     const cloneBrutoA = clonarDadosLinha(dadosBaseA, item.colunaEspaco, cenario.espacoA, colunasUnicas)
     // Em termos, o tipo entra no índice único parcial e no CHECK: "outro" fica fora do índice e passa no CHECK.
-    const cloneA = item.tabela === 'termos' ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: 'outro' }) : cloneBrutoA
+    const cloneA = item.tabela === 'categorias' ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: amostraA.dados.tipo, nome: dadosBaseA.nome, chave_pacote: null }) : item.tabela === 'termos' ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: 'outro' }) : cloneBrutoA
 
     // Controle positivo: insert no próprio espaço A precisa funcionar (e é desfeito por savepoint).
     try {

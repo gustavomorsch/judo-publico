@@ -3,6 +3,8 @@ import type { PgliteDatabase } from 'drizzle-orm/pglite'
 
 // IDs determinísticos só para demonstração e testes locais; nunca usados em produção.
 export const DEMO_IDS = {
+  lancamentoA: '019a0000-0000-7000-8000-000000001801',
+  lancamentoB: '019a0000-0000-7000-8000-000000001802',
   importacaoA: '019a0000-0000-7000-8000-000000001701',
   importacaoB: '019a0000-0000-7000-8000-000000001702',
   espacoA: '019a0000-0000-7000-8000-000000000001',

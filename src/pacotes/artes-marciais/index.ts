@@ -90,6 +90,17 @@ export const PACOTE_ARTES_MARCIAIS = {
     },
     dinheiro: {
       motivosDesconto: MOTIVOS_DESCONTO,
+      categorias: [
+        { chave: 'mensalidades', nome: 'Mensalidades', tipo: 'receita' },
+        { chave: 'taxas_exame', nome: 'Taxas de exame', tipo: 'receita' },
+        { chave: 'produto', nome: 'Judogi', tipo: 'receita' },
+        { chave: 'aluguel', nome: 'Aluguel', tipo: 'despesa' },
+        { chave: 'federacao', nome: 'Federação', tipo: 'despesa' },
+        { chave: 'equipe', nome: 'Professores', tipo: 'despesa' },
+        { chave: 'material', nome: 'Material', tipo: 'despesa' },
+        { chave: 'impostos', nome: 'Impostos', tipo: 'despesa' },
+        { chave: 'outros', nome: 'Outros', tipo: 'despesa' },
+      ],
     },
   },
   camposExtras: {

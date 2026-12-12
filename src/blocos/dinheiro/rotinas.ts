@@ -1,4 +1,6 @@
-import type { ExecutorTarefa, RotinaAgendada } from '../nucleo/index.ts'
+import { obterPacote } from '../../pacotes/index.ts'
+import { inicializarCategoriasNoBanco } from './config.ts'
+import { lerConfiguracaoEspacoNoBanco, type ExecutorTarefa, type RotinaAgendada } from '../nucleo/index.ts'
 import { sincronizarAssinaturasPorEventosVinculoNoBanco } from './assinaturas.ts'
 import { gerarCobrancasDoEspacoNoBanco } from './geracao-cobrancas.ts'
 
@@ -48,12 +50,28 @@ export const executarGerarCobrancas: ExecutorTarefa = async ({ tx, tarefa, agora
   await gerarCobrancasDoEspacoNoBanco(tx, tarefa.espacoId, { agora })
 }
 
+export const TIPO_TAREFA_INICIALIZAR_CATEGORIAS = 'dinheiro.inicializar_categorias'
+export const rotinaInicializarCategorias: RotinaAgendada = {
+  nome: TIPO_TAREFA_INICIALIZAR_CATEGORIAS,
+  bloco: 'dinheiro',
+  quando: 'diaria',
+  criarTarefas: () => [{ tipo: TIPO_TAREFA_INICIALIZAR_CATEGORIAS, chaveIdempotencia: `${TIPO_TAREFA_INICIALIZAR_CATEGORIAS}:v1`, dados: {} }],
+}
+export const executarInicializarCategorias: ExecutorTarefa = async ({ tx, tarefa }) => {
+  const { pacoteId } = await lerConfiguracaoEspacoNoBanco(tx, tarefa.espacoId)
+  const pacote = obterPacote(pacoteId)
+  if (!pacote) throw new Error('Pacote não encontrado para inicialização das categorias.')
+  await inicializarCategoriasNoBanco(tx, tarefa.espacoId, pacote)
+}
+
 export const ROTINAS_DINHEIRO: ReadonlyArray<RotinaAgendada> = [
   rotinaSincronizarAssinaturasVinculos,
   rotinaGerarCobrancas,
+  rotinaInicializarCategorias,
 ]
 
 export const EXECUTORES_DINHEIRO: Readonly<Record<string, ExecutorTarefa>> = {
   [TIPO_TAREFA_SINCRONIZAR_ASSINATURAS_VINCULOS]: executarSincronizarAssinaturasVinculos,
   [TIPO_TAREFA_GERAR_COBRANCAS]: executarGerarCobrancas,
+  [TIPO_TAREFA_INICIALIZAR_CATEGORIAS]: executarInicializarCategorias,
 }

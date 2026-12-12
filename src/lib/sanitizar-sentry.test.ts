@@ -10,6 +10,11 @@ import {
 } from './sanitizar-sentry.ts'
 
 describe('sanitizarEventoSentry (FUN.11)', () => {
+  it('DIN.12 preserva categorias e lançamentos e remove identificadores e filtros financeiros', () => {
+    expect(normalizarCaminhoRota('/api/categorias/019a0000-0000-7000-8000-000000000201')).toBe('/api/categorias/:param')
+    expect(normalizarCaminhoRota('/api/lancamentos?mes=2026-06&descricao=texto-livre')).toBe('/api/lancamentos')
+  })
+
   it('PES.7 preserva o segmento técnico observacoes e remove IDs, texto e marcação de saúde', () => {
     const texto = 'Registro de saúde sintético para prova de sanitização.'
     expect(normalizarCaminhoRota('/api/pessoas/019a0000-0000-7000-8000-000000000201/observacoes?pagina=1')).toBe('/api/pessoas/:param/observacoes')

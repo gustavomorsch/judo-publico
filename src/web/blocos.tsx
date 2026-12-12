@@ -41,6 +41,7 @@ type RotaBloco = {
     | 'descontos'
     | 'cobrancas'
     | 'ferias-e-pausas'
+    | 'categorias'
   demo?: boolean
   disponibilidade?: 'papeis'
 } & (
@@ -91,6 +92,7 @@ export const REGISTRO_BLOCOS = {
   dinheiro: { rotas: [
     { caminho: '/cobrancas', termoLabel: 'cobranca', termoPlural: true, papelMinimo: 'dono', tela: 'cobrancas' },
     { caminho: '/ofertas', termoLabel: 'oferta', termoPlural: true, papelMinimo: 'dono', tela: 'ofertas' },
+    { caminho: '/configuracoes/categorias', label: 'Configurações > Categorias', papelMinimo: 'dono', tela: 'categorias' },
     { caminho: '/configuracoes/descontos', label: 'Configurações > Descontos', papelMinimo: 'dono', tela: 'descontos' },
     { caminho: '/configuracoes/ferias-e-pausas', label: 'Configurações > Férias e pausas', papelMinimo: 'dono', tela: 'ferias-e-pausas' },
   ] },

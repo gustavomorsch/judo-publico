@@ -425,15 +425,15 @@ describe('compromissos da semana e rotina diária (AGD.4)', () => {
       },
     ])
 
-    // 1a rodada diária: cria e processa 2 tarefas por espaço (agenda.gerar_compromissos + dinheiro.gerar_cobrancas).
+    // 1a rodada diária: cria e processa 3 tarefas por espaço (agenda.gerar_compromissos, dinheiro.gerar_cobrancas e dinheiro.inicializar_categorias).
     const rodada1 = await executarRodadaAgendadorNoBanco(banco.db, {
       gatilho: 'diaria',
       agora,
     })
     expect(rodada1.espacosAvaliados).toBe(2)
-    expect(rodada1.tarefasCriadas).toBe(4)
-    expect(rodada1.tarefasProcessadas).toBe(4)
-    expect(rodada1.feitas).toBe(4)
+    expect(rodada1.tarefasCriadas).toBe(6)
+    expect(rodada1.tarefasProcessadas).toBe(6)
+    expect(rodada1.feitas).toBe(6)
 
     // Janela de 14 dias: 2026-11-27 (sex) até 2026-12-10 (qui).
     // Infantil 6 a 9 (ter=2, qui=4): 2026-12-01, 2026-12-03, 2026-12-08, 2026-12-10 (4 datas).
@@ -796,9 +796,9 @@ describe('compromissos da semana e rotina diária (AGD.4)', () => {
       gatilho: 'diaria',
       agora,
     })
-    // Só espaço B enfileira e executa as rotinas diárias (agenda.gerar_compromissos + dinheiro.gerar_cobrancas).
-    expect(rodada.tarefasCriadas).toBe(2)
-    expect(rodada.feitas).toBe(2)
+    // Só espaço B enfileira e executa as rotinas diárias (agenda.gerar_compromissos, dinheiro.gerar_cobrancas e dinheiro.inicializar_categorias).
+    expect(rodada.tarefasCriadas).toBe(3)
+    expect(rodada.feitas).toBe(3)
 
     const compromissosA = await banco.db
       .select({ id: compromissos.id })

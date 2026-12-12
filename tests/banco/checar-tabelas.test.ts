@@ -26,7 +26,7 @@ describe('checar:tabelas', () => {
 
     expect(resultado).toEqual({
       aprovado: true,
-      tabelasVerificadas: 37,
+      tabelasVerificadas: 39,
       violacoes: [],
     })
   })
@@ -77,7 +77,7 @@ describe('checar:tabelas', () => {
 
     expect(resultado).toEqual({
       aprovado: true,
-      tabelasVerificadas: 38,
+      tabelasVerificadas: 40,
       violacoes: [],
     })
   })
@@ -100,7 +100,7 @@ describe('checar:tabelas', () => {
     const resultado = await checarTabelas(banco.pglite)
     expect(resultado).toEqual({
       aprovado: true,
-      tabelasVerificadas: 37,
+      tabelasVerificadas: 39,
       violacoes: [],
     })
   })
@@ -116,7 +116,7 @@ describe('checar:tabelas', () => {
 
     expect(resultado).toEqual({
       aprovado: true,
-      tabelasVerificadas: 37,
+      tabelasVerificadas: 39,
       violacoes: [],
     })
   })

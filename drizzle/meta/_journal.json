@@ -743,6 +743,20 @@
       "when": 1796607450827,
       "tag": "0105_dados_titular_pausas",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1797038899106,
+      "tag": "0106_chubby_wild_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1797038953348,
+      "tag": "0107_rls_categorias_lancamentos",
+      "breakpoints": true
     }
   ]
 }

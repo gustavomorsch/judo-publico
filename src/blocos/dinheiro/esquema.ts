@@ -856,3 +856,52 @@ export type RegraPeriodo = typeof regrasPeriodo.$inferSelect
 export type NovaRegraPeriodo = typeof regrasPeriodo.$inferInsert
 export type Pausa = typeof pausas.$inferSelect
 export type NovaPausa = typeof pausas.$inferInsert
+
+
+export const categorias = pgTable('categorias', {
+  id: uuid('id').primaryKey().$defaultFn(() => gerarId()),
+  espacoId: uuid('espaco_id').notNull(),
+  nome: text('nome').notNull(),
+  tipo: text('tipo').$type<'receita' | 'despesa'>().notNull(),
+  // Identidade estável da categoria inicial, independente do rótulo do pacote.
+  chavePacote: text('chave_pacote'),
+  ativa: boolean('ativa').notNull().default(true),
+  criadoEm: momento('criado_em'),
+  atualizadoEm: momento('atualizado_em'),
+}, (t) => [
+  unique('categorias_espaco_id_id_unique').on(t.espacoId, t.id),
+  unique('categorias_espaco_nome_unique').on(t.espacoId, t.nome),
+  unique('categorias_espaco_chave_unique').on(t.espacoId, t.chavePacote),
+  // A FK do lançamento também garante que o tipo coincide com o da categoria.
+  unique('categorias_espaco_id_tipo_unique').on(t.espacoId, t.id, t.tipo),
+  foreignKey({ columns: [t.espacoId], foreignColumns: [espacos.id] }).onDelete('restrict'),
+  check('categorias_nome_valido', sql`btrim(${t.nome}) = ${t.nome} and char_length(${t.nome}) between 1 and 80`),
+  check('categorias_tipo_valido', sql`${t.tipo} in ('receita', 'despesa')`),
+  check('categorias_chave_valida', sql`${t.chavePacote} is null or char_length(${t.chavePacote}) between 1 and 80`),
+])
+
+export const lancamentos = pgTable('lancamentos', {
+  id: uuid('id').primaryKey().$defaultFn(() => gerarId()),
+  espacoId: uuid('espaco_id').notNull(),
+  tipo: text('tipo').$type<'receita' | 'despesa'>().notNull(),
+  categoriaId: uuid('categoria_id').notNull(),
+  descricao: text('descricao'),
+  valorCentavos: integer('valor_centavos').notNull(),
+  data: date('data', { mode: 'string' }).notNull(),
+  forma: text('forma').$type<FormaRecebimento>(),
+  criadoPor: uuid('criado_por').notNull(),
+  criadoEm: momento('criado_em'),
+  atualizadoEm: momento('atualizado_em'),
+}, (t) => [
+  unique('lancamentos_espaco_id_id_unique').on(t.espacoId, t.id),
+  foreignKey({ columns: [t.espacoId], foreignColumns: [espacos.id] }).onDelete('restrict'),
+  foreignKey({ name: 'lancamentos_espaco_categoria_fk', columns: [t.espacoId, t.categoriaId], foreignColumns: [categorias.espacoId, categorias.id] }).onDelete('restrict'),
+  foreignKey({ name: 'lancamentos_categoria_tipo_fk', columns: [t.espacoId, t.categoriaId, t.tipo], foreignColumns: [categorias.espacoId, categorias.id, categorias.tipo] }).onDelete('restrict'),
+  foreignKey({ columns: [t.espacoId, t.criadoPor], foreignColumns: [membros.espacoId, membros.usuarioId] }).onDelete('restrict'),
+  index('lancamentos_espaco_data_idx').on(t.espacoId, t.data.desc(), t.id.desc()),
+  index('lancamentos_espaco_categoria_idx').on(t.espacoId, t.categoriaId),
+  check('lancamentos_tipo_valido', sql`${t.tipo} in ('receita', 'despesa')`),
+  check('lancamentos_valor_valido', sql`${t.valorCentavos} between 1 and 100000000`),
+  check('lancamentos_descricao_valida', sql`${t.descricao} is null or char_length(${t.descricao}) between 1 and 300`),
+  check('lancamentos_forma_valida', sql`${t.forma} is null or ${t.forma} in ('pix', 'dinheiro', 'cartao', 'transferencia', 'boleto')`),
+])

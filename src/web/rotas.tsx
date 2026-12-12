@@ -70,6 +70,7 @@ const TelaImportacaoPreguicosa = lazy(() => import('./importacao'))
 const TelaTermosPreguicosa = lazy(() => import('./termos'))
 const TelaTermosPendentesPreguicosa = lazy(() => import('./termos-pendentes'))
 const TelaOfertasPreguicosa = lazy(() => import('./ofertas'))
+const TelaCategoriasPreguicosa = lazy(() => import('./categorias'))
 const TelaDescontosPreguicosa = lazy(() => import('./descontos'))
 const TelaFeriasEPausasPreguicosa = lazy(() => import('./ferias-e-pausas'))
 const TelaCobrancasPreguicosa = lazy(() => import('./cobrancas'))
@@ -1041,6 +1042,31 @@ function PaginaDescontos() {
   )
 }
 
+function PaginaCategorias() {
+  return (
+    <RotaAutenticada>
+      <ConteudoComEspaco papelMinimo="dono">
+        {({ espaco }) => (
+          <GuardaBloco espaco={espaco} bloco="dinheiro">
+            <Suspense
+              fallback={
+                <Card aria-busy="true" aria-label="Carregando as categorias">
+                  <CardContent className="flex flex-col gap-3 pt-6">
+                    <div className="h-7 w-40 max-w-full animate-pulse rounded bg-muted" />
+                    <div className="h-24 w-full animate-pulse rounded bg-muted" />
+                  </CardContent>
+                </Card>
+              }
+            >
+              <TelaCategoriasPreguicosa key={espaco.id} espaco={espaco} />
+            </Suspense>
+          </GuardaBloco>
+        )}
+      </ConteudoComEspaco>
+    </RotaAutenticada>
+  )
+}
+
 function PaginaFeriasEPausas() {
   return (
     <RotaAutenticada>
@@ -1765,6 +1791,7 @@ const componentesBlocos = {
   organizacoes: PaginaOrganizacoes,
   ofertas: PaginaOfertas,
   descontos: PaginaDescontos,
+  categorias: PaginaCategorias,
   cobrancas: PaginaCobrancas,
   'ferias-e-pausas': PaginaFeriasEPausas,
 }
