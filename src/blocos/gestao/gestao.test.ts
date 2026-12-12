@@ -70,8 +70,8 @@ async function prepararAppHttp(
   const tarefas: Promise<unknown>[] = []
   const env: Bindings = {
     AMBIENTE: 'teste',
-    BETTER_AUTH_SECRET: 'teste-ges1-indicadores-'.padEnd(40, '0'),
-    RESEND_API_KEY: 're_teste_ges1_indicadores',
+    BETTER_AUTH_SECRET: 'x'.repeat(40),
+    RESEND_API_KEY: 're_teste',
     EMAIL_REMETENTE: 'Acesso <acesso@envio.mtd.management>',
     LIMITE_SAUDE: { limit: async () => ({ success: true }) },
   }

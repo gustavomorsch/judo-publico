@@ -1,3 +1,7 @@
 # Constante fictícia de autenticação no E2E de observações com PGlite.
 # Fingerprint do commit inicial público; não ignora o arquivo inteiro nem achados futuros.
 82047804ebe7db493a93bb932cdd02ed1ac1d485:e2e/observacoes.spec.ts:generic-api-key:18
+
+# Constante fictícia de autenticação no teste HTTP do catálogo de indicadores (GES.1).
+# Fingerprint do commit inicial do card; não ignora o arquivo inteiro nem achados futuros.
+d3981c9e2680d6880bda811aefd8819096c1ad82:src/blocos/gestao/gestao.test.ts:generic-api-key:73
