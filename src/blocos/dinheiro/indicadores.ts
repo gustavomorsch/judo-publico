@@ -51,6 +51,7 @@ export const INDICADORES_DINHEIRO: readonly Indicador[] = [
         contexto.espacoId,
         periodo.inicio,
         periodo.proximoMes,
+        periodo.dataReferencia,
         contexto.fuso,
       )
       return calcularPercentualInteiro(contagem.pagasNoPrazo, contagem.total)

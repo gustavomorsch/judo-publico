@@ -1533,6 +1533,26 @@ export async function obterCobranca(
   })
 }
 
+function cteRecebidosAtivosPorCobrancaSql(espacoId: string) {
+  return sql`
+    select r.cobranca_id, coalesce(sum(r.valor_centavos), 0)::bigint as recebido
+    from public.recebimentos r
+    where r.espaco_id = ${espacoId}::uuid
+      and r.desfeito_em is null
+    group by r.cobranca_id
+  `
+}
+
+function condicaoCobrancaSaldoAbertoSql(espacoId: string) {
+  return sql`c.espaco_id = ${espacoId}::uuid
+    and c.situacao in ('aberta', 'parcial')
+    and c.valor_total_centavos > coalesce(r.recebido, 0)`
+}
+
+function condicaoCobrancaVencidaSql(dataReferencia: string) {
+  return sql`c.vencimento < ${dataReferencia}::date`
+}
+
 export async function obterTotalEmAbertoNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,
@@ -1543,6 +1563,7 @@ export async function obterTotalEmAbertoNoBanco(
   const pagadorId = opcoes.pagadorId ?? null
 
   const filtroPagador = pagadorId ? sql`and c.pagador_id = ${pagadorId}::uuid` : sql``
+  const filtroVencida = condicaoCobrancaVencidaSql(hojeEspaco)
 
   const resultado = await tx.execute<{
     quantidade_em_aberto: number
@@ -1551,27 +1572,21 @@ export async function obterTotalEmAbertoNoBanco(
     total_em_atraso: string
   }>(sql`
     with recebidos as (
-      select r.cobranca_id, coalesce(sum(r.valor_centavos), 0)::bigint as recebido
-      from public.recebimentos r
-      where r.espaco_id = ${espacoId}::uuid
-        and r.desfeito_em is null
-      group by r.cobranca_id
+      ${cteRecebidosAtivosPorCobrancaSql(espacoId)}
     )
     select
       count(*)::int as quantidade_em_aberto,
       coalesce(sum(greatest(c.valor_total_centavos - coalesce(r.recebido, 0), 0)), 0)::text as total_em_aberto,
-      count(*) filter (where c.vencimento < ${hojeEspaco}::date)::int as quantidade_em_atraso,
+      count(*) filter (where ${filtroVencida})::int as quantidade_em_atraso,
       coalesce(
         sum(greatest(c.valor_total_centavos - coalesce(r.recebido, 0), 0))
-          filter (where c.vencimento < ${hojeEspaco}::date),
+          filter (where ${filtroVencida}),
         0
       )::text as total_em_atraso
     from public.cobrancas c
     left join recebidos r on r.cobranca_id = c.id
-    where c.espaco_id = ${espacoId}::uuid
-      and c.situacao in ('aberta', 'parcial')
+    where ${condicaoCobrancaSaldoAbertoSql(espacoId)}
       ${filtroPagador}
-      and c.valor_total_centavos > coalesce(r.recebido, 0)
   `)
 
   const linha = resultado.rows[0]
@@ -2141,12 +2156,13 @@ export async function obterRecebidoNoMesNoBanco(
   return Number(resultado.rows[0]?.recebido_centavos ?? 0)
 }
 
-// Conta cobranças não canceladas com vencimento no mês e quantas foram quitadas até a data de vencimento (fuso do espaço).
+// Conta cobranças do mês já vencidas até dataReferencia (ou já quitadas até o vencimento) e quantas foram pagas no prazo.
 export async function obterContagemPagosAteVencimentoNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,
   inicio: string,
   proximoMes: string,
+  dataReferencia: string,
   fuso: string,
 ): Promise<ContagemPagosAteVencimentoBanco> {
   const resultado = await tx.execute<{
@@ -2172,7 +2188,14 @@ export async function obterContagemPagosAteVencimentoNoBanco(
       group by r.cobranca_id
     )
     select
-      count(*)::int as total,
+      count(*) filter (
+        where cm.vencimento <= ${dataReferencia}::date
+           or (
+             cm.situacao = 'paga'
+             and q.quitado_em_local is not null
+             and q.quitado_em_local <= cm.vencimento
+           )
+      )::int as total,
       count(*) filter (
         where cm.situacao = 'paga'
           and q.quitado_em_local is not null
@@ -2199,20 +2222,14 @@ export async function obterReferenciasEmAtrasoNoBanco(
     vinculos_ids: unknown
   }>(sql`
     with recebidos as (
-      select r.cobranca_id, coalesce(sum(r.valor_centavos), 0)::bigint as recebido
-      from public.recebimentos r
-      where r.espaco_id = ${espacoId}::uuid
-        and r.desfeito_em is null
-      group by r.cobranca_id
+      ${cteRecebidosAtivosPorCobrancaSql(espacoId)}
     ),
     cobrancas_atraso as (
       select c.id, c.espaco_id, c.pagador_id
       from public.cobrancas c
       left join recebidos r on r.cobranca_id = c.id
-      where c.espaco_id = ${espacoId}::uuid
-        and c.situacao in ('aberta', 'parcial')
-        and c.vencimento < ${dataReferencia}::date
-        and c.valor_total_centavos > coalesce(r.recebido, 0)
+      where ${condicaoCobrancaSaldoAbertoSql(espacoId)}
+        and ${condicaoCobrancaVencidaSql(dataReferencia)}
     ),
     vinculos_diretos as (
       select distinct a.vinculo_id

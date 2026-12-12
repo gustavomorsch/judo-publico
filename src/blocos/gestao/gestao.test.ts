@@ -897,6 +897,93 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
     expect(nov.get('presenca.frequencia_media')).toBeNull()
   })
 
+  it('pagos até o vencimento ignora cobrança aberta com vencimento futuro e conta cobrança futura já paga no prazo', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+    await limparFinanceiroEspacoA(banco)
+
+    const executarEscrita = criarExecutorEscrita(banco)
+    const executarLeitura = criarExecutorLeitura(banco)
+
+    // (a) Com AGORA_FIXO = 2026-12-15, cobrança aberta que vence em 2026-12-20 não entra na conta -> null.
+    const cobAbertaFutura = await criarCobranca(
+      executarEscrita,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.maeA,
+        vencimento: '2026-12-20',
+        itens: [{ descricao: 'Mensalidade futura aberta', competencia: '2026-12-01', valorCentavos: 18_000 }],
+      },
+      { agora: AGORA_FIXO },
+    )
+    expect(cobAbertaFutura.ok).toBe(true)
+
+    const soAbertaFutura = await calcularIndicadores(executarLeitura, DONO_A, {
+      periodo: '2026-12',
+      indicadores: INDICADORES_PRODUCAO,
+      agora: () => AGORA_FIXO,
+    })
+    expect(soAbertaFutura.ok).toBe(true)
+    if (!soAbertaFutura.ok) throw new Error('soAbertaFutura')
+    const mapaA = new Map(soAbertaFutura.dados.indicadores.map((i) => [i.id, i.valor]))
+    expect(mapaA.get('dinheiro.pagos_ate_vencimento')).toBeNull()
+
+    // (b) Cobrança com vencimento em 2026-12-20 já paga em 2026-12-10 entra como paga no prazo (1 de 1 = 100%; a aberta futura segue fora).
+    const cobPagaAntecipada = await criarCobranca(
+      executarEscrita,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.carlaA,
+        vencimento: '2026-12-20',
+        itens: [{ descricao: 'Mensalidade futura paga antes', competencia: '2026-12-01', valorCentavos: 15_000 }],
+      },
+      { agora: AGORA_FIXO },
+    )
+    expect(cobPagaAntecipada.ok).toBe(true)
+    if (!cobPagaAntecipada.ok) throw new Error('cobPagaAntecipada')
+    const recAntecipado = await registrarRecebimento(
+      executarEscrita,
+      DONO_A,
+      cobPagaAntecipada.dados.id,
+      { valorCentavos: 15_000, forma: 'pix', recebidoEm: '2026-12-10T15:00:00.000Z' },
+      { agora: AGORA_FIXO },
+    )
+    expect(recAntecipado.ok).toBe(true)
+
+    const comAntecipada = await calcularIndicadores(executarLeitura, DONO_A, {
+      periodo: '2026-12',
+      indicadores: INDICADORES_PRODUCAO,
+      agora: () => AGORA_FIXO,
+    })
+    expect(comAntecipada.ok).toBe(true)
+    if (!comAntecipada.ok) throw new Error('comAntecipada')
+    const mapaB = new Map(comAntecipada.dados.indicadores.map((i) => [i.id, i.valor]))
+    expect(mapaB.get('dinheiro.pagos_ate_vencimento')).toBe(100)
+
+    // Soma 1 cobrança já vencida em 2026-12-10 ainda aberta: denominador = 2 (vencida + paga antecipada), numerador = 1 -> 50% (aberta futura segue fora).
+    const cobVencidaAberta = await criarCobranca(
+      executarEscrita,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.pessoaA1,
+        vencimento: '2026-12-10',
+        itens: [{ descricao: 'Mensalidade vencida aberta', competencia: '2026-12-01', valorCentavos: 12_000 }],
+      },
+      { agora: AGORA_FIXO },
+    )
+    expect(cobVencidaAberta.ok).toBe(true)
+
+    const comVencida = await calcularIndicadores(executarLeitura, DONO_A, {
+      periodo: '2026-12',
+      indicadores: INDICADORES_PRODUCAO,
+      agora: () => AGORA_FIXO,
+    })
+    expect(comVencida.ok).toBe(true)
+    if (!comVencida.ok) throw new Error('comVencida')
+    const mapaC = new Map(comVencida.dados.indicadores.map((i) => [i.id, i.valor]))
+    expect(mapaC.get('dinheiro.pagos_ate_vencimento')).toBe(50)
+  })
+
   it('valida período AAAA-MM (400), exige autenticação (401) e recusa acesso sem vínculo ao espaço (403)', async () => {
     banco = await prepararBanco()
     await semearEspacosDemo(banco.db)
