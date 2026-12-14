@@ -757,6 +757,20 @@
       "when": 1797038953348,
       "tag": "0107_rls_categorias_lancamentos",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1797251509239,
+      "tag": "0108_comunicacao_modelos_mensagem",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1797251510044,
+      "tag": "0109_rls_modelos_mensagem",
+      "breakpoints": true
     }
   ]
 }

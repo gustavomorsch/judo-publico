@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { seedAgenda } from './agenda.ts'
+import { seedComunicacao } from './comunicacao.ts'
 import { seedDinheiro } from './dinheiro.ts'
 import { seedDocumentos } from './documentos.ts'
 import { seedEquipe } from './equipe.ts'
@@ -37,6 +38,7 @@ export const SEEDS_BLOCOS: readonly SeedBloco[] = [
   seedNiveis,
   seedEquipe,
   seedDocumentos,
+  seedComunicacao,
   seedDinheiro,
 ]
 

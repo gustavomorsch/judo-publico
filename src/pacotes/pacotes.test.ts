@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import {
   obterCamposExtrasPessoaPacote,
+  obterModelosMensagemPacote,
   obterMotivosDescontoPacote,
   obterMotivosSaidaPacote,
   obterPacote,
@@ -98,6 +99,14 @@ it('define o pacote artes-marciais com os oito blocos, dicionário completo e re
   ])
   expect(obterCamposExtrasPessoaPacote(undefined)).toEqual([])
   expect(obterCamposExtrasPessoaPacote({ camposExtras: {} })).toEqual([])
+  expect(obterModelosMensagemPacote(PACOTE_ARTES_MARCIAIS).map((m) => m.chave)).toEqual([
+    'lembrete_antes',
+    'lembrete_depois',
+    'consentimento',
+    'boas_vindas',
+    'reativacao',
+  ])
+  expect(obterModelosMensagemPacote(undefined)).toEqual([])
 })
 
 it('permite configuração tipada por bloco sem abrir o catálogo de blocos e exige os 20 termos no dicionário', () => {

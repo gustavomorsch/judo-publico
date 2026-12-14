@@ -10,6 +10,16 @@ describe('cobertura de autorização das rotas montadas', () => {
     }
   })
 
+  it('COM.1 exige dono em todas as rotas de modelos de mensagem', () => {
+    for (const rota of [
+      'GET /api/comunicacao/modelos',
+      'PUT /api/comunicacao/modelos/:chave',
+      'DELETE /api/comunicacao/modelos/:chave',
+    ]) {
+      expect(CLASSIFICACAO_ROTAS[rota]).toEqual({ bloco: 'nucleo', papelMinimo: 'dono' })
+    }
+  })
+
   it('detecta papel ou bloco ausente e bloco desconhecido no registro', () => {
     const rota = [{ method: 'GET', path: '/nova' }]
     for (const registro of [

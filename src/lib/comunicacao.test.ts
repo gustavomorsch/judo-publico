@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest'
+import {
+  descreverVariavelModelo,
+  gerarPreviaModeloMensagem,
+  montarVariaveisModelo,
+  obterValoresExemploModelo,
+  renderizarTextoModelo,
+  validarTextoModelo,
+} from './comunicacao.ts'
+import { criarTradutorDoEspaco } from './dicionario.ts'
+
+describe('motor de modelos de mensagem (COM.1)', () => {
+  const tPadrao = criarTradutorDoEspaco({ pacoteId: 'artes-marciais', dicionario: {} })
+
+  it('CA2: preenche a prévia com dados de exemplo fixos e fictícios (Carla, Ana, 10/12, R$ 150,00)', () => {
+    expect(
+      gerarPreviaModeloMensagem(
+        'Oi, {{responsavel}}! A mensalidade de {{aluno}} vence dia {{vencimento}}.',
+        tPadrao,
+      ),
+    ).toBe('Oi, Carla! A mensalidade de Ana vence dia 10/12.')
+
+    expect(
+      gerarPreviaModeloMensagem(
+        'Valor: {{valor}} na {{escola}}. Link: {{link}}',
+        tPadrao,
+      ),
+    ).toBe('Valor: R$ 150,00 na Escola Exemplo. Link: https://app.example/l/exemplo')
+  })
+
+  it('usa o dicionário do espaço por t() para termos do nicho na prévia e rótulos das variáveis', () => {
+    const tCustom = criarTradutorDoEspaco({
+      pacoteId: 'artes-marciais',
+      dicionario: {
+        cliente: { singular: 'atleta', plural: 'atletas', genero: 'm' },
+        espaco: { singular: 'academia', plural: 'academias', genero: 'f' },
+        contato_relacionado: { singular: 'guardião', plural: 'guardiões', genero: 'm' },
+      },
+    })
+
+    expect(obterValoresExemploModelo(tCustom).escola).toBe('Academia Exemplo')
+    expect(descreverVariavelModelo('aluno', tCustom)).toBe('Atleta')
+    expect(descreverVariavelModelo('escola', tCustom)).toBe('Academia')
+    expect(descreverVariavelModelo('responsavel', tCustom)).toBe('Guardião')
+    expect(descreverVariavelModelo('valor', tCustom)).toBe('Valor')
+    expect(descreverVariavelModelo('vencimento', tCustom)).toBe('Vencimento')
+    expect(descreverVariavelModelo('link', tCustom)).toBe('Link')
+  })
+
+  it('CA3: recusa variável desconhecida {{cpf}} com "Variável desconhecida: cpf"', () => {
+    const resultado = validarTextoModelo('Oi {{responsavel}}, informe seu {{cpf}}.', [
+      'responsavel',
+      'aluno',
+    ])
+    expect(resultado).toEqual({
+      ok: false,
+      mensagem: 'Variável desconhecida: cpf',
+    })
+  })
+
+  it('respeita a lista de variáveis permitidas por modelo (não global)', () => {
+    const recusado = validarTextoModelo('Oi {{responsavel}}, valor {{valor}}.', [
+      'responsavel',
+      'aluno',
+      'link',
+      'escola',
+    ])
+    expect(recusado).toEqual({
+      ok: false,
+      mensagem: 'Variável não permitida neste modelo: valor',
+    })
+
+    const aceito = validarTextoModelo('Oi {{responsavel}}, aceite de {{aluno}}: {{link}}', [
+      'responsavel',
+      'aluno',
+      'link',
+      'escola',
+    ])
+    expect(aceito).toEqual({
+      ok: true,
+      variaveisEncontradas: ['responsavel', 'aluno', 'link'],
+    })
+  })
+
+  it.each([
+    ['espaços internos', 'Oi, {{ aluno }}!', 'Variável malformada: use o formato {{variavel}} sem espaços.'],
+    ['chaves vazias', 'Oi, {{}}!', 'Variável malformada: use o formato {{variavel}} sem espaços.'],
+    ['chave não fechada', 'Oi, {{responsavel', 'Variável malformada: feche as chaves com }}.'],
+    ['dupla abertura solta', 'Oi, {{', 'Variável malformada: feche as chaves com }}.'],
+    ['fechamento sem abertura', 'Oi, responsavel}}', 'Variável malformada: abra as chaves com {{.'],
+    ['chaves extras na abertura', 'Oi, {{{aluno}}}', 'Variável malformada: use o formato {{variavel}}.'],
+    ['chaves extras no fechamento', 'Oi, {{aluno}}}', 'Variável malformada: use o formato {{variavel}}.'],
+    ['maiúsculas na variável', 'Oi, {{Aluno}}', 'Variável malformada: use o formato {{variavel}} sem espaços.'],
+  ])('recusa chaves malformadas: %s', (_caso, texto, mensagemEsperada) => {
+    expect(validarTextoModelo(texto, ['responsavel', 'aluno'])).toEqual({
+      ok: false,
+      mensagem: mensagemEsperada,
+    })
+  })
+
+  it('renderiza em passagem única sem reinterpretar valores nem acessar protótipo', () => {
+    const texto = renderizarTextoModelo(
+      'Olá, {{responsavel}}! {{aluno}} na {{escola}}.',
+      montarVariaveisModelo({
+        contatoRelacionado: '{{aluno}}',
+        cliente: '<script>alert(1)</script>',
+        espaco: 'Dojo Centro',
+      }),
+    )
+    expect(texto).toBe('Olá, {{aluno}}! <script>alert(1)</script> na Dojo Centro.')
+    expect(renderizarTextoModelo('Teste {{constructor}} {{__proto__}}', {})).toBe('Teste  {{__proto__}}')
+    expect(renderizarTextoModelo('Teste {{toString}}', {})).toBe('Teste {{toString}}')
+  })
+})

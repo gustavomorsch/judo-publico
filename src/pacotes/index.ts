@@ -1,3 +1,4 @@
+import type { DefinicaoModeloMensagemPacote } from '../lib/comunicacao.ts'
 import { PACOTE_ARTES_MARCIAIS } from './artes-marciais/index.ts'
 import {
   MOTIVOS_DESCONTO,
@@ -64,4 +65,11 @@ export function obterCamposExtrasPessoaPacote(
 ): readonly CampoExtraDefinicao[] {
   const campos = pacote?.camposExtras?.pessoa
   return campos && campos.length > 0 ? campos : []
+}
+
+export function obterModelosMensagemPacote(
+  pacote?: Pick<Pacote, 'configuracao'>,
+): readonly DefinicaoModeloMensagemPacote[] {
+  const modelos = pacote?.configuracao.comunicacao?.modelos
+  return modelos && modelos.length > 0 ? modelos : []
 }

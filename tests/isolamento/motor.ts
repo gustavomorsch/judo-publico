@@ -18,7 +18,7 @@ import type { BancoTeste } from '../banco/preparar'
 
 const IDENTIFICADOR_SQL = /^[a-z_][a-z0-9_]*$/
 // Tabelas cuja política RLS de SELECT é restrita a dono e rahz (equipe deve receber 0 linhas).
-const TABELAS_LEITURA_RESTRITA_DONO = new Set(['categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo'])
+const TABELAS_LEITURA_RESTRITA_DONO = new Set(['categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo'])
 
 export interface TabelaIsolada {
   tabela: string
@@ -512,7 +512,14 @@ async function verificarEscritaTabela(
     }
     const cloneBrutoA = clonarDadosLinha(dadosBaseA, item.colunaEspaco, cenario.espacoA, colunasUnicas)
     // Em termos, o tipo entra no índice único parcial e no CHECK: "outro" fica fora do índice e passa no CHECK.
-    const cloneA = item.tabela === 'categorias' ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: amostraA.dados.tipo, nome: dadosBaseA.nome, chave_pacote: null }) : item.tabela === 'termos' ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: 'outro' }) : cloneBrutoA
+    // Em modelos_mensagem, chave exige snake_case sem hífen nem dois-pontos (CHECK + UNIQUE).
+    const cloneA = item.tabela === 'categorias'
+      ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: amostraA.dados.tipo, nome: dadosBaseA.nome, chave_pacote: null })
+      : item.tabela === 'termos'
+        ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: 'outro' })
+        : item.tabela === 'modelos_mensagem'
+          ? JSON.stringify({ ...JSON.parse(cloneBrutoA), chave: `iso_${gerarId().replace(/-/g, '')}` })
+          : cloneBrutoA
 
     // Controle positivo: insert no próprio espaço A precisa funcionar (e é desfeito por savepoint).
     try {
@@ -552,7 +559,10 @@ async function verificarEscritaTabela(
 
     // Tentativa de INSERT no espaço B a partir de A: só 42501 prova bloqueio de RLS.
     const totalBAntes = await contarLinhasPorEspaco(banco, item, cenario.espacoB)
-    const cloneB = clonarDadosLinha(amostraB.dados, item.colunaEspaco, cenario.espacoB, colunasUnicas)
+    const cloneBrutoB = clonarDadosLinha(amostraB.dados, item.colunaEspaco, cenario.espacoB, colunasUnicas)
+    const cloneB = item.tabela === 'modelos_mensagem'
+      ? JSON.stringify({ ...JSON.parse(cloneBrutoB), chave: `iso_${gerarId().replace(/-/g, '')}` })
+      : cloneBrutoB
     let erroInsertB: unknown
     let inseriuEmB = false
     try {

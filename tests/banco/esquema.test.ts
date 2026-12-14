@@ -9,8 +9,16 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0107_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0109_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
+  expect(atual.tables['public.modelos_mensagem']).toBeDefined()
+  expect(atual.tables['public.modelos_mensagem']?.uniqueConstraints.modelos_mensagem_espaco_id_id_unique).toBeDefined()
+  expect(atual.tables['public.modelos_mensagem']?.uniqueConstraints.modelos_mensagem_espaco_chave_unique).toBeDefined()
+  expect(atual.tables['public.modelos_mensagem']?.foreignKeys.modelos_mensagem_espaco_id_espacos_id_fk).toBeDefined()
+  expect(atual.tables['public.modelos_mensagem']?.checkConstraints.modelos_mensagem_chave_valida).toBeDefined()
+  expect(atual.tables['public.modelos_mensagem']?.checkConstraints.modelos_mensagem_titulo_valido).toBeDefined()
+  expect(atual.tables['public.modelos_mensagem']?.checkConstraints.modelos_mensagem_texto_valido).toBeDefined()
+  expect(atual.tables['public.modelos_mensagem']?.checkConstraints.modelos_mensagem_categoria_meta_valida).toBeDefined()
   expect(atual.tables['public.regras_periodo']).toBeDefined()
   expect(atual.tables['public.regras_periodo']?.uniqueConstraints.regras_periodo_espaco_id_id_unique).toBeDefined()
   expect(atual.tables['public.regras_periodo']?.foreignKeys.regras_periodo_espaco_local_fk).toBeDefined()
