@@ -618,7 +618,10 @@ export async function gerarLinkAceite(
       'consentimento',
     )
     const criancasNomes = criancasMensagem.map((c) => c.nome)
-    const mensagem = modeloConsentimentoPersonalizado
+    const usarPersonalizado =
+      modeloConsentimentoPersonalizado !== null &&
+      modeloConsentimentoPersonalizado.texto.includes('{{link}}')
+    const mensagem = usarPersonalizado
       ? renderizarTextoModelo(
           modeloConsentimentoPersonalizado.texto,
           montarVariaveisModelo({

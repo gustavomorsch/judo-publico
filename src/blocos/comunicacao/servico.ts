@@ -233,7 +233,7 @@ export async function salvarModeloMensagem(
       }
     }
 
-    const validacaoTexto = validarTextoModelo(texto, padrao.variaveis)
+    const validacaoTexto = validarTextoModelo(texto, padrao.variaveis, padrao.obrigatorias)
     if (!validacaoTexto.ok) {
       return {
         ok: false,

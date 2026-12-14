@@ -208,6 +208,18 @@ describe('modelos de mensagem (COM.1)', () => {
       expect(erroNaoPermitida.message).toBe('Variável não permitida neste modelo: valor')
     }
 
+    // Recusa salvar consentimento sem a variável obrigatória {{link}}.
+    const erroSemLink = await salvarModeloMensagem(executar, DONO_A, 'consentimento', {
+      texto: 'Olá, {{responsavel}}! Precisamos do seu aceite.',
+    })
+    expect(erroSemLink).toEqual({
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: 'Este modelo precisa da variável {{link}}.',
+      details: { texto: ['Este modelo precisa da variável {{link}}.'] },
+    })
+
     // Recusa chave malformada ({{ aluno }} e {{ sem fechar).
     const erroEspaco = await salvarModeloMensagem(executar, DONO_A, 'lembrete_antes', {
       texto: 'Oi, {{ aluno }}!',
@@ -384,6 +396,20 @@ describe('modelos de mensagem (COM.1)', () => {
     expect(resCpf.status).toBe(400)
     expect(await resCpf.json()).toMatchObject({
       error: { code: 'VALIDATION_FAILED', message: 'Variável desconhecida: cpf' },
+    })
+
+    // Dono tenta salvar consentimento sem {{link}} -> 400 com mensagem em details.texto.
+    const resSemLink = await pedir(cookieDono, '/api/comunicacao/modelos/consentimento', {
+      method: 'PUT',
+      body: JSON.stringify({ texto: 'Olá, {{responsavel}}! Precisamos do seu aceite.' }),
+    })
+    expect(resSemLink.status).toBe(400)
+    expect(await resSemLink.json()).toEqual({
+      error: {
+        code: 'VALIDATION_FAILED',
+        message: 'Este modelo precisa da variável {{link}}.',
+        details: { texto: ['Este modelo precisa da variável {{link}}.'] },
+      },
     })
 
     // Dono salva consentimento e confere pela rota do DOC.3.

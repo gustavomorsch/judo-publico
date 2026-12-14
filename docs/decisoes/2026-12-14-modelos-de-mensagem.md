@@ -51,9 +51,9 @@ Tabela `public.modelos_mensagem` (migration `0108_comunicacao_modelos_mensagem.s
 
 ## Contratos
 
-- **Pacote (`src/pacotes/artes-marciais/mensagens.ts`):** declara os 5 modelos padrão (`lembrete_antes`, `lembrete_depois`, `consentimento`, `boas_vindas`, `reativacao`), cada um com lista própria de variáveis permitidas (`responsavel`, `aluno`, `valor`, `vencimento`, `link`, `escola` conforme o modelo) e categoria Meta (`utilidade` ou `marketing`).
+- **Pacote (`src/pacotes/artes-marciais/mensagens.ts`):** declara os 5 modelos padrão (`lembrete_antes`, `lembrete_depois`, `consentimento`, `boas_vindas`, `reativacao`), cada um com lista própria de variáveis permitidas (`responsavel`, `aluno`, `valor`, `vencimento`, `link`, `escola` conforme o modelo), variáveis obrigatórias por modelo (`obrigatorias: ['link']` em `consentimento`) e categoria Meta (`utilidade` ou `marketing`).
 - **Motor puro (`src/lib/comunicacao.ts`):**
-  - `validarTextoModelo(texto, variaveisPermitidas)`: valida chaves malformadas (`{{ aluno }}`, `{{`, `}}`, `{{}}`, `{{{aluno}}}`), variáveis desconhecidas (`"Variável desconhecida: cpf"`) e variáveis fora da lista do modelo (`"Variável não permitida neste modelo: ..."`).
+  - `validarTextoModelo(texto, variaveisPermitidas, variaveisObrigatorias?)`: valida chaves malformadas (`{{ aluno }}`, `{{`, `}}`, `{{}}`, `{{{aluno}}}`), variáveis desconhecidas (`"Variável desconhecida: cpf"`), variáveis fora da lista do modelo (`"Variável não permitida neste modelo: ..."`) e variáveis obrigatórias ausentes (`"Este modelo precisa da variável {{link}}."`).
   - `renderizarTextoModelo(texto, valores)`: substituição de texto simples em passagem única, sem HTML e sem reinterpretação de valores.
   - `gerarPreviaModeloMensagem(texto, t)`: preenche com dados fixos e fictícios (`Carla`, `Ana`, `R$ 150,00`, `10/12`, `https://app.example/l/exemplo`, `${t('espaco', { maiuscula: true })} Exemplo`).
 - **Rotas API (`src/blocos/comunicacao/rotas.ts`, classificadas em `CLASSIFICACAO_ROTAS` como `{ bloco: 'nucleo', papelMinimo: 'dono' }`):**
@@ -66,7 +66,7 @@ Tabela `public.modelos_mensagem` (migration `0108_comunicacao_modelos_mensagem.s
 
 1. **Bloco `comunicacao` fora de `BLOCOS` por enquanto:** classificamos as rotas sob `bloco: 'nucleo'` (como o GES.1) para não mexer em `espacos_blocos_ligados_validos` e `privado.alterar_bloco` em paralelo ao DIN.13 e para manter a DOC.3 sempre com acesso ao modelo `consentimento`. Se quiser `comunicacao` ligável/desligável por espaço, podemos incluir em COM.2.
 2. **RLS de leitura restrita a `dono` e `rahz`:** a equipe recebe 403 nas rotas e zero linhas no banco. Quando COM.2 ou DIN.15 precisar ler modelos a partir do agendador (`app_sistema`), concederemos `SELECT` apenas para `app_sistema` sob RLS por espaço naquele card.
-3. **Consentimento da DOC.3 vs termos da DOC.1:** ligamos ao modelo `consentimento` o texto da mensagem de envio do link (DOC.3), sem alterar `termos` nem `termo_versoes` (DOC.1). Se no futuro a escola quiser editar também a variante plural para vários filhos como modelo separado, podemos adicionar um segundo modelo ou manter o texto único com a lista de nomes em `{{aluno}}`.
+3. **Consentimento da DOC.3 vs termos da DOC.1 e padrão singular/plural:** ligamos ao modelo `consentimento` o texto da mensagem de envio do link (DOC.3), exigindo `{{link}}` como variável obrigatória para o responsável não receber mensagem sem link de aceite, e sem alterar `termos` nem `termo_versoes` (DOC.1). Quando não há personalização salva no espaço, a tela Configurações > Mensagens exibe o texto padrão singular do pacote, enquanto `gerarLinkAceite` (DOC.3) continua usando `MENSAGEM_ENVIO_LINK_ACEITE_ARTES_MARCIAIS` (`um`/`varios`) para manter a concordância singular/plural (`a matrícula` vs `as matrículas`) e o dicionário do espaço. Se quiser unificar o padrão em texto único ou criar uma variante plural editável no futuro, fica em aberto para decisão no PR.
 
 ## Riscos e mitigações
 

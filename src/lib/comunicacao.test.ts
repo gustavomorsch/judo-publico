@@ -82,6 +82,30 @@ describe('motor de modelos de mensagem (COM.1)', () => {
     })
   })
 
+  it('recusa texto sem variável obrigatória do modelo e aceita quando ela está presente', () => {
+    expect(
+      validarTextoModelo(
+        'Olá, {{responsavel}}! Precisamos do seu aceite.',
+        ['responsavel', 'aluno', 'link', 'escola'],
+        ['link'],
+      ),
+    ).toEqual({
+      ok: false,
+      mensagem: 'Este modelo precisa da variável {{link}}.',
+    })
+
+    expect(
+      validarTextoModelo(
+        'Olá, {{responsavel}}! Acesse: {{link}}',
+        ['responsavel', 'aluno', 'link', 'escola'],
+        ['link'],
+      ),
+    ).toEqual({
+      ok: true,
+      variaveisEncontradas: ['responsavel', 'link'],
+    })
+  })
+
   it.each([
     ['espaços internos', 'Oi, {{ aluno }}!', 'Variável malformada: use o formato {{variavel}} sem espaços.'],
     ['chaves vazias', 'Oi, {{}}!', 'Variável malformada: use o formato {{variavel}} sem espaços.'],

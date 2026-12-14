@@ -24,6 +24,7 @@ export const MODELOS_MENSAGEM_ARTES_MARCIAIS: readonly DefinicaoModeloMensagemPa
     titulo: 'Pedido de consentimento',
     categoriaMeta: 'utilidade',
     variaveis: ['responsavel', 'aluno', 'link', 'escola'],
+    obrigatorias: ['link'],
     texto: 'Olá, {{responsavel}}! Para a matrícula de {{aluno}}, precisamos do seu aceite: {{link}}',
   },
   {

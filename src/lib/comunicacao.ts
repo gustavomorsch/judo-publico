@@ -33,6 +33,7 @@ export interface DefinicaoModeloMensagemPacote {
   readonly texto: string
   readonly categoriaMeta: CategoriaMetaModelo
   readonly variaveis: readonly VariavelModeloMensagem[]
+  readonly obrigatorias?: readonly VariavelModeloMensagem[]
 }
 
 export interface VariavelModeloDto {
@@ -115,10 +116,11 @@ export type ResultadoValidacaoTextoModelo =
 
 const PADRAO_IDENTIFICADOR_VARIAVEL = /^[a-z][a-z0-9_]*$/
 
-// Valida variáveis no texto contra a lista permitida do modelo e recusa chaves malformadas.
+// Valida variáveis no texto contra a lista permitida do modelo, exige obrigatórias e recusa chaves malformadas.
 export function validarTextoModelo(
   texto: string,
   variaveisPermitidas: readonly VariavelModeloMensagem[],
+  variaveisObrigatorias: readonly VariavelModeloMensagem[] = [],
 ): ResultadoValidacaoTextoModelo {
   const permitidas = new Set<string>(variaveisPermitidas)
   const encontradas: VariavelModeloMensagem[] = []
@@ -159,6 +161,13 @@ export function validarTextoModelo(
     }
 
     i += 1
+  }
+
+  const encontradasSet = new Set<VariavelModeloMensagem>(encontradas)
+  for (const obrigatoria of variaveisObrigatorias) {
+    if (!encontradasSet.has(obrigatoria)) {
+      return { ok: false, mensagem: `Este modelo precisa da variável {{${obrigatoria}}}.` }
+    }
   }
 
   return { ok: true, variaveisEncontradas: encontradas }
