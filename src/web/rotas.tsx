@@ -68,6 +68,7 @@ const TelaGraduacaoPreguicosa = lazy(() => import('./graduacao'))
 const TelaNiveisPreguicosa = lazy(() => import('./niveis'))
 const TelaImportacaoPreguicosa = lazy(() => import('./importacao'))
 const TelaTermosPreguicosa = lazy(() => import('./termos'))
+const TelaMensagensPreguicosa = lazy(() => import('./mensagens'))
 const TelaTermosPendentesPreguicosa = lazy(() => import('./termos-pendentes'))
 const TelaOfertasPreguicosa = lazy(() => import('./ofertas'))
 const TelaCategoriasPreguicosa = lazy(() => import('./categorias'))
@@ -911,6 +912,29 @@ function PaginaNiveis() {
               <TelaNiveisPreguicosa key={espaco.id} espaco={espaco} />
             </Suspense>
           </GuardaBloco>
+        )}
+      </ConteudoComEspaco>
+    </RotaAutenticada>
+  )
+}
+
+function PaginaConfiguracoesMensagens() {
+  return (
+    <RotaAutenticada>
+      <ConteudoComEspaco papelMinimo="dono">
+        {({ espaco }) => (
+          <Suspense
+            fallback={
+              <Card aria-busy="true" aria-label="Carregando os modelos de mensagem">
+                <CardContent className="flex flex-col gap-3 pt-6">
+                  <div className="h-7 w-44 max-w-full animate-pulse rounded bg-muted" />
+                  <div className="h-24 w-full animate-pulse rounded bg-muted" />
+                </CardContent>
+              </Card>
+            }
+          >
+            <TelaMensagensPreguicosa key={espaco.id} espaco={espaco} />
+          </Suspense>
         )}
       </ConteudoComEspaco>
     </RotaAutenticada>
@@ -1770,6 +1794,7 @@ function PaginaInstalar() {
 const componentesBlocos = {
   'controle-blocos': PaginaControleBlocos,
   'configuracoes-nomes': PaginaConfiguracoesNomes,
+  'configuracoes-mensagens': PaginaConfiguracoesMensagens,
   'configuracoes-seguranca': PaginaConfiguracoesSeguranca,
   'acessos-rahz': PaginaAcessosRahz,
   implantacao: PaginaImplantacao,

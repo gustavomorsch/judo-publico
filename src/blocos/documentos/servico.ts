@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm'
+import { montarVariaveisModelo, renderizarTextoModelo } from '../../lib/comunicacao.ts'
 import {
   extrairPrimeiroNome,
+  formatarListaPrimeirosNomes,
   montarMensagemLinkAceite,
   type CriancaPendenteDto,
   type FamiliaPendenteDto,
@@ -15,6 +17,7 @@ import { gerarLinkWhatsApp } from '../../lib/organizacoes.ts'
 import { obterPacote } from '../../pacotes/index.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
+import { obterModeloPersonalizadoNoBanco } from '../comunicacao/index.ts'
 import {
   criarTradutorDoEspaco,
   gerarId,
@@ -460,6 +463,7 @@ export async function gerarLinkAceite(
 
   return executar(contexto, async (tx): Promise<ResultadoServicoDocumentos<LinkAceiteGeradoDto>> => {
     const consultaAlvo = await tx.execute<{
+      espaco_nome: string
       pacote_id: string
       dicionario: unknown
       hoje_local: string
@@ -467,6 +471,7 @@ export async function gerarLinkAceite(
       crianca_nome: string | null
     }>(sql`
       select
+        e.nome as espaco_nome,
         e.pacote_id,
         e.dicionario,
         to_char((${agoraIso}::timestamptz at time zone e.fuso)::date, 'YYYY-MM-DD') as hoje_local,
@@ -607,13 +612,32 @@ export async function gerarLinkAceite(
     })
 
     const urlCompleta = `${origemLimpa}${gerado.dados.url}`
-    const mensagem = montarMensagemLinkAceite({
-      modelo: configDocumentos?.mensagemEnvioLink,
-      t,
-      responsavelNome: responsavel.nome,
-      criancasNomes: criancasMensagem.map((c) => c.nome),
-      link: urlCompleta,
-    })
+    const modeloConsentimentoPersonalizado = await obterModeloPersonalizadoNoBanco(
+      tx,
+      contexto.espacoId,
+      'consentimento',
+    )
+    const criancasNomes = criancasMensagem.map((c) => c.nome)
+    const usarPersonalizado =
+      modeloConsentimentoPersonalizado !== null &&
+      modeloConsentimentoPersonalizado.texto.includes('{{link}}')
+    const mensagem = usarPersonalizado
+      ? renderizarTextoModelo(
+          modeloConsentimentoPersonalizado.texto,
+          montarVariaveisModelo({
+            contatoRelacionado: extrairPrimeiroNome(responsavel.nome),
+            cliente: formatarListaPrimeirosNomes(criancasNomes),
+            link: urlCompleta,
+            espaco: alvo.espaco_nome,
+          }),
+        )
+      : montarMensagemLinkAceite({
+          modelo: configDocumentos?.mensagemEnvioLink,
+          t,
+          responsavelNome: responsavel.nome,
+          criancasNomes,
+          link: urlCompleta,
+        })
 
     return {
       ok: true,

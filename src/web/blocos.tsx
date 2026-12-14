@@ -27,6 +27,7 @@ type RotaBloco = {
     | 'demo-hoje'
     | 'membros'
     | 'configuracoes-nomes'
+    | 'configuracoes-mensagens'
     | 'configuracoes-seguranca'
     | 'acessos-rahz'
     | 'implantacao'
@@ -55,6 +56,7 @@ export const REGISTRO_BLOCOS = {
     { caminho: '/implantacao', label: 'Implantação', papelMinimo: 'dono', tela: 'implantacao' },
     { caminho: '/membros', label: 'Membros', papelMinimo: 'equipe', tela: 'membros' },
     { caminho: '/configuracoes/nomes', label: 'Configurações > Nomes', papelMinimo: 'dono', tela: 'configuracoes-nomes' },
+    { caminho: '/configuracoes/mensagens', label: 'Configurações > Mensagens', papelMinimo: 'dono', tela: 'configuracoes-mensagens' },
     { caminho: '/configuracoes/seguranca', label: 'Configurações > Segurança', papelMinimo: 'dono', tela: 'configuracoes-seguranca' },
     { caminho: '/configuracoes/acessos-rahz', label: 'Configurações > Acessos da Rahz', papelMinimo: 'dono', tela: 'acessos-rahz' },
     { caminho: '/nucleo/blocos', label: 'Blocos do espaço', papelMinimo: 'rahz', tela: 'controle-blocos' },

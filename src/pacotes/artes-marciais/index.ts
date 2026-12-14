@@ -7,6 +7,7 @@ import {
   TIPOS_RELACAO,
   type Pacote,
 } from '../tipos.ts'
+import { MODELOS_MENSAGEM_ARTES_MARCIAIS } from './mensagens.ts'
 import {
   MENSAGEM_ENVIO_LINK_ACEITE_ARTES_MARCIAIS,
   TEXTO_CONSENTIMENTO_DADOS_CRIANCA,
@@ -101,6 +102,9 @@ export const PACOTE_ARTES_MARCIAIS = {
         { chave: 'impostos', nome: 'Impostos', tipo: 'despesa' },
         { chave: 'outros', nome: 'Outros', tipo: 'despesa' },
       ],
+    },
+    comunicacao: {
+      modelos: MODELOS_MENSAGEM_ARTES_MARCIAIS,
     },
   },
   camposExtras: {

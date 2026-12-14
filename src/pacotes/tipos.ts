@@ -1,3 +1,5 @@
+import type { DefinicaoModeloMensagemPacote } from '../lib/comunicacao.ts'
+
 export const BLOCOS = ['nucleo', 'pessoas', 'agenda', 'presenca', 'niveis', 'documentos', 'equipe', 'dinheiro'] as const
 export type BlocoId = (typeof BLOCOS)[number]
 
@@ -127,11 +129,16 @@ export interface ConfiguracaoDinheiroPacote {
   readonly motivosDesconto?: readonly MotivoDesconto[]
 }
 
+export interface ConfiguracaoComunicacaoPacote {
+  readonly modelos?: readonly DefinicaoModeloMensagemPacote[]
+}
+
 export type ConfiguracaoBlocos = Partial<
   Omit<Record<BlocoId, Readonly<Record<string, unknown>>>, 'pessoas' | 'dinheiro'>
 > & {
   readonly pessoas?: ConfiguracaoPessoasPacote
   readonly dinheiro?: ConfiguracaoDinheiroPacote
+  readonly comunicacao?: ConfiguracaoComunicacaoPacote
 }
 
 export interface Pacote<Configuracao extends ConfiguracaoBlocos = ConfiguracaoBlocos> {
