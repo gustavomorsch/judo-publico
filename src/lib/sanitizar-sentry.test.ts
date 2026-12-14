@@ -10,6 +10,10 @@ import {
 } from './sanitizar-sentry.ts'
 
 describe('sanitizarEventoSentry (FUN.11)', () => {
+  it('DIN.13 preserva segmentos técnicos e remove identificador e texto livre', () => {
+    expect(normalizarCaminhoRota('/api/contas-pagar/019a0000-0000-7000-8000-000000000001/pagamentos?descricao=privada')).toBe('/api/contas-pagar/:param/pagamentos')
+    expect(normalizarCaminhoRota('/api/demo/contas-pagar/gerar')).toBe('/api/demo/contas-pagar/gerar')
+  })
   it('DIN.12 preserva categorias e lançamentos e remove identificadores e filtros financeiros', () => {
     expect(normalizarCaminhoRota('/api/categorias/019a0000-0000-7000-8000-000000000201')).toBe('/api/categorias/:param')
     expect(normalizarCaminhoRota('/api/lancamentos?mes=2026-06&descricao=texto-livre')).toBe('/api/lancamentos')

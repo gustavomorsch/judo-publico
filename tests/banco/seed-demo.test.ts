@@ -53,6 +53,8 @@ const TABELAS_SEMEADAS = [
   'public.acordos',
   'public.regras_periodo',
   'public.pausas',
+  'public.contas_pagar',
+  'public.pagamentos',
   'public.categorias',
   'public.lancamentos',
   'privado.avisos_recebidos',

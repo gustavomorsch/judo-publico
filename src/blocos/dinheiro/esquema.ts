@@ -905,3 +905,65 @@ export const lancamentos = pgTable('lancamentos', {
   check('lancamentos_descricao_valida', sql`${t.descricao} is null or char_length(${t.descricao}) between 1 and 300`),
   check('lancamentos_forma_valida', sql`${t.forma} is null or ${t.forma} in ('pix', 'dinheiro', 'cartao', 'transferencia', 'boleto')`),
 ])
+
+// FKs de pessoas e organizações compostas na composição do Drizzle, sem ciclo entre blocos.
+export const criarTabelaContasPagar = (refs?: {
+  pessoa: { espacoId: AnyPgColumn; id: AnyPgColumn }
+  organizacao: { espacoId: AnyPgColumn; id: AnyPgColumn }
+}) => pgTable('contas_pagar', {
+  id: uuid('id').primaryKey().$defaultFn(() => gerarId()),
+  espacoId: uuid('espaco_id').notNull(),
+  favorecidoPessoaId: uuid('favorecido_pessoa_id'),
+  favorecidoOrganizacaoId: uuid('favorecido_organizacao_id'),
+  favorecidoTexto: text('favorecido_texto'),
+  categoriaId: uuid('categoria_id').notNull(),
+  categoriaTipo: text('categoria_tipo').notNull().default('despesa'),
+  descricao: text('descricao'),
+  valorCentavos: integer('valor_centavos').notNull(),
+  vencimento: date('vencimento', { mode: 'string' }).notNull(),
+  recorrente: boolean('recorrente').notNull().default(false),
+  recorrenciaOrigemId: uuid('recorrencia_origem_id'),
+  competencia: date('competencia', { mode: 'string' }).notNull(),
+  situacao: text('situacao').$type<'aberta' | 'paga' | 'cancelada'>().notNull().default('aberta'),
+  criadoEm: momento('criado_em'),
+  atualizadoEm: momento('atualizado_em'),
+}, (t) => [
+  unique('contas_pagar_espaco_id_id_unique').on(t.espacoId, t.id),
+  unique('contas_pagar_origem_competencia_unique').on(t.espacoId, t.recorrenciaOrigemId, t.competencia),
+  foreignKey({ name: 'contas_pagar_origem_fk', columns: [t.espacoId, t.recorrenciaOrigemId], foreignColumns: [t.espacoId, t.id] }).onDelete('restrict'),
+  foreignKey({ columns: [t.espacoId], foreignColumns: [espacos.id] }).onDelete('restrict'),
+  foreignKey({ name: 'contas_pagar_categoria_despesa_fk', columns: [t.espacoId, t.categoriaId, t.categoriaTipo], foreignColumns: [categorias.espacoId, categorias.id, categorias.tipo] }).onDelete('restrict'),
+  ...(refs ? [
+    foreignKey({ name: 'contas_pagar_pessoa_fk', columns: [t.espacoId, t.favorecidoPessoaId], foreignColumns: [refs.pessoa.espacoId, refs.pessoa.id] }).onDelete('restrict'),
+    foreignKey({ name: 'contas_pagar_organizacao_fk', columns: [t.espacoId, t.favorecidoOrganizacaoId], foreignColumns: [refs.organizacao.espacoId, refs.organizacao.id] }).onDelete('restrict'),
+  ] : []),
+  index('contas_pagar_espaco_vencimento_idx').on(t.espacoId, t.vencimento, t.id),
+  index('contas_pagar_espaco_pessoa_idx').on(t.espacoId, t.favorecidoPessoaId),
+  check('contas_pagar_favorecido_unico', sql`num_nonnulls(${t.favorecidoPessoaId}, ${t.favorecidoOrganizacaoId}, ${t.favorecidoTexto}) = 1`),
+  check('contas_pagar_texto_valido', sql`${t.favorecidoTexto} is null or (btrim(${t.favorecidoTexto}) = ${t.favorecidoTexto} and char_length(${t.favorecidoTexto}) between 1 and 160)`),
+  check('contas_pagar_descricao_valida', sql`${t.descricao} is null or char_length(${t.descricao}) between 1 and 300`),
+  check('contas_pagar_valor_valido', sql`${t.valorCentavos} between 1 and 100000000`),
+  check('contas_pagar_categoria_despesa', sql`${t.categoriaTipo} = 'despesa'`),
+  check('contas_pagar_situacao_valida', sql`${t.situacao} in ('aberta', 'paga', 'cancelada')`),
+  check('contas_pagar_competencia_valida', sql`${t.competencia} = date_trunc('month', ${t.vencimento}::timestamp)::date`),
+  check('contas_pagar_origem_valida', sql`${t.recorrenciaOrigemId} is null or (${t.recorrenciaOrigemId} <> ${t.id} and not ${t.recorrente})`),
+])
+export const contasPagar = criarTabelaContasPagar()
+export const criarTabelaPagamentos = (ref = contasPagar) => pgTable('pagamentos', {
+  id: uuid('id').primaryKey().$defaultFn(() => gerarId()),
+  espacoId: uuid('espaco_id').notNull(),
+  contaId: uuid('conta_id').notNull(),
+  pagoEm: timestamp('pago_em', { withTimezone: true }).notNull(),
+  valorCentavos: integer('valor_centavos').notNull(),
+  forma: text('forma').$type<FormaRecebimento>().notNull(),
+  criadoEm: momento('criado_em'),
+  atualizadoEm: momento('atualizado_em'),
+}, (t) => [
+  unique('pagamentos_espaco_id_id_unique').on(t.espacoId, t.id),
+  unique('pagamentos_espaco_conta_unique').on(t.espacoId, t.contaId),
+  foreignKey({ columns: [t.espacoId], foreignColumns: [espacos.id] }).onDelete('restrict'),
+  foreignKey({ name: 'pagamentos_conta_fk', columns: [t.espacoId, t.contaId], foreignColumns: [ref.espacoId, ref.id] }).onDelete('restrict'),
+  check('pagamentos_valor_valido', sql`${t.valorCentavos} between 1 and 100000000`),
+  check('pagamentos_forma_valida', sql`${t.forma} in ('pix', 'dinheiro', 'cartao', 'transferencia', 'boleto')`),
+])
+export const pagamentos = criarTabelaPagamentos()

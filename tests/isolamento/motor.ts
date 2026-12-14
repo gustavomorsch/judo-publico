@@ -18,7 +18,7 @@ import type { BancoTeste } from '../banco/preparar'
 
 const IDENTIFICADOR_SQL = /^[a-z_][a-z0-9_]*$/
 // Tabelas cuja política RLS de SELECT é restrita a dono e rahz (equipe deve receber 0 linhas).
-const TABELAS_LEITURA_RESTRITA_DONO = new Set(['categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo'])
+const TABELAS_LEITURA_RESTRITA_DONO = new Set(['contas_pagar', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo'])
 
 export interface TabelaIsolada {
   tabela: string
@@ -487,6 +487,11 @@ async function verificarEscritaTabela(
         ...amostraA.dados,
         id_externo: amostraA.dados.id_externo ? `iso-${gerarId()}` : null,
       }
+    } else if (item.tabela === 'contas_pagar') {
+      dadosBaseA = { ...amostraA.dados, recorrencia_origem_id: null }
+    } else if (item.tabela === 'pagamentos') {
+      const conta = await banco.db.execute<{ id: string }>(sql`select id from public.contas_pagar c where c.espaco_id = ${cenario.espacoA}::uuid and not exists (select 1 from public.pagamentos p where p.espaco_id = c.espaco_id and p.conta_id = c.id) order by c.id limit 1`)
+      dadosBaseA = { ...amostraA.dados, conta_id: conta.rows[0]!.id }
     } else if (item.tabela === 'categorias') {
       dadosBaseA = { ...amostraA.dados, nome: `Categoria ${gerarId()}`, chave_pacote: null }
     } else if (item.tabela === 'precos_oferta') {
@@ -513,13 +518,15 @@ async function verificarEscritaTabela(
     const cloneBrutoA = clonarDadosLinha(dadosBaseA, item.colunaEspaco, cenario.espacoA, colunasUnicas)
     // Em termos, o tipo entra no índice único parcial e no CHECK: "outro" fica fora do índice e passa no CHECK.
     // Em modelos_mensagem, chave exige snake_case sem hífen nem dois-pontos (CHECK + UNIQUE).
-    const cloneA = item.tabela === 'categorias'
-      ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: amostraA.dados.tipo, nome: dadosBaseA.nome, chave_pacote: null })
-      : item.tabela === 'termos'
-        ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: 'outro' })
-        : item.tabela === 'modelos_mensagem'
-          ? JSON.stringify({ ...JSON.parse(cloneBrutoA), chave: `iso_${gerarId().replace(/-/g, '')}` })
-          : cloneBrutoA
+    const cloneA = item.tabela === 'contas_pagar' || item.tabela === 'pagamentos'
+      ? JSON.stringify({ ...dadosBaseA, id: gerarId() })
+      : item.tabela === 'categorias'
+        ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: amostraA.dados.tipo, nome: dadosBaseA.nome, chave_pacote: null })
+        : item.tabela === 'termos'
+          ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: 'outro' })
+          : item.tabela === 'modelos_mensagem'
+            ? JSON.stringify({ ...JSON.parse(cloneBrutoA), chave: `iso_${gerarId().replace(/-/g, '')}` })
+            : cloneBrutoA
 
     // Controle positivo: insert no próprio espaço A precisa funcionar (e é desfeito por savepoint).
     try {

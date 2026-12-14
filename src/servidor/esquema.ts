@@ -1,6 +1,8 @@
 // Composição exclusiva do Drizzle Kit: blocos não importam esta camada.
 import { compromissos, grupos, locais } from '../blocos/agenda/index.ts'
 import {
+  criarTabelaContasPagar,
+  criarTabelaPagamentos,
   criarTabelaAcordos,
   criarTabelaAssinaturas,
   criarTabelaCobrancaItens,
@@ -41,3 +43,6 @@ export const presencasLigacoes = criarTabelaPresencasLigacoes({ presenca: presen
 export const aceites = criarTabelaAceites({ relacao: relacoes })
 
 export { pedidosTitular } from '../blocos/nucleo/index.ts'
+
+export const contasPagar = criarTabelaContasPagar({ pessoa: pessoas, organizacao: organizacoes })
+export const pagamentos = criarTabelaPagamentos(contasPagar)

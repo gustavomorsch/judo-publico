@@ -21,7 +21,7 @@ export const esquemaMesLancamentos = z.object({
 }).strict()
 export const esquemaIdCategoria = z.object({ id: z.uuid() })
 const colunasCategoria = { id: categorias.id, nome: categorias.nome, tipo: categorias.tipo, ativa: categorias.ativa,
-  podeExcluir: sql<boolean>`categorias.chave_pacote is null and not exists (select 1 from public.lancamentos l where l.espaco_id = categorias.espaco_id and l.categoria_id = categorias.id)`,
+  podeExcluir: sql<boolean>`categorias.chave_pacote is null and not exists (select 1 from public.lancamentos l where l.espaco_id = categorias.espaco_id and l.categoria_id = categorias.id) and not exists (select 1 from public.contas_pagar cp where cp.espaco_id = categorias.espaco_id and cp.categoria_id = categorias.id)`,
 }
 const falha = (status: 400 | 404 | 409, message: string): ResultadoServicoDinheiro<never> => ({
   ok: false, status, code: status === 404 ? 'NOT_FOUND' : status === 409 ? 'CONFLICT' : 'VALIDATION_FAILED', message,

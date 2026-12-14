@@ -2,7 +2,7 @@ import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import type { ColecoesTitular } from '../../lib/dados-titular.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { listarIdsVinculosPessoaNoBanco } from '../pessoas/index.ts'
-import { acordos, assinaturas, cobrancaItens, cobrancas, pausas, recebimentos } from './esquema.ts'
+import { contasPagar, pagamentos, acordos, assinaturas, cobrancaItens, cobrancas, pausas, recebimentos } from './esquema.ts'
 
 export async function dadosDaPessoa(
   tx: TransacaoNodePg,
@@ -97,7 +97,11 @@ export async function dadosDaPessoa(
       : Promise.resolve([]),
   ])
 
+  const contas = await tx.select().from(contasPagar).where(and(eq(contasPagar.espacoId, contexto.espacoId), eq(contasPagar.favorecidoPessoaId, pessoaId)))
+  const listaPagamentos = contas.length ? await tx.select().from(pagamentos).where(and(eq(pagamentos.espacoId, contexto.espacoId), inArray(pagamentos.contaId, contas.map((c) => c.id)))) : []
   return {
+    contas_pagar: contas,
+    pagamentos: listaPagamentos,
     assinaturas: listaAssinaturas,
     pausas: listaPausas,
     cobrancas: listaCobrancas,

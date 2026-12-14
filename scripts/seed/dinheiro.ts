@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm'
 import {
+  contasPagar,
+  pagamentos,
   categoriasDoPacote,
   categorias,
   lancamentos,
@@ -37,6 +39,15 @@ export const seedDinheiro: SeedBloco = {
         tipo: 'despesa', valorCentavos: 8000, data: obterDiaIsoNoFuso(agora, 'America/Sao_Paulo'),
         descricao: 'Compra de material',
       }).onConflictDoNothing()
+      const mes = obterDiaIsoNoFuso(agora, 'America/Sao_Paulo').slice(0, 7)
+      const contaId = `019a0000-0000-7000-8000-${String(2200 + indice * 10).padStart(12, '0')}`
+      const pagaId = `019a0000-0000-7000-8000-${String(2201 + indice * 10).padStart(12, '0')}`
+      const baseConta = { espacoId, categoriaId: linhas.find((c) => c.chavePacote === 'aluguel')!.id, valorCentavos: 150000, competencia: `${mes}-01`, vencimento: `${mes}-05`, favorecidoTexto: 'Locador da sede' }
+      await db.insert(contasPagar).values([
+        { ...baseConta, id: contaId, descricao: 'Aluguel da sede', recorrente: true },
+        { ...baseConta, id: pagaId, descricao: 'Conta paga de demonstração', situacao: 'paga' },
+      ]).onConflictDoNothing()
+      await db.insert(pagamentos).values({ id: `019a0000-0000-7000-8000-${String(2202 + indice * 10).padStart(12, '0')}`, espacoId, contaId: pagaId, pagoEm: agora, valorCentavos: 150000, forma: 'pix' }).onConflictDoNothing()
     }
 
     const datas = await db.execute<{ inicio: string; futuro: string }>(sql`

@@ -423,3 +423,6 @@ export {
 export { categorias, lancamentos } from './esquema.ts'
 export { categoriasDoPacote, aoCriarEspacoDinheiro } from './config.ts'
 export { criarRotasCategorias, criarRotasLancamentos } from './rotas-lancamentos.ts'
+
+export { contasPagar, pagamentos, criarTabelaContasPagar, criarTabelaPagamentos } from './esquema.ts'
+export { criarRotasContasPagar, criarRotasDemoContasPagar } from './rotas-contas-pagar.ts'
