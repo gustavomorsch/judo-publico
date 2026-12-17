@@ -69,6 +69,7 @@ const TelaNiveisPreguicosa = lazy(() => import('./niveis'))
 const TelaImportacaoPreguicosa = lazy(() => import('./importacao'))
 const TelaTermosPreguicosa = lazy(() => import('./termos'))
 const TelaMensagensPreguicosa = lazy(() => import('./mensagens'))
+const TelaMensagensEnviarPreguicosa = lazy(() => import('./mensagens-enviar'))
 const TelaTermosPendentesPreguicosa = lazy(() => import('./termos-pendentes'))
 const TelaOfertasPreguicosa = lazy(() => import('./ofertas'))
 const TelaCategoriasPreguicosa = lazy(() => import('./categorias'))
@@ -941,6 +942,42 @@ function PaginaConfiguracoesMensagens() {
   )
 }
 
+function PaginaMensagensEnviar() {
+  const origemFiltro = useRouterState({
+    select: (estado) => {
+      const busca = estado.location.searchStr ?? ''
+      const params = new URLSearchParams(busca.startsWith('?') ? busca.slice(1) : busca)
+      const valor = params.get('origem')?.trim()
+      return valor || undefined
+    },
+  })
+  return (
+    <RotaAutenticada>
+      <ConteudoComEspaco papelMinimo="dono">
+        {({ espaco, demoBlocos }) => (
+          <Suspense
+            fallback={
+              <Card aria-busy="true" aria-label="Carregando mensagens">
+                <CardContent className="flex flex-col gap-3 pt-6">
+                  <div className="h-7 w-44 max-w-full animate-pulse rounded bg-muted" />
+                  <div className="h-28 w-full animate-pulse rounded bg-muted" />
+                </CardContent>
+              </Card>
+            }
+          >
+            <TelaMensagensEnviarPreguicosa
+              key={`${espaco.id}:${origemFiltro ?? ''}`}
+              espaco={espaco}
+              demoBlocos={demoBlocos}
+              origemFiltro={origemFiltro}
+            />
+          </Suspense>
+        )}
+      </ConteudoComEspaco>
+    </RotaAutenticada>
+  )
+}
+
 function PaginaTermos() {
   return (
     <RotaAutenticada>
@@ -1795,6 +1832,7 @@ const componentesBlocos = {
   'controle-blocos': PaginaControleBlocos,
   'configuracoes-nomes': PaginaConfiguracoesNomes,
   'configuracoes-mensagens': PaginaConfiguracoesMensagens,
+  'mensagens-enviar': PaginaMensagensEnviar,
   'configuracoes-seguranca': PaginaConfiguracoesSeguranca,
   'acessos-rahz': PaginaAcessosRahz,
   implantacao: PaginaImplantacao,

@@ -159,6 +159,8 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'comunicacao',
   'modelos',
   'mensagens',
+  'enviar',
+  'preparar',
   'ficha',
   'observacao',
   'observacoes',

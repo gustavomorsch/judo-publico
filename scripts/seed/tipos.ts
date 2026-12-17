@@ -154,6 +154,9 @@ export const DEMO_IDS = {
   pausaB1: '019a0000-0000-7000-8000-000000001892',
   modeloLembreteDepoisA: '019a0000-0000-7000-8000-000000001901',
   modeloLembreteDepoisB: '019a0000-0000-7000-8000-000000001902',
+  mensagemPreparadaA1: '019a0000-0000-7000-8000-000000001911',
+  mensagemEnviadaA1: '019a0000-0000-7000-8000-000000001912',
+  mensagemPreparadaB1: '019a0000-0000-7000-8000-000000001913',
 } as const
 
 // E-mails sintéticos (RFC 2606 .example) só para demonstração e testes locais.

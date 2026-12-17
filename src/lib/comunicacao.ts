@@ -76,6 +76,23 @@ export function montarVariaveisModelo(entrada: EntradaVariaveisNeutras): Valores
   return valores
 }
 
+// Completa variáveis ausentes (como o nome do espaço ou primeiro nome do destinatário) sem sobrescrever o que o chamador enviou.
+export function mesclarVariaveisPadraoModelo(
+  informadas: ValoresVariaveisModelo | undefined,
+  padroes: EntradaVariaveisNeutras,
+): ValoresVariaveisModelo {
+  const base = montarVariaveisModelo(padroes)
+  if (!informadas) return base
+  const resultado: ValoresVariaveisModelo = { ...base }
+  for (const chave of VARIAVEIS_MODELO_MENSAGEM) {
+    const valor = informadas[chave]
+    if (typeof valor === 'string') {
+      resultado[chave] = valor
+    }
+  }
+  return resultado
+}
+
 export function descreverVariavelModelo(
   variavel: VariavelModeloMensagem,
   t: FuncaoTradutorTermos,
@@ -189,4 +206,53 @@ export function renderizarTextoModelo(
 
 export function gerarPreviaModeloMensagem(texto: string, t: FuncaoTradutorTermos): string {
   return renderizarTextoModelo(texto, obterValoresExemploModelo(t))
+}
+
+// Tipos e constantes do envio assistido pelo WhatsApp do dono (COM.2).
+export const CANAIS_MENSAGEM = ['whatsapp_assistido'] as const
+export type CanalMensagem = (typeof CANAIS_MENSAGEM)[number]
+
+export const SITUACOES_MENSAGEM = ['preparada', 'enviada'] as const
+export type SituacaoMensagem = (typeof SITUACOES_MENSAGEM)[number]
+
+export const LIMITE_TEXTO_MENSAGEM = 4_000
+export const LIMITE_CHAVE_IDEMPOTENCIA_MENSAGEM = 200
+export const PADRAO_ORIGEM_BLOCO_MENSAGEM = /^[a-z][a-z0-9_]{1,39}$/
+export const JANELA_DESFAZER_ENVIO_MS = 10_000
+export const TOLERANCIA_REDE_DESFAZER_MS = 5_000
+
+export interface MensagemDto {
+  id: string
+  pessoaId: string
+  destinatarioNome: string
+  telefone: string
+  modeloChave: string
+  textoFinal: string
+  origemBloco: string
+  origemId: string | null
+  canal: CanalMensagem
+  situacao: SituacaoMensagem
+  preparadaEm: string
+  enviadaEm: string | null
+  linkWhatsApp: string
+}
+
+export interface RespostaListaMensagensDto {
+  mensagens: MensagemDto[]
+  contagens: {
+    preparadas: number
+    enviadas: number
+  }
+  fuso: string
+}
+
+export function formatarTelefoneExibicao(telefone: string): string {
+  const digitos = telefone.replace(/\D/g, '')
+  if (digitos.startsWith('55') && digitos.length === 13) {
+    return `(${digitos.slice(2, 4)}) ${digitos.slice(4, 9)}-${digitos.slice(9)}`
+  }
+  if (digitos.startsWith('55') && digitos.length === 12) {
+    return `(${digitos.slice(2, 4)}) ${digitos.slice(4, 8)}-${digitos.slice(8)}`
+  }
+  return telefone
 }

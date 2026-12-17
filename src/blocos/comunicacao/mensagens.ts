@@ -1,0 +1,652 @@
+import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import {
+  JANELA_DESFAZER_ENVIO_MS,
+  LIMITE_TEXTO_MENSAGEM,
+  mesclarVariaveisPadraoModelo,
+  montarVariaveisModelo,
+  renderizarTextoModelo,
+  TOLERANCIA_REDE_DESFAZER_MS,
+  type MensagemDto,
+  type RespostaListaMensagensDto,
+} from '../../lib/comunicacao.ts'
+import { extrairPrimeiroNome } from '../../lib/documentos.ts'
+import { gerarLinkWhatsApp } from '../../lib/organizacoes.ts'
+import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
+import { registrarEvento } from '../nucleo/index.ts'
+import {
+  listarContatosComTelefoneNoBanco,
+  listarNomesPessoasNoBanco,
+  obterContatoPessoaNoBanco,
+} from '../pessoas/index.ts'
+import { mensagens, type CanalMensagem, type SituacaoMensagem } from './esquema.ts'
+import {
+  lerConfiguracaoEspacoNoBanco,
+  obterTextoModeloNoBanco,
+  resolverModelosPacote,
+  type ExecutorTransacaoComunicacao,
+} from './servico.ts'
+import {
+  esquemaAtualizarTextoMensagem,
+  esquemaIdMensagem,
+  esquemaListarMensagens,
+  esquemaMarcarMensagemEnviada,
+  esquemaPrepararDemoMensagens,
+  esquemaPrepararMensagem,
+  type EntradaAtualizarTextoMensagem,
+  type EntradaMarcarMensagemEnviada,
+  type EntradaPrepararDemoMensagens,
+  type EntradaPrepararMensagem,
+  type FiltrosListarMensagens,
+} from './validacao.ts'
+
+export const TIPO_EVENTO_MENSAGEM_PREPARADA = 'comunicacao.mensagem_preparada'
+export const TIPO_EVENTO_MENSAGEM_ENVIADA = 'comunicacao.mensagem_enviada'
+export const TIPO_EVENTO_MENSAGEM_DESFEITA = 'comunicacao.mensagem_desfeita'
+
+export type ResultadoServicoMensagens<T> =
+  | { ok: true; dados: T }
+  | {
+      ok: false
+      status: 400 | 404 | 409
+      code: string
+      message: string
+      details?: Record<string, string[]>
+    }
+
+export interface ResultadoPrepararMensagem {
+  mensagem: MensagemDto
+  criada: boolean
+}
+
+export interface ResultadoPrepararDemoMensagens {
+  mensagens: MensagemDto[]
+  criadas: number
+}
+
+export interface OpcoesServicoMensagens {
+  agora?: () => Date
+}
+
+interface LinhaMensagemBanco {
+  id: string
+  pessoaId: string
+  telefone: string
+  modeloChave: string
+  textoFinal: string
+  origemBloco: string
+  origemId: string | null
+  canal: CanalMensagem
+  situacao: SituacaoMensagem
+  preparadaEm: Date
+  enviadaEm: Date | null
+}
+
+const COLUNAS_MENSAGEM = {
+  id: mensagens.id,
+  pessoaId: mensagens.pessoaId,
+  telefone: mensagens.telefone,
+  modeloChave: mensagens.modeloChave,
+  textoFinal: mensagens.textoFinal,
+  origemBloco: mensagens.origemBloco,
+  origemId: mensagens.origemId,
+  canal: mensagens.canal,
+  situacao: mensagens.situacao,
+  preparadaEm: mensagens.preparadaEm,
+  enviadaEm: mensagens.enviadaEm,
+} as const
+
+function formatarErrosZod(
+  problemas: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>,
+): Record<string, string[]> {
+  const detalhes: Record<string, string[]> = {}
+  for (const problema of problemas) {
+    const campo = problema.path.map(String).join('.') || 'corpo'
+    const lista = detalhes[campo] ?? []
+    lista.push(problema.message)
+    detalhes[campo] = lista
+  }
+  return detalhes
+}
+
+function montarMensagemDto(linha: LinhaMensagemBanco, destinatarioNome: string): MensagemDto {
+  const linkWhatsApp = gerarLinkWhatsApp(linha.telefone, linha.textoFinal) ?? ''
+  return {
+    id: linha.id,
+    pessoaId: linha.pessoaId,
+    destinatarioNome,
+    telefone: linha.telefone,
+    modeloChave: linha.modeloChave,
+    textoFinal: linha.textoFinal,
+    origemBloco: linha.origemBloco,
+    origemId: linha.origemId,
+    canal: linha.canal,
+    situacao: linha.situacao,
+    preparadaEm: linha.preparadaEm.toISOString(),
+    enviadaEm: linha.enviadaEm ? linha.enviadaEm.toISOString() : null,
+    linkWhatsApp,
+  }
+}
+
+// Contrato usado dentro da mesma transação por outros blocos (como DIN.15) ou pelo próprio serviço.
+export async function prepararMensagemNoBanco(
+  tx: TransacaoNodePg,
+  contexto: ContextoSessao,
+  entradaBruta: EntradaPrepararMensagem,
+  opcoes?: OpcoesServicoMensagens,
+): Promise<ResultadoServicoMensagens<ResultadoPrepararMensagem>> {
+  const validado = esquemaPrepararMensagem.safeParse(entradaBruta)
+  if (!validado.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: validado.error.issues[0]?.message || 'Verifique os dados da mensagem.',
+      details: formatarErrosZod(validado.error.issues),
+    }
+  }
+
+  const { pessoaId, modelo, variaveis, origem, chave } = validado.data
+  const configEspaco = await lerConfiguracaoEspacoNoBanco(tx, contexto.espacoId)
+  if (!configEspaco) {
+    return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Espaço não encontrado.' }
+  }
+
+  const padrao = resolverModelosPacote(configEspaco.pacoteId).find((item) => item.chave === modelo)
+  if (!padrao) {
+    return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Modelo de mensagem não encontrado.' }
+  }
+
+  const pessoa = await obterContatoPessoaNoBanco(tx, contexto.espacoId, pessoaId)
+  if (!pessoa) {
+    return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Pessoa não encontrada neste espaço.' }
+  }
+
+  const telefoneLimpo = pessoa.telefone?.trim() ?? ''
+  if (!telefoneLimpo || !gerarLinkWhatsApp(telefoneLimpo)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'SEM_TELEFONE',
+      message: `Sem telefone: ${pessoa.nome}`,
+    }
+  }
+
+  const variaveisFinais = mesclarVariaveisPadraoModelo(variaveis, {
+    contatoRelacionado: extrairPrimeiroNome(pessoa.nome),
+    espaco: configEspaco.nome,
+  })
+
+  for (const obrigatoria of padrao.obrigatorias ?? []) {
+    const valor = variaveisFinais[obrigatoria]?.trim() ?? ''
+    if (!valor) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: `Este modelo precisa da variável {{${obrigatoria}}}.`,
+        details: { variaveis: [`Este modelo precisa da variável {{${obrigatoria}}}.`] },
+      }
+    }
+  }
+
+  const textoModelo = await obterTextoModeloNoBanco(tx, contexto.espacoId, modelo, configEspaco.pacoteId)
+  if (!textoModelo) {
+    return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Modelo de mensagem não encontrado.' }
+  }
+
+  const textoFinal = renderizarTextoModelo(textoModelo, variaveisFinais).trim()
+  if (textoFinal.length < 1 || textoFinal.length > LIMITE_TEXTO_MENSAGEM) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: 'O texto final da mensagem ficou fora do tamanho permitido.',
+    }
+  }
+
+  const agora = (opcoes?.agora ?? (() => new Date()))()
+
+  const [inserida] = await tx
+    .insert(mensagens)
+    .values({
+      espacoId: contexto.espacoId,
+      pessoaId: pessoa.id,
+      telefone: telefoneLimpo,
+      modeloChave: modelo,
+      textoFinal,
+      origemBloco: origem.bloco,
+      origemId: origem.id ?? null,
+      canal: 'whatsapp_assistido',
+      situacao: 'preparada',
+      chaveIdempotencia: chave,
+      preparadaEm: agora,
+      enviadaEm: null,
+    })
+    .onConflictDoNothing({
+      target: [mensagens.espacoId, mensagens.chaveIdempotencia],
+    })
+    .returning(COLUNAS_MENSAGEM)
+
+  if (inserida) {
+    // Nunca grava telefone, nome ou texto da mensagem em eventos: apenas IDs e metadados neutros.
+    await registrarEvento(tx, contexto, {
+      tipo: TIPO_EVENTO_MENSAGEM_PREPARADA,
+      pessoaId: pessoa.id,
+      alvoTipo: 'mensagem',
+      alvoId: inserida.id,
+      dados: {
+        modeloChave: modelo,
+        origemBloco: origem.bloco,
+        canal: 'whatsapp_assistido',
+      },
+    })
+    return {
+      ok: true,
+      dados: {
+        mensagem: montarMensagemDto(inserida, pessoa.nome),
+        criada: true,
+      },
+    }
+  }
+
+  const [existente] = await tx
+    .select(COLUNAS_MENSAGEM)
+    .from(mensagens)
+    .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.chaveIdempotencia, chave)))
+    .limit(1)
+
+  if (!existente) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'CONFLICT',
+      message: 'Não foi possível localizar a mensagem já preparada.',
+    }
+  }
+
+  let nomeDestinatario = pessoa.nome
+  if (existente.pessoaId !== pessoa.id) {
+    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [existente.pessoaId])
+    nomeDestinatario = nomes.get(existente.pessoaId) ?? 'Destinatário'
+  }
+
+  return {
+    ok: true,
+    dados: {
+      mensagem: montarMensagemDto(existente, nomeDestinatario),
+      criada: false,
+    },
+  }
+}
+
+export async function prepararMensagem(
+  executar: ExecutorTransacaoComunicacao,
+  contexto: ContextoSessao,
+  entrada: EntradaPrepararMensagem,
+  opcoes?: OpcoesServicoMensagens,
+): Promise<ResultadoServicoMensagens<ResultadoPrepararMensagem>> {
+  return executar(contexto, (tx) => prepararMensagemNoBanco(tx, contexto, entrada, opcoes))
+}
+
+export async function listarMensagens(
+  executar: ExecutorTransacaoComunicacao,
+  contexto: ContextoSessao,
+  filtrosBrutos?: FiltrosListarMensagens,
+): Promise<ResultadoServicoMensagens<RespostaListaMensagensDto>> {
+  const validado = esquemaListarMensagens.safeParse(filtrosBrutos ?? {})
+  if (!validado.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: validado.error.issues[0]?.message || 'Filtros inválidos.',
+      details: formatarErrosZod(validado.error.issues),
+    }
+  }
+
+  const { situacao, origem, limite } = validado.data
+
+  const resultado = await executar(contexto, async (tx) => {
+    const configEspaco = await lerConfiguracaoEspacoNoBanco(tx, contexto.espacoId)
+    if (!configEspaco) return null
+
+    const condicoesContagem = [eq(mensagens.espacoId, contexto.espacoId)]
+    if (origem) condicoesContagem.push(eq(mensagens.origemBloco, origem))
+
+    const totais = await tx
+      .select({
+        situacao: mensagens.situacao,
+        total: sql<number>`count(*)::int`,
+      })
+      .from(mensagens)
+      .where(and(...condicoesContagem))
+      .groupBy(mensagens.situacao)
+
+    let preparadas = 0
+    let enviadas = 0
+    for (const item of totais) {
+      if (item.situacao === 'preparada') preparadas = item.total
+      if (item.situacao === 'enviada') enviadas = item.total
+    }
+
+    const condicoesLista = [...condicoesContagem]
+    if (situacao !== 'todas') {
+      condicoesLista.push(eq(mensagens.situacao, situacao))
+    }
+
+    const ordenacao =
+      situacao === 'preparada'
+        ? [asc(mensagens.preparadaEm), asc(mensagens.id)]
+        : [desc(mensagens.enviadaEm), desc(mensagens.preparadaEm), desc(mensagens.id)]
+
+    const linhas = await tx
+      .select(COLUNAS_MENSAGEM)
+      .from(mensagens)
+      .where(and(...condicoesLista))
+      .orderBy(...ordenacao)
+      .limit(limite)
+
+    const nomes = await listarNomesPessoasNoBanco(
+      tx,
+      contexto.espacoId,
+      linhas.map((linha) => linha.pessoaId),
+    )
+
+    return {
+      mensagens: linhas.map((linha) =>
+        montarMensagemDto(linha, nomes.get(linha.pessoaId) ?? 'Destinatário'),
+      ),
+      contagens: { preparadas, enviadas },
+      fuso: configEspaco.fuso,
+    }
+  })
+
+  if (!resultado) {
+    return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Espaço não encontrado.' }
+  }
+  return { ok: true, dados: resultado }
+}
+
+export async function atualizarTextoMensagem(
+  executar: ExecutorTransacaoComunicacao,
+  contexto: ContextoSessao,
+  mensagemIdBruto: string,
+  entradaBruta: EntradaAtualizarTextoMensagem,
+): Promise<ResultadoServicoMensagens<MensagemDto>> {
+  const idValidado = esquemaIdMensagem.safeParse(mensagemIdBruto)
+  if (!idValidado.success) {
+    return { ok: false, status: 400, code: 'VALIDATION_FAILED', message: 'Identificador de mensagem inválido.' }
+  }
+
+  const validado = esquemaAtualizarTextoMensagem.safeParse(entradaBruta)
+  if (!validado.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: validado.error.issues[0]?.message || 'Escreva o texto da mensagem.',
+      details: formatarErrosZod(validado.error.issues),
+    }
+  }
+
+  const mensagemId = idValidado.data
+  const { textoFinal } = validado.data
+
+  return executar(contexto, async (tx): Promise<ResultadoServicoMensagens<MensagemDto>> => {
+    const [atual] = await tx
+      .select(COLUNAS_MENSAGEM)
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId)))
+      .limit(1)
+
+    if (!atual) {
+      return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Mensagem não encontrada.' }
+    }
+
+    if (atual.situacao !== 'preparada') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'CONFLICT',
+        message: 'Só é possível ajustar o texto antes de enviar.',
+      }
+    }
+
+    const [atualizada] = await tx
+      .update(mensagens)
+      .set({ textoFinal })
+      .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId)))
+      .returning(COLUNAS_MENSAGEM)
+
+    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [atualizada!.pessoaId])
+    return {
+      ok: true,
+      dados: montarMensagemDto(atualizada!, nomes.get(atualizada!.pessoaId) ?? 'Destinatário'),
+    }
+  })
+}
+
+export async function marcarMensagemEnviada(
+  executar: ExecutorTransacaoComunicacao,
+  contexto: ContextoSessao,
+  mensagemIdBruto: string,
+  entradaBruta?: EntradaMarcarMensagemEnviada,
+  opcoes?: OpcoesServicoMensagens,
+): Promise<ResultadoServicoMensagens<MensagemDto>> {
+  const idValidado = esquemaIdMensagem.safeParse(mensagemIdBruto)
+  if (!idValidado.success) {
+    return { ok: false, status: 400, code: 'VALIDATION_FAILED', message: 'Identificador de mensagem inválido.' }
+  }
+
+  const validado = esquemaMarcarMensagemEnviada.safeParse(entradaBruta ?? {})
+  if (!validado.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: validado.error.issues[0]?.message || 'Verifique o texto da mensagem.',
+      details: formatarErrosZod(validado.error.issues),
+    }
+  }
+
+  const mensagemId = idValidado.data
+  const { textoFinal } = validado.data
+  const agora = (opcoes?.agora ?? (() => new Date()))()
+
+  return executar(contexto, async (tx): Promise<ResultadoServicoMensagens<MensagemDto>> => {
+    const [atual] = await tx
+      .select(COLUNAS_MENSAGEM)
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId)))
+      .limit(1)
+
+    if (!atual) {
+      return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Mensagem não encontrada.' }
+    }
+
+    if (atual.situacao === 'enviada') {
+      const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [atual.pessoaId])
+      return {
+        ok: true,
+        dados: montarMensagemDto(atual, nomes.get(atual.pessoaId) ?? 'Destinatário'),
+      }
+    }
+
+    const [enviada] = await tx
+      .update(mensagens)
+      .set({
+        situacao: 'enviada',
+        enviadaEm: agora,
+        ...(textoFinal !== undefined ? { textoFinal } : {}),
+      })
+      .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId)))
+      .returning(COLUNAS_MENSAGEM)
+
+    await registrarEvento(tx, contexto, {
+      tipo: TIPO_EVENTO_MENSAGEM_ENVIADA,
+      pessoaId: enviada!.pessoaId,
+      alvoTipo: 'mensagem',
+      alvoId: enviada!.id,
+      dados: {
+        modeloChave: enviada!.modeloChave,
+        origemBloco: enviada!.origemBloco,
+        canal: enviada!.canal,
+      },
+    })
+
+    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [enviada!.pessoaId])
+    return {
+      ok: true,
+      dados: montarMensagemDto(enviada!, nomes.get(enviada!.pessoaId) ?? 'Destinatário'),
+    }
+  })
+}
+
+export async function desfazerEnvioMensagem(
+  executar: ExecutorTransacaoComunicacao,
+  contexto: ContextoSessao,
+  mensagemIdBruto: string,
+  opcoes?: OpcoesServicoMensagens,
+): Promise<ResultadoServicoMensagens<MensagemDto>> {
+  const idValidado = esquemaIdMensagem.safeParse(mensagemIdBruto)
+  if (!idValidado.success) {
+    return { ok: false, status: 400, code: 'VALIDATION_FAILED', message: 'Identificador de mensagem inválido.' }
+  }
+
+  const mensagemId = idValidado.data
+  const agora = (opcoes?.agora ?? (() => new Date()))()
+
+  return executar(contexto, async (tx): Promise<ResultadoServicoMensagens<MensagemDto>> => {
+    const [atual] = await tx
+      .select(COLUNAS_MENSAGEM)
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId)))
+      .limit(1)
+
+    if (!atual) {
+      return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Mensagem não encontrada.' }
+    }
+
+    if (atual.situacao === 'preparada') {
+      const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [atual.pessoaId])
+      return {
+        ok: true,
+        dados: montarMensagemDto(atual, nomes.get(atual.pessoaId) ?? 'Destinatário'),
+      }
+    }
+
+    const limiteJanelaMs = JANELA_DESFAZER_ENVIO_MS + TOLERANCIA_REDE_DESFAZER_MS
+    const decorridoMs = atual.enviadaEm ? agora.getTime() - atual.enviadaEm.getTime() : limiteJanelaMs + 1
+    if (decorridoMs > limiteJanelaMs) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'CONFLICT',
+        message: 'O prazo de 10 segundos para desfazer o envio já terminou.',
+      }
+    }
+
+    const [reaberta] = await tx
+      .update(mensagens)
+      .set({
+        situacao: 'preparada',
+        enviadaEm: null,
+      })
+      .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId)))
+      .returning(COLUNAS_MENSAGEM)
+
+    await registrarEvento(tx, contexto, {
+      tipo: TIPO_EVENTO_MENSAGEM_DESFEITA,
+      pessoaId: reaberta!.pessoaId,
+      alvoTipo: 'mensagem',
+      alvoId: reaberta!.id,
+      dados: {
+        modeloChave: reaberta!.modeloChave,
+        origemBloco: reaberta!.origemBloco,
+        canal: reaberta!.canal,
+      },
+    })
+
+    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [reaberta!.pessoaId])
+    return {
+      ok: true,
+      dados: montarMensagemDto(reaberta!, nomes.get(reaberta!.pessoaId) ?? 'Destinatário'),
+    }
+  })
+}
+
+const CENARIOS_DEMO_ENVIO = [
+  { modelo: 'lembrete_antes', valor: 'R$ 180,00', vencimento: '10/12' },
+  { modelo: 'boas_vindas', valor: undefined, vencimento: undefined },
+  { modelo: 'lembrete_depois', valor: 'R$ 150,00', vencimento: '05/12' },
+  { modelo: 'reativacao', valor: undefined, vencimento: undefined },
+  { modelo: 'lembrete_antes', valor: 'R$ 210,00', vencimento: '15/12' },
+] as const
+
+// Rota de demonstração (fora da produção): prepara 5 mensagens de teste usando o serviço real.
+export async function prepararMensagensTesteDemo(
+  executar: ExecutorTransacaoComunicacao,
+  contexto: ContextoSessao,
+  entradaBruta?: EntradaPrepararDemoMensagens,
+  opcoes?: OpcoesServicoMensagens,
+): Promise<ResultadoServicoMensagens<ResultadoPrepararDemoMensagens>> {
+  const validado = esquemaPrepararDemoMensagens.safeParse(entradaBruta ?? {})
+  if (!validado.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: validado.error.issues[0]?.message || 'Parâmetros de teste inválidos.',
+      details: formatarErrosZod(validado.error.issues),
+    }
+  }
+
+  const lote = validado.data.lote ?? 'padrao'
+  const baseAgora = (opcoes?.agora ?? (() => new Date()))()
+
+  return executar(contexto, async (tx): Promise<ResultadoServicoMensagens<ResultadoPrepararDemoMensagens>> => {
+    const contatos = await listarContatosComTelefoneNoBanco(tx, contexto.espacoId, 5)
+    if (contatos.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Cadastre ao menos uma pessoa com telefone antes de preparar mensagens de teste.',
+      }
+    }
+
+    const preparadas: MensagemDto[] = []
+    let criadas = 0
+
+    for (let i = 0; i < CENARIOS_DEMO_ENVIO.length; i += 1) {
+      const cenario = CENARIOS_DEMO_ENVIO[i]!
+      const contato = contatos[i % contatos.length]!
+      const primeiroNome = extrairPrimeiroNome(contato.nome)
+      const momentoItem = new Date(baseAgora.getTime() + i * 1_000)
+
+      const resultado = await prepararMensagemNoBanco(
+        tx,
+        contexto,
+        {
+          pessoaId: contato.id,
+          modelo: cenario.modelo,
+          variaveis: montarVariaveisModelo({
+            contatoRelacionado: primeiroNome,
+            cliente: primeiroNome,
+            valor: cenario.valor,
+            vencimento: cenario.vencimento,
+          }),
+          origem: { bloco: 'demo' },
+          chave: `demo:com2:${lote}:${i + 1}`,
+        },
+        { agora: () => momentoItem },
+      )
+
+      if (!resultado.ok) return resultado
+      preparadas.push(resultado.dados.mensagem)
+      if (resultado.dados.criada) criadas += 1
+    }
+
+    return { ok: true, dados: { mensagens: preparadas, criadas } }
+  })
+}

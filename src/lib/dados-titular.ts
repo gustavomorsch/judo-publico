@@ -42,5 +42,6 @@ export const ROTULOS_CONTAGENS_TITULAR: Record<string, string> = {
   progressoes: 'Progressões de nível', aceites: 'Aceites', contratos_equipe: 'Contratos de equipe', alocacoes: 'Alocações em grupos',
   contas_pagar: 'Contas a pagar', pagamentos: 'Pagamentos',
   assinaturas: 'Assinaturas', pausas: 'Pausas de assinatura', cobrancas: 'Cobranças', cobranca_itens: 'Itens de cobrança', recebimentos: 'Recebimentos', acordos: 'Acordos',
+  mensagens: 'Mensagens preparadas',
   eventos: 'Eventos a anonimizar', links: 'Links pessoais', linhas_importacao: 'Linhas em prévias de importação',
 }

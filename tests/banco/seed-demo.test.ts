@@ -40,6 +40,7 @@ const TABELAS_SEMEADAS = [
   'public.termo_versoes',
   'public.aceites',
   'public.modelos_mensagem',
+  'public.mensagens',
   'public.importacoes',
   'public.leituras_saude',
   'public.observacoes',
