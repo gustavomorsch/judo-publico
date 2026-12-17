@@ -1,8 +1,8 @@
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DEMO_IDS, semearEspacosDemo } from '../../scripts/seed-demo.ts'
-import { gerarId } from '../../src/blocos/nucleo/index.ts'
-import { acordos, assinaturas, cobrancaItens, cobrancas, descontos, ofertas, precosOferta, recebimentos } from '../../src/blocos/dinheiro/index.ts'
+import { eventos, registrarEvento, gerarId } from '../../src/blocos/nucleo/index.ts'
+import { categorias, contasPagar, pagamentos, acordos, assinaturas, cobrancaItens, cobrancas, descontos, ofertas, precosOferta, recebimentos } from '../../src/blocos/dinheiro/index.ts'
 import { comBancoAuthNoBanco } from '../../src/servidor/autenticacao.ts'
 import { extrairCodigoErroBanco } from '../../src/servidor/banco.ts'
 import {
@@ -1229,4 +1229,84 @@ describe('isolamento e acesso a dinheiro por privado.pode_ver_dinheiro() (DIN.1)
       '23503',
     )
   })
+  it('DIN.13: quatro usuários só leem contas e pagamentos do espaço ativo; equipe e sem sessão recebem zero (CA5)', async () => {
+    for (const contexto of [CENARIO_DEMO.donoA, CENARIO_DEMO.donoB, CENARIO_DEMO.membroAmbosAtivoA, CENARIO_DEMO.membroAmbosAtivoB]) {
+      await comTransacaoNoBanco(banco.db, contexto, async (tx) => {
+        const contas = await tx.select().from(contasPagar)
+        const baixas = await tx.select().from(pagamentos)
+        expect(contas.length).toBeGreaterThan(0)
+        expect(baixas.length).toBeGreaterThan(0)
+        expect(contas.every((c) => c.espacoId === contexto.espacoId)).toBe(true)
+        expect(baixas.every((p) => p.espacoId === contexto.espacoId)).toBe(true)
+      })
+    }
+    await comTransacaoNoBanco(banco.db, CENARIO_DEMO.equipeA, async (tx) => {
+      expect(await tx.select().from(contasPagar)).toEqual([])
+      expect(await tx.select().from(pagamentos)).toEqual([])
+      expect(await tx.update(contasPagar).set({ recorrente: false }).returning()).toEqual([])
+    })
+    await banco.db.transaction(async (tx) => {
+      await tx.execute(sql`set local role app_usuario`)
+      expect(await tx.select().from(contasPagar)).toEqual([])
+      expect(await tx.select().from(pagamentos)).toEqual([])
+    })
+  })
+  it('DIN.13: FKs recusam favorecido, categoria e pagamento de outro espaço no banco (CA4)', async () => {
+    const despesa = (await banco.db.select().from(categorias).where(sql`espaco_id = ${DEMO_IDS.espacoA}::uuid and tipo = 'despesa'`).limit(1))[0]!
+    const [pessoaB] = (await banco.db.execute<{ id: string }>(sql`select id from public.pessoas where espaco_id = ${DEMO_IDS.espacoB}::uuid limit 1`)).rows
+    const [orgB] = (await banco.db.execute<{ id: string }>(sql`select id from public.organizacoes where espaco_id = ${DEMO_IDS.espacoB}::uuid limit 1`)).rows
+    const base = { espacoId: DEMO_IDS.espacoA, categoriaId: despesa.id, valorCentavos: 100, vencimento: '2026-06-05', competencia: '2026-06-01' }
+    await esperarErroPg(() => comTransacaoNoBanco(banco.db, CENARIO_DEMO.donoA, (tx) => tx.insert(contasPagar).values({ ...base, favorecidoPessoaId: pessoaB!.id })), '23503')
+    await esperarErroPg(() => comTransacaoNoBanco(banco.db, CENARIO_DEMO.donoA, (tx) => tx.insert(contasPagar).values({ ...base, favorecidoOrganizacaoId: orgB!.id })), '23503')
+    const [receita] = await banco.db.select().from(categorias).where(sql`espaco_id = ${DEMO_IDS.espacoA}::uuid and tipo = 'receita'`).limit(1)
+    await esperarErroPg(() => banco.db.insert(contasPagar).values({ ...base, categoriaId: receita!.id, favorecidoTexto: 'Teste' }), '23503')
+    const [categoriaB] = await banco.db.select().from(categorias).where(eq(categorias.espacoId, DEMO_IDS.espacoB)).limit(1)
+    await esperarErroPg(() => banco.db.insert(contasPagar).values({ ...base, categoriaId: categoriaB!.id, favorecidoTexto: 'Teste' }), '23503')
+    const [contaB] = await banco.db.select().from(contasPagar).where(eq(contasPagar.espacoId, DEMO_IDS.espacoB)).limit(1)
+    await esperarErroPg(() => banco.db.insert(pagamentos).values({ espacoId: DEMO_IDS.espacoA, contaId: contaB!.id, pagoEm: new Date(), valorCentavos: 1, forma: 'pix' }), '23503')
+    expect(await banco.db.select().from(pagamentos).where(eq(pagamentos.contaId, contaB!.id))).toHaveLength(0)
+  })
+  it('DIN.13: CHECK completo, situação obrigatória e espaço imutável nas duas tabelas', async () => {
+    const categoria = (await banco.db.select().from(categorias).where(sql`espaco_id = ${DEMO_IDS.espacoA}::uuid and tipo = 'despesa'`).limit(1))[0]!
+    const base = { espacoId: DEMO_IDS.espacoA, categoriaId: categoria.id, valorCentavos: 100, vencimento: '2026-06-05', competencia: '2026-06-01' }
+    await esperarErroPg(() => banco.db.insert(contasPagar).values(base), '23514')
+    await esperarErroPg(() => banco.db.insert(contasPagar).values({ ...base, favorecidoTexto: '' }), '23514')
+    const [pessoaA] = (await banco.db.execute<{ id: string }>(sql`select id from public.pessoas where espaco_id = ${DEMO_IDS.espacoA}::uuid limit 1`)).rows
+    await esperarErroPg(() => banco.db.insert(contasPagar).values({ ...base, favorecidoTexto: 'Teste', favorecidoPessoaId: pessoaA!.id }), '23514')
+    await esperarErroPg(() => banco.db.insert(contasPagar).values({ ...base, favorecidoTexto: 'Teste', valorCentavos: 0 }), '23514')
+    await esperarErroPg(() => banco.db.execute(sql`insert into public.contas_pagar (id, espaco_id, categoria_id, favorecido_texto, valor_centavos, vencimento, competencia, situacao) values (${gerarId()}::uuid, ${DEMO_IDS.espacoA}::uuid, ${categoria.id}::uuid, 'Teste', 1, '2026-06-05', '2026-06-01', null)`), '23502')
+    const [conta] = await banco.db.select().from(contasPagar).where(eq(contasPagar.espacoId, DEMO_IDS.espacoA)).limit(1)
+    const [pagamento] = await banco.db.select().from(pagamentos).where(eq(pagamentos.espacoId, DEMO_IDS.espacoA)).limit(1)
+    await esperarErroPg(() => banco.db.update(contasPagar).set({ espacoId: DEMO_IDS.espacoB }).where(eq(contasPagar.id, conta!.id)), '42501')
+    await esperarErroPg(() => banco.db.update(pagamentos).set({ espacoId: DEMO_IDS.espacoB }).where(eq(pagamentos.id, pagamento!.id)), '42501')
+    await esperarErroPg(() => banco.db.update(contasPagar).set({ vencimento: '2026-07-05' }).where(eq(contasPagar.id, conta!.id)), '23514')
+    expect((await banco.db.select().from(contasPagar).where(eq(contasPagar.id, conta!.id)))[0]).toEqual(conta)
+    expect((await banco.db.select().from(pagamentos).where(eq(pagamentos.id, pagamento!.id)))[0]).toEqual(pagamento)
+  })
+  it('DIN.13: sistema só lê e insere contas do espaço ativo, não altera série nem lê pagamentos', async () => {
+    await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, async (tx) => {
+      const contas = await tx.select().from(contasPagar)
+      expect(contas.length).toBeGreaterThan(0)
+      expect(contas.every((c) => c.espacoId === DEMO_IDS.espacoA)).toBe(true)
+    })
+    await comTransacaoSistemaSemEspacoNoBanco(banco.db, async (tx) => { expect(await tx.select().from(contasPagar)).toEqual([]) })
+    await esperarErroPg(() => comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) => tx.select().from(pagamentos)), '42501')
+    await esperarErroPg(() => comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) => tx.update(contasPagar).set({ recorrente: false })), '42501')
+  })
+
+  it('DIN.13: equipe não insere contas nem pagamentos e não consulta seus eventos', async () => {
+    const conta = (await banco.db.select().from(contasPagar).where(eq(contasPagar.espacoId, DEMO_IDS.espacoA)).limit(1))[0]!
+    await esperarErroPg(() => comTransacaoNoBanco(banco.db, CENARIO_DEMO.equipeA, (tx) => tx.insert(contasPagar).values({ ...conta, id: gerarId() })), '42501')
+    await esperarErroPg(() => comTransacaoNoBanco(banco.db, CENARIO_DEMO.equipeA, (tx) => tx.insert(pagamentos).values({ espacoId: DEMO_IDS.espacoA, contaId: conta.id, pagoEm: new Date(), valorCentavos: 1, forma: 'pix' })), '42501')
+    const alvoId = gerarId()
+    const tipos = ['dinheiro.conta_criada', 'dinheiro.conta_paga', 'dinheiro.conta_recorrente_gerada', 'dinheiro.conta_recorrencia_alterada']
+    await comTransacaoNoBanco(banco.db, CENARIO_DEMO.donoA, async (tx) => {
+      for (const tipo of tipos) await registrarEvento(tx as unknown as import('../../src/servidor/transacao.ts').TransacaoNodePg, CENARIO_DEMO.donoA, { tipo, alvoTipo: 'conta_pagar', alvoId, dados: { valorCentavos: 100 } })
+    })
+    expect(await comTransacaoNoBanco(banco.db, CENARIO_DEMO.donoA, (tx) => tx.select().from(eventos).where(eq(eventos.alvoId, alvoId)))).toHaveLength(4)
+    expect(await comTransacaoNoBanco(banco.db, CENARIO_DEMO.equipeA, (tx) => tx.select().from(eventos).where(eq(eventos.alvoId, alvoId)))).toEqual([])
+    await esperarErroPg(() => comTransacaoNoBanco(banco.db, CENARIO_DEMO.donoA, (tx) => tx.delete(contasPagar)), '42501')
+    await esperarErroPg(() => comTransacaoNoBanco(banco.db, CENARIO_DEMO.donoA, (tx) => tx.update(pagamentos).set({ valorCentavos: 2 })), '42501')
+  })
+
 })

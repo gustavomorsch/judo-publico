@@ -1,3 +1,4 @@
+import { gerarContasPagarNoBanco } from './contas-pagar.ts'
 import { obterPacote } from '../../pacotes/index.ts'
 import { inicializarCategoriasNoBanco } from './config.ts'
 import { lerConfiguracaoEspacoNoBanco, type ExecutorTarefa, type RotinaAgendada } from '../nucleo/index.ts'
@@ -64,14 +65,25 @@ export const executarInicializarCategorias: ExecutorTarefa = async ({ tx, tarefa
   await inicializarCategoriasNoBanco(tx, tarefa.espacoId, pacote)
 }
 
+export const TIPO_TAREFA_GERAR_CONTAS_PAGAR = 'dinheiro.gerar_contas_pagar'
+export const rotinaGerarContasPagar: RotinaAgendada = {
+  nome: TIPO_TAREFA_GERAR_CONTAS_PAGAR, bloco: 'dinheiro', quando: 'diaria',
+  criarTarefas: (ctx) => [{ tipo: TIPO_TAREFA_GERAR_CONTAS_PAGAR, chaveIdempotencia: `${TIPO_TAREFA_GERAR_CONTAS_PAGAR}:${ctx.dataLocal}`, dados: { dataLocal: ctx.dataLocal } }],
+}
+export const executarGerarContasPagar: ExecutorTarefa = async ({ tx, tarefa, agora }) => {
+  await gerarContasPagarNoBanco(tx, tarefa.espacoId, { agora })
+}
+
 export const ROTINAS_DINHEIRO: ReadonlyArray<RotinaAgendada> = [
   rotinaSincronizarAssinaturasVinculos,
   rotinaGerarCobrancas,
   rotinaInicializarCategorias,
+  rotinaGerarContasPagar,
 ]
 
 export const EXECUTORES_DINHEIRO: Readonly<Record<string, ExecutorTarefa>> = {
   [TIPO_TAREFA_SINCRONIZAR_ASSINATURAS_VINCULOS]: executarSincronizarAssinaturasVinculos,
   [TIPO_TAREFA_GERAR_COBRANCAS]: executarGerarCobrancas,
+  [TIPO_TAREFA_GERAR_CONTAS_PAGAR]: executarGerarContasPagar,
   [TIPO_TAREFA_INICIALIZAR_CATEGORIAS]: executarInicializarCategorias,
 }

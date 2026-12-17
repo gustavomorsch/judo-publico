@@ -4,6 +4,13 @@ import { CLASSIFICACAO_ROTAS, conferirCoberturaAutorizacao } from './autorizacao
 import { obterAutorizacaoTipoFila } from './fila.ts'
 
 describe('cobertura de autorização das rotas montadas', () => {
+  it('DIN.13 exige dono e restringe rotas demo a desenvolvimento e teste', () => {
+    for (const [rota, regra] of Object.entries(CLASSIFICACAO_ROTAS).filter(([r]) => r.includes('/contas-pagar'))) {
+      expect(regra).toMatchObject({ bloco: 'dinheiro', papelMinimo: 'dono' })
+      if (rota.includes('/demo/')) expect(regra).toHaveProperty('ambientes', ['desenvolvimento', 'teste'])
+    }
+    expect(Object.keys(CLASSIFICACAO_ROTAS).filter((r) => r.includes('/contas-pagar'))).toHaveLength(9)
+  })
   it('DIN.12 exige dono e bloco dinheiro para categorias e lançamentos', () => {
     for (const rota of ['GET /api/categorias', 'POST /api/categorias', 'PATCH /api/categorias/:id', 'DELETE /api/categorias/:id', 'GET /api/lancamentos', 'POST /api/lancamentos']) {
       expect(CLASSIFICACAO_ROTAS[rota]).toEqual({ bloco: 'dinheiro', papelMinimo: 'dono' })

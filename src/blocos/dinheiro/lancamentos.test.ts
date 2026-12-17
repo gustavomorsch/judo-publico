@@ -8,7 +8,7 @@ import { PACOTE_ARTES_MARCIAIS } from '../../pacotes/artes-marciais/index.ts'
 import { comTransacaoNoBanco, comTransacaoSistemaNoBanco, type ContextoSessao, type TransacaoNodePg } from '../../servidor/transacao.ts'
 import { eventos, gerarId } from '../nucleo/index.ts'
 import { aoCriarEspacoDinheiro, inicializarCategoriasNoBanco } from './config.ts'
-import { categorias, lancamentos, recebimentos } from './esquema.ts'
+import { contasPagar, pagamentos, categorias, lancamentos, recebimentos } from './esquema.ts'
 import { alterarCategoria, criarCategoria, criarLancamento, listarCategorias, listarMovimentos, obterHojeLancamentos } from './lancamentos.ts'
 import { criarRotasCategorias, criarRotasLancamentos } from './rotas-lancamentos.ts'
 import { executarInicializarCategorias, rotinaInicializarCategorias } from './rotinas.ts'
@@ -24,6 +24,8 @@ describe('categorias e lançamentos DIN.12', () => {
 
   it('inicializa categorias do pacote no gancho e na tarefa sem duplicar nem reativar', async () => {
     const espacoId = DEMO_IDS.espacoB
+    await banco.db.delete(pagamentos).where(eq(pagamentos.espacoId, espacoId))
+    await banco.db.delete(contasPagar).where(eq(contasPagar.espacoId, espacoId))
     await banco.db.delete(lancamentos).where(eq(lancamentos.espacoId, espacoId))
     await banco.db.delete(categorias).where(eq(categorias.espacoId, espacoId))
     await executar(CENARIO_DEMO.donoB, (tx) => aoCriarEspacoDinheiro(tx, PACOTE_ARTES_MARCIAIS))
