@@ -6,6 +6,7 @@ import { dadosDaPessoa as dadosNiveis, apagarDadosDaPessoa as apagarNiveis } fro
 import { dadosDaPessoa as dadosDocumentos, apagarDadosDaPessoa as apagarDocumentos } from '../blocos/documentos/index.ts'
 import { dadosDaPessoa as dadosEquipe, apagarDadosDaPessoa as apagarEquipe } from '../blocos/equipe/index.ts'
 import { dadosDaPessoa as dadosDinheiro, apagarDadosDaPessoa as apagarDinheiro } from '../blocos/dinheiro/index.ts'
+import { dadosDaPessoa as dadosComunicacao, apagarDadosDaPessoa as apagarComunicacao } from '../blocos/comunicacao/index.ts'
 import type { ColecoesTitular, ExportacaoTitular, PreviaTitular } from '../lib/dados-titular.ts'
 import type { BlocoId } from '../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from './transacao.ts'
@@ -13,6 +14,7 @@ import type { ContextoSessao, TransacaoNodePg } from './transacao.ts'
 // Pessoas por último: as demais referências são removidas antes da entidade raiz.
 const BLOCOS_TITULAR = {
   nucleo: { dadosDaPessoa: dadosNucleo, apagarDadosDaPessoa: apagarNucleo },
+  comunicacao: { dadosDaPessoa: dadosComunicacao, apagarDadosDaPessoa: apagarComunicacao },
   documentos: { dadosDaPessoa: dadosDocumentos, apagarDadosDaPessoa: apagarDocumentos },
   presenca: { dadosDaPessoa: dadosPresenca, apagarDadosDaPessoa: apagarPresenca },
   niveis: { dadosDaPessoa: dadosNiveis, apagarDadosDaPessoa: apagarNiveis },
@@ -38,7 +40,8 @@ export async function exportarTitular(tx: TransacaoNodePg, contexto: ContextoSes
   const blocos: Record<string, ColecoesTitular> = {}
   const resumo: Record<string, number> = {}
   for (const [nome, bloco] of Object.entries(BLOCOS_TITULAR)) {
-    if (!ligados.includes(nome as BlocoId)) continue
+    const blocoLigado = nome === 'comunicacao' ? ligados.includes('nucleo') : ligados.includes(nome as BlocoId)
+    if (!blocoLigado) continue
     const dados = await bloco.dadosDaPessoa(tx, contexto, pessoaId)
     blocos[nome] = dados
     for (const [tipo, linhas] of Object.entries(dados)) resumo[tipo] = linhas.length

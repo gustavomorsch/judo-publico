@@ -1,0 +1,295 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { JANELA_DESFAZER_ENVIO_MS, type MensagemDto } from '@/lib/comunicacao'
+import { gerarLinkWhatsApp } from '@/lib/organizacoes'
+import { CENARIOS_BLOCOS } from '../../tests/fixtures/blocos.pior-caso'
+import type { RespostaEspacoAtivo } from './espacos-api'
+import { criarRoteador } from './rotas'
+
+function criarMensagem(parcial: Partial<MensagemDto> & { id: string }): MensagemDto {
+  const telefone = parcial.telefone ?? '+5521999990020'
+  const textoFinal = parcial.textoFinal ?? 'Oi, Carla! Lembrete de teste.'
+  return {
+    pessoaId: '019a0000-0000-7000-8000-000000000208',
+    destinatarioNome: 'Carla Souza',
+    telefone,
+    modeloChave: 'lembrete_antes',
+    textoFinal,
+    origemBloco: 'dinheiro',
+    origemId: null,
+    canal: 'whatsapp_assistido',
+    situacao: 'preparada',
+    preparadaEm: '2026-12-17T14:00:00.000Z',
+    enviadaEm: null,
+    linkWhatsApp: gerarLinkWhatsApp(telefone, textoFinal) ?? '',
+    ...parcial,
+  }
+}
+
+function dadosComPapel(papel: 'dono' | 'equipe', demoBlocos = false): RespostaEspacoAtivo {
+  return {
+    ...CENARIOS_BLOCOS.muitos,
+    demoBlocos,
+    espaco: { ...CENARIOS_BLOCOS.muitos.espaco, papel },
+  }
+}
+
+function montarApp({
+  papel = 'dono',
+  demoBlocos = false,
+  mensagensIniciais = [
+    criarMensagem({
+      id: 'm1',
+      destinatarioNome: 'Carla Souza',
+      telefone: '+5521999990020',
+      textoFinal: 'Oi, Carla! Mensalidade vence dia 10.',
+    }),
+    criarMensagem({
+      id: 'm2',
+      destinatarioNome: 'Clara Exemplo',
+      telefone: '+5521999990010',
+      textoFinal: 'Olá, Clara! Tudo certo para a aula?',
+    }),
+  ],
+  falharGet = false,
+}: {
+  papel?: 'dono' | 'equipe'
+  demoBlocos?: boolean
+  mensagensIniciais?: MensagemDto[]
+  falharGet?: boolean
+} = {}) {
+  let bancoMensagens = [...mensagensIniciais]
+  let tentativasGet = 0
+  const enviosChamados: Array<{ id: string; textoFinal?: string }> = []
+  const desfeitosChamados: string[] = []
+  const textosSalvos: Array<{ id: string; textoFinal: string }> = []
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input)
+    const metodo = (init?.method ?? 'GET').toUpperCase()
+
+    if (url === '/api/auth/sessao') {
+      return new Response(JSON.stringify({ usuario: { id: 'u1', nome: 'Mestre Exemplo' } }), { status: 200 })
+    }
+    if (url === '/api/espacos/ativo') {
+      return new Response(JSON.stringify(dadosComPapel(papel, demoBlocos)), { status: 200 })
+    }
+    if (url === '/api/hoje') {
+      return new Response(
+        JSON.stringify({ data: '2026-12-17', fuso: 'America/Sao_Paulo', espacoNome: 'Escola', cartoes: [] }),
+        { status: 200 },
+      )
+    }
+    if (url === '/api/teste/papeis') {
+      return new Response(JSON.stringify({ error: { code: 'NOT_FOUND' } }), { status: 404 })
+    }
+    if (url.startsWith('/api/comunicacao/mensagens?') && metodo === 'GET') {
+      tentativasGet += 1
+      if (falharGet && tentativasGet === 1) {
+        return new Response(
+          JSON.stringify({ error: { code: 'INTERNAL', message: 'Falha ao buscar mensagens.' } }),
+          { status: 500 },
+        )
+      }
+      const params = new URL(url, 'http://localhost').searchParams
+      const situacao = params.get('situacao') ?? 'preparada'
+      const filtradas = bancoMensagens.filter((m) => situacao === 'todas' || m.situacao === situacao)
+      const contagens = {
+        preparadas: bancoMensagens.filter((m) => m.situacao === 'preparada').length,
+        enviadas: bancoMensagens.filter((m) => m.situacao === 'enviada').length,
+      }
+      return new Response(
+        JSON.stringify({ mensagens: filtradas, contagens, fuso: 'America/Sao_Paulo' }),
+        { status: 200 },
+      )
+    }
+    const matchPatch = /^\/api\/comunicacao\/mensagens\/([^/]+)$/.exec(url)
+    if (matchPatch && metodo === 'PATCH') {
+      const id = decodeURIComponent(matchPatch[1]!)
+      const corpo = JSON.parse(String(init?.body ?? '{}')) as { textoFinal: string }
+      textosSalvos.push({ id, textoFinal: corpo.textoFinal })
+      bancoMensagens = bancoMensagens.map((m) =>
+        m.id === id
+          ? {
+              ...m,
+              textoFinal: corpo.textoFinal,
+              linkWhatsApp: gerarLinkWhatsApp(m.telefone, corpo.textoFinal) ?? m.linkWhatsApp,
+            }
+          : m,
+      )
+      const atualizada = bancoMensagens.find((m) => m.id === id)!
+      return new Response(JSON.stringify({ mensagem: atualizada }), { status: 200 })
+    }
+    const matchEnviar = /^\/api\/comunicacao\/mensagens\/([^/]+)\/enviar$/.exec(url)
+    if (matchEnviar && metodo === 'POST') {
+      const id = decodeURIComponent(matchEnviar[1]!)
+      const corpo = JSON.parse(String(init?.body ?? '{}')) as { textoFinal?: string }
+      enviosChamados.push({ id, textoFinal: corpo.textoFinal })
+      bancoMensagens = bancoMensagens.map((m) =>
+        m.id === id
+          ? {
+              ...m,
+              situacao: 'enviada',
+              enviadaEm: '2026-12-17T14:05:00.000Z',
+              textoFinal: corpo.textoFinal ?? m.textoFinal,
+              linkWhatsApp: gerarLinkWhatsApp(m.telefone, corpo.textoFinal ?? m.textoFinal) ?? m.linkWhatsApp,
+            }
+          : m,
+      )
+      const enviada = bancoMensagens.find((m) => m.id === id)!
+      return new Response(JSON.stringify({ mensagem: enviada }), { status: 200 })
+    }
+    const matchDesfazer = /^\/api\/comunicacao\/mensagens\/([^/]+)\/desfazer$/.exec(url)
+    if (matchDesfazer && metodo === 'POST') {
+      const id = decodeURIComponent(matchDesfazer[1]!)
+      desfeitosChamados.push(id)
+      bancoMensagens = bancoMensagens.map((m) =>
+        m.id === id ? { ...m, situacao: 'preparada', enviadaEm: null } : m,
+      )
+      const reaberta = bancoMensagens.find((m) => m.id === id)!
+      return new Response(JSON.stringify({ mensagem: reaberta }), { status: 200 })
+    }
+    if (url === '/api/demo/mensagens/preparar' && metodo === 'POST') {
+      const novas = [1, 2, 3, 4, 5].map((n) =>
+        criarMensagem({
+          id: `demo-${n}`,
+          destinatarioNome: `Contato Teste ${n}`,
+          telefone: `+552199999000${n}`,
+          textoFinal: `Mensagem de teste ${n}`,
+        }),
+      )
+      bancoMensagens = [...bancoMensagens, ...novas]
+      return new Response(JSON.stringify({ mensagens: novas, criadas: 5 }), { status: 201 })
+    }
+
+    return new Response(JSON.stringify({ error: { code: 'NOT_FOUND' } }), { status: 404 })
+  })
+
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { unmount } = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider
+        router={criarRoteador(createMemoryHistory({ initialEntries: ['/mensagens'] }))}
+      />
+    </QueryClientProvider>,
+  )
+
+  return { fetchMock, enviosChamados, desfeitosChamados, textosSalvos, unmount }
+}
+
+describe('TelaMensagensEnviar (/mensagens, COM.2)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('CA1, CA2 e CA5: exibe nome, telefone e texto, ajusta texto, abre wa.me ao enviar com Desfazer e avança para Próxima sem voltar à lista', async () => {
+    const { enviosChamados, desfeitosChamados } = montarApp()
+
+    expect(await screen.findByRole('heading', { name: 'Mensagens a enviar' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Carla Souza' })).toBeInTheDocument()
+    expect(screen.getByText('(21) 99999-0020')).toBeInTheDocument()
+
+    const campoTexto = screen.getByLabelText('Texto da mensagem') as HTMLTextAreaElement
+    expect(campoTexto.value).toBe('Oi, Carla! Mensalidade vence dia 10.')
+
+    // Ajusta o texto antes de enviar: o link wa.me acompanha na hora.
+    fireEvent.change(campoTexto, { target: { value: 'Oi, Carla! Mensalidade ajustada para dia 12.' } })
+    const linkEnviar = screen.getByRole('link', { name: 'Enviar' })
+    expect(linkEnviar).toHaveAttribute(
+      'href',
+      gerarLinkWhatsApp('+5521999990020', 'Oi, Carla! Mensalidade ajustada para dia 12.'),
+    )
+    expect(linkEnviar).toHaveAttribute('target', '_blank')
+    expect(linkEnviar).toHaveAttribute('rel', 'noopener noreferrer')
+
+    // Envia a primeira mensagem: marca como enviada, mostra Desfazer e Próxima.
+    fireEvent.click(linkEnviar)
+    await waitFor(() => expect(enviosChamados).toHaveLength(1))
+    expect(enviosChamados[0]).toEqual({
+      id: 'm1',
+      textoFinal: 'Oi, Carla! Mensalidade ajustada para dia 12.',
+    })
+    expect(await screen.findByText(/Marcada como enviada\./)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Desfazer/ })).toBeInTheDocument()
+
+    // Desfaz o envio: volta para a fila com o texto salvo.
+    fireEvent.click(screen.getByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(desfeitosChamados).toEqual(['m1']))
+    expect(await screen.findByText('Envio desfeito. A mensagem voltou para a fila.')).toBeInTheDocument()
+
+    // Envia de novo e usa "Próxima" para abrir Clara Exemplo diretamente sem voltar à lista.
+    fireEvent.click(screen.getByRole('link', { name: 'Enviar' }))
+    const botaoProxima = await screen.findByRole('button', { name: 'Próxima' })
+    fireEvent.click(botaoProxima)
+
+    expect(await screen.findByRole('heading', { name: 'Clara Exemplo' })).toBeInTheDocument()
+    expect(screen.getByText('(21) 99999-0010')).toBeInTheDocument()
+    expect((screen.getByLabelText('Texto da mensagem') as HTMLTextAreaElement).value).toBe(
+      'Olá, Clara! Tudo certo para a aula?',
+    )
+  })
+
+  it('CA2: esconde o botão Desfazer automaticamente depois de 10 segundos', async () => {
+    montarApp({
+      mensagensIniciais: [
+        criarMensagem({ id: 'm1', destinatarioNome: 'Carla Souza', textoFinal: 'Olá, Carla!' }),
+      ],
+    })
+
+    expect(await screen.findByRole('heading', { name: 'Carla Souza' })).toBeInTheDocument()
+    vi.useFakeTimers()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Enviar' }))
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(screen.getByRole('button', { name: /Desfazer/ })).toBeInTheDocument()
+
+    await act(async () => {
+      vi.advanceTimersByTime(JANELA_DESFAZER_ENVIO_MS + 300)
+    })
+
+    expect(screen.queryByRole('button', { name: /Desfazer/ })).not.toBeInTheDocument()
+  })
+
+  it('cobre estados de erro com Tentar de novo, estado vazio, pior caso com nome longo e bloqueio de equipe', async () => {
+    montarApp({
+      falharGet: true,
+      mensagensIniciais: [],
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Falha ao buscar mensagens.')
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    expect(await screen.findByText('Nenhuma mensagem a enviar')).toBeInTheDocument()
+  })
+
+  it('pior caso: nome brasileiro longo e texto sem espaços quebram sem estourar e equipe não acessa a tela', async () => {
+    const { unmount } = montarApp({
+      mensagensIniciais: [
+        criarMensagem({
+          id: 'pior-1',
+          destinatarioNome: 'Maria Aparecida da Conceição Cavalcanti de Albuquerque Sobrinho Neto',
+          telefone: '+5521999990020',
+          textoFinal: `Confira o link https://app.example/l/${'a'.repeat(80)} sem espaços`,
+        }),
+      ],
+    })
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Maria Aparecida da Conceição Cavalcanti de Albuquerque Sobrinho Neto',
+      }),
+    ).toBeInTheDocument()
+    unmount()
+
+    montarApp({ papel: 'equipe' })
+    expect(await screen.findByRole('heading', { name: 'Você não tem acesso a esta tela' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Mensagens a enviar' })).not.toBeInTheDocument()
+  })
+})

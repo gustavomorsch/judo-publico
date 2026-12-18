@@ -27,6 +27,22 @@ describe('cobertura de autorização das rotas montadas', () => {
     }
   })
 
+  it('COM.2 exige dono nas rotas de envio assistido e restringe a rota demo a desenvolvimento e teste', () => {
+    for (const rota of [
+      'GET /api/comunicacao/mensagens',
+      'PATCH /api/comunicacao/mensagens/:id',
+      'POST /api/comunicacao/mensagens/:id/enviar',
+      'POST /api/comunicacao/mensagens/:id/desfazer',
+    ]) {
+      expect(CLASSIFICACAO_ROTAS[rota]).toEqual({ bloco: 'nucleo', papelMinimo: 'dono' })
+    }
+    expect(CLASSIFICACAO_ROTAS['POST /api/demo/mensagens/preparar']).toEqual({
+      bloco: 'nucleo',
+      papelMinimo: 'dono',
+      ambientes: ['desenvolvimento', 'teste'],
+    })
+  })
+
   it('detecta papel ou bloco ausente e bloco desconhecido no registro', () => {
     const rota = [{ method: 'GET', path: '/nova' }]
     for (const registro of [

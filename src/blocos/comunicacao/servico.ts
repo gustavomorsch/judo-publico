@@ -62,12 +62,14 @@ function formatarErrosZod(
   return detalhes
 }
 
-async function lerConfiguracaoEspacoNoBanco(
+export async function lerConfiguracaoEspacoNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,
-): Promise<{ pacoteId: string; dicionario: unknown } | null> {
+): Promise<{ nome: string; fuso: string; pacoteId: string; dicionario: unknown } | null> {
   const [linha] = await tx
     .select({
+      nome: espacos.nome,
+      fuso: espacos.fuso,
       pacoteId: espacos.pacoteId,
       dicionario: espacos.dicionario,
     })
@@ -77,7 +79,7 @@ async function lerConfiguracaoEspacoNoBanco(
   return linha ?? null
 }
 
-function resolverModelosPacote(pacoteId?: string): readonly DefinicaoModeloMensagemPacote[] {
+export function resolverModelosPacote(pacoteId?: string): readonly DefinicaoModeloMensagemPacote[] {
   const pacote = obterPacote(pacoteId) ?? PACOTE_ARTES_MARCIAIS
   return obterModelosMensagemPacote(pacote)
 }

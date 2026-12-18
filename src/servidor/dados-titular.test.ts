@@ -26,7 +26,7 @@ function appPara(contexto: ContextoSessao) {
 
 it('CA1: exporta todos os blocos ligados sem hashes e audita exportação e saúde, com data e dono confiáveis', async () => {
   const exportado = await executar(dono, (tx) => exportarTitular(tx, dono, DEMO_IDS.pessoaA1, todos))
-  expect(Object.keys(exportado.blocos).sort()).toEqual(['documentos', 'equipe', 'niveis', 'nucleo', 'pessoas', 'presenca'])
+  expect(Object.keys(exportado.blocos).sort()).toEqual(['comunicacao', 'documentos', 'equipe', 'niveis', 'nucleo', 'pessoas', 'presenca'])
   expect(exportado.blocos.pessoas!.cadastro![0]).toMatchObject({
     nome: 'Lucas Exemplo',
     telefone: '+5521999990001',
@@ -45,7 +45,7 @@ it('CA1: exporta todos os blocos ligados sem hashes e audita exportação e saú
   const leituras = await banco.pglite.query('select count(*)::int as total from public.leituras_saude')
   expect(leituras.rows).toEqual([{ total: 3 }])
   const parcial = await executar(dono, (tx) => exportarTitular(tx, dono, DEMO_IDS.filhoA1, ['nucleo', 'pessoas']))
-  expect(Object.keys(parcial.blocos).sort()).toEqual(['nucleo', 'pessoas'])
+  expect(Object.keys(parcial.blocos).sort()).toEqual(['comunicacao', 'nucleo', 'pessoas'])
 })
 
 it('CA2: mostra contagens antes, recusa nome diferente inclusive no servidor e revalida nome alterado', async () => {
@@ -439,4 +439,47 @@ it('DIN.9 LGPD: exporta acordos, conta na prévia e desliga pagador_id em acordo
     { id: DEMO_IDS.acordoNovaDataA, pagador_id: null, tipo: 'nova_data' },
     { id: DEMO_IDS.acordoParcelamentoA, pagador_id: null, tipo: 'parcelamento' },
   ])
+})
+
+it('COM.2 (LGPD): mensagens entram na prévia e na exportação do titular e são apagadas na exclusão sem afetar outro espaço', async () => {
+  const { gerarCsvTitular } = await import('../lib/dados-titular.ts')
+  const { prepararMensagem } = await import('../blocos/comunicacao/index.ts')
+
+  const preparada = await prepararMensagem(executar, dono, {
+    pessoaId: DEMO_IDS.pessoaA1,
+    modelo: 'boas_vindas',
+    origem: { bloco: 'pessoas' },
+    chave: 'lgpd:com2:pessoaA1',
+  })
+  expect(preparada.ok).toBe(true)
+
+  const previa = await executar(dono, (tx) => previaTitular(tx, dono, DEMO_IDS.pessoaA1))
+  expect(previa.contagens.mensagens).toBe(1)
+
+  const exportado = await executar(dono, (tx) => exportarTitular(tx, dono, DEMO_IDS.pessoaA1, todos))
+  expect(exportado.blocos.comunicacao!.mensagens).toHaveLength(1)
+  expect(exportado.blocos.comunicacao!.mensagens![0]).toMatchObject({
+    pessoaId: DEMO_IDS.pessoaA1,
+    telefone: '+5521999990001',
+    modeloChave: 'boas_vindas',
+  })
+  const csv = gerarCsvTitular(exportado)
+  expect(csv).toContain('mensagens')
+  expect(csv).toContain('+5521999990001')
+
+  const resultado = await executar(dono, (tx) => apagarTitular(tx, dono, DEMO_IDS.pessoaA1, 'Lucas Exemplo'))
+  const restantesA = await banco.pglite.query(
+    `select id from public.mensagens where espaco_id = $1 and pessoa_id = $2`,
+    [dono.espacoId, DEMO_IDS.pessoaA1],
+  )
+  expect(restantesA.rows).toEqual([])
+
+  const outroEspaco = await banco.pglite.query(
+    `select count(*)::int as total from public.mensagens where espaco_id = $1`,
+    [DEMO_IDS.espacoB],
+  )
+  expect(outroEspaco.rows).toEqual([{ total: 1 }])
+
+  const pedido = await banco.db.select().from(pedidosTitular).where(eq(pedidosTitular.id, resultado.pedidoId))
+  expect(pedido[0]!.resumo).toMatchObject({ mensagens: 1 })
 })

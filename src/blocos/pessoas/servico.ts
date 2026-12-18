@@ -909,6 +909,41 @@ export async function listarNomesPessoasNoBanco(
   return nomes
 }
 
+export interface ContatoPessoaBanco {
+  id: string
+  nome: string
+  telefone: string | null
+}
+
+// Consulta estreita usada por comunicacao para preparar envio assistido sem ler a tabela pessoas diretamente.
+export async function obterContatoPessoaNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  pessoaId: string,
+): Promise<ContatoPessoaBanco | null> {
+  const [linha] = await tx
+    .select({ id: pessoas.id, nome: pessoas.nome, telefone: pessoas.telefone })
+    .from(pessoas)
+    .where(and(eq(pessoas.espacoId, espacoId), eq(pessoas.id, pessoaId)))
+    .limit(1)
+  return linha ?? null
+}
+
+// Lista contatos com telefone no espaço ativo para a rota de demonstração do envio assistido.
+export async function listarContatosComTelefoneNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  limite = 5,
+): Promise<ContatoPessoaBanco[]> {
+  const linhas = await tx
+    .select({ id: pessoas.id, nome: pessoas.nome, telefone: pessoas.telefone })
+    .from(pessoas)
+    .where(and(eq(pessoas.espacoId, espacoId), sql`${pessoas.telefone} is not null and btrim(${pessoas.telefone}) <> ''`))
+    .orderBy(asc(pessoas.nome), asc(pessoas.id))
+    .limit(Math.max(1, Math.min(20, limite)))
+  return linhas
+}
+
 export async function organizacaoExisteNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,

@@ -3,6 +3,7 @@ import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { Bindings } from '../../servidor/bindings.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { exigirPapel } from '../nucleo/index.ts'
+import { registrarRotasMensagens } from './rotas-mensagens.ts'
 import {
   listarModelosMensagem,
   restaurarModeloMensagem,
@@ -34,6 +35,7 @@ function registrarErroSemTexto(rota: string, erro: unknown, contexto: ContextoSe
 export function criarRotasComunicacao(dependencias: {
   executarTransacao: ExecutorTransacaoComunicacaoComEnv
   executarTransacaoLeitura?: ExecutorTransacaoComunicacaoComEnv
+  agora?: () => Date
 }) {
   const rotas = new Hono<{ Bindings: Bindings; Variables: VariaveisRotasComunicacao }>()
   const executarLeitura = dependencias.executarTransacaoLeitura ?? dependencias.executarTransacao
@@ -128,6 +130,8 @@ export function criarRotasComunicacao(dependencias: {
       )
     }
   })
+
+  registrarRotasMensagens(rotas, dependencias)
 
   return rotas
 }
