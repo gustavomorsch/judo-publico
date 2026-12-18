@@ -526,7 +526,10 @@ export default function TelaCobrancas({ espaco }: { espaco: EspacoUsuario }) {
           ? 'Pagamento registrado.'
           : `Pagamento parcial registrado. Faltam ${formatarMoedaCentavos(dados.cobranca.saldoCentavos)}.`,
       )
-      await queryClient.invalidateQueries({ queryKey: ['cobrancas-mes', espaco.id] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['cobrancas-mes', espaco.id] }),
+        queryClient.invalidateQueries({ queryKey: ['comunicacao', 'mensagens', espaco.id] }),
+      ])
     },
   })
 
@@ -537,7 +540,10 @@ export default function TelaCobrancas({ espaco }: { espaco: EspacoUsuario }) {
       setDesfazerAberto(null)
       setErroDesfazer(null)
       setMensagemStatus('Pagamento desfeito.')
-      await queryClient.invalidateQueries({ queryKey: ['cobrancas-mes', espaco.id] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['cobrancas-mes', espaco.id] }),
+        queryClient.invalidateQueries({ queryKey: ['comunicacao', 'mensagens', espaco.id] }),
+      ])
     },
     onError: (erro) => {
       if (erro instanceof ErroApiCobrancas || erro instanceof ErroSemConexaoCobrancas) {
@@ -615,6 +621,12 @@ export default function TelaCobrancas({ espaco }: { espaco: EspacoUsuario }) {
               Nova cobrança avulsa
             </Button>
           ) : null}
+          <Link
+            to="/cobrancas/lembretes"
+            className="inline-flex min-h-11 items-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium text-foreground underline-offset-4 hover:bg-accent hover:text-accent-foreground"
+          >
+            Lembretes de hoje
+          </Link>
           <Link
             to="/cobrancas/atrasos"
             className="inline-flex min-h-11 items-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium text-foreground underline-offset-4 hover:bg-accent hover:text-accent-foreground"

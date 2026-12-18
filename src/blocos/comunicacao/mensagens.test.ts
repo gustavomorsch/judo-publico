@@ -528,4 +528,90 @@ describe('COM.2: Envio assistido pelo WhatsApp do dono (serviço, banco e rotas)
     expect(demo.dados.mensagens).toHaveLength(5)
     expect(demo.dados.criadas).toBe(5)
   })
+
+  it('recomendações do revisor COM.2 (DIN.15): normaliza telefone E.164, preserva texto na idempotência e evita eventos duplicados em enviar/desfazer', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+    const executar = criarExecutor(banco)
+    const relogio = new Date('2026-12-17T14:00:00.000Z')
+
+    // Telefone salvo em formato brasileiro local (sem +55) é normalizado para E.164 em prepararMensagemNoBanco.
+    const pessoaLocalId = gerarId()
+    await banco.db.execute(sql`
+      insert into public.pessoas (id, espaco_id, nome, telefone, origem)
+      values (${pessoaLocalId}::uuid, ${DEMO_IDS.espacoA}::uuid, 'Paulo Formato Local', '(21) 99876-5432', 'indicacao')
+    `)
+
+    const primeira = await prepararMensagem(
+      executar,
+      CENARIO_DEMO.donoA,
+      {
+        pessoaId: pessoaLocalId,
+        modelo: 'lembrete_antes',
+        variaveis: { responsavel: 'Paulo', aluno: 'Lucas', valor: 'R$ 180,00', vencimento: '20/12/2026' },
+        origem: { bloco: 'dinheiro' },
+        chave: 'com2:revisor:idempotencia',
+      },
+      { agora: () => relogio },
+    )
+    expect(primeira.ok).toBe(true)
+    if (!primeira.ok) return
+    expect(primeira.dados.criada).toBe(true)
+    expect(primeira.dados.mensagem.telefone).toBe('+5521998765432')
+    expect(primeira.dados.mensagem.linkWhatsApp).toContain('https://wa.me/5521998765432?text=')
+
+    // Segunda chamada com mesma chave e valores diferentes devolve a original sem mudar texto nem gravar novo evento.
+    const segunda = await prepararMensagem(
+      executar,
+      CENARIO_DEMO.donoA,
+      {
+        pessoaId: pessoaLocalId,
+        modelo: 'lembrete_antes',
+        variaveis: { responsavel: 'Outro', aluno: 'Outro', valor: 'R$ 999,00', vencimento: '31/12/2026' },
+        origem: { bloco: 'dinheiro' },
+        chave: 'com2:revisor:idempotencia',
+      },
+      { agora: () => relogio },
+    )
+    expect(segunda.ok).toBe(true)
+    if (!segunda.ok) return
+    expect(segunda.dados.criada).toBe(false)
+    expect(segunda.dados.mensagem.id).toBe(primeira.dados.mensagem.id)
+    expect(segunda.dados.mensagem.textoFinal).toBe(primeira.dados.mensagem.textoFinal)
+
+    // Cliques repetidos em marcarMensagemEnviada e desfazerEnvioMensagem gravam exatamente 1 evento por transição.
+    const [env1, env2] = await Promise.all([
+      marcarMensagemEnviada(executar, CENARIO_DEMO.donoA, primeira.dados.mensagem.id, {}, { agora: () => relogio }),
+      marcarMensagemEnviada(executar, CENARIO_DEMO.donoA, primeira.dados.mensagem.id, {}, { agora: () => relogio }),
+    ])
+    expect(env1.ok && env2.ok).toBe(true)
+    const eventosEnvio = await banco.db
+      .select({ id: eventos.id })
+      .from(eventos)
+      .where(
+        and(
+          eq(eventos.espacoId, DEMO_IDS.espacoA),
+          eq(eventos.alvoId, primeira.dados.mensagem.id),
+          eq(eventos.tipo, TIPO_EVENTO_MENSAGEM_ENVIADA),
+        ),
+      )
+    expect(eventosEnvio).toHaveLength(1)
+
+    const [des1, des2] = await Promise.all([
+      desfazerEnvioMensagem(executar, CENARIO_DEMO.donoA, primeira.dados.mensagem.id, { agora: () => relogio }),
+      desfazerEnvioMensagem(executar, CENARIO_DEMO.donoA, primeira.dados.mensagem.id, { agora: () => relogio }),
+    ])
+    expect(des1.ok && des2.ok).toBe(true)
+    const eventosDesfazer = await banco.db
+      .select({ id: eventos.id })
+      .from(eventos)
+      .where(
+        and(
+          eq(eventos.espacoId, DEMO_IDS.espacoA),
+          eq(eventos.alvoId, primeira.dados.mensagem.id),
+          eq(eventos.tipo, TIPO_EVENTO_MENSAGEM_DESFEITA),
+        ),
+      )
+    expect(eventosDesfazer).toHaveLength(1)
+  })
 })

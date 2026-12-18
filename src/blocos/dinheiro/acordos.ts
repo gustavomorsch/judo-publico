@@ -25,6 +25,7 @@ import {
 } from '../../lib/dinheiro.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
+import { descartarMensagensPreparadasPorOrigemNoBanco } from '../comunicacao/index.ts'
 import { registrarEvento } from '../nucleo/index.ts'
 import {
   listarNomesPessoasNoBanco,
@@ -800,6 +801,11 @@ export async function registrarAcordoNoBanco(
       .where(and(eq(cobrancas.espacoId, contexto.espacoId), eq(cobrancas.id, atual.id)))
       .returning(COLUNAS_COBRANCA)
 
+    await descartarMensagensPreparadasPorOrigemNoBanco(tx, contexto, {
+      bloco: 'dinheiro',
+      id: atual.id,
+    })
+
     const detalhesNovaData = {
       vencimentoOriginal: atual.vencimento,
       vencimentoNovo: dados.vencimentoNovo,
@@ -905,6 +911,11 @@ export async function registrarAcordoNoBanco(
       })
       .where(and(eq(cobrancas.espacoId, contexto.espacoId), eq(cobrancas.id, atual.id)))
       .returning(COLUNAS_COBRANCA)
+
+    await descartarMensagensPreparadasPorOrigemNoBanco(tx, contexto, {
+      bloco: 'dinheiro',
+      id: atual.id,
+    })
 
     const detalhesDesconto = {
       itemAjusteId: itemAjusteCriado!.id,
@@ -1014,6 +1025,11 @@ export async function registrarAcordoNoBanco(
     })
     .where(and(eq(cobrancas.espacoId, contexto.espacoId), eq(cobrancas.id, atual.id)))
     .returning(COLUNAS_COBRANCA)
+
+  await descartarMensagensPreparadasPorOrigemNoBanco(tx, contexto, {
+    bloco: 'dinheiro',
+    id: atual.id,
+  })
 
   const cobrancasParcelasCriadas = await tx
     .insert(cobrancas)

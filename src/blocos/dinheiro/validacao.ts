@@ -577,6 +577,12 @@ export const esquemaDemoGerarCobrancas = z
   })
   .strict()
 
+export const esquemaDemoPrepararLembretes = z
+  .object({
+    data: esquemaDataIso.optional(),
+  })
+  .strict()
+
 const esquemaAcordoNovaData = z
   .object({
     tipo: z.literal('nova_data'),
@@ -830,5 +836,7 @@ export type EntradaCancelarCobranca = z.input<typeof esquemaCancelarCobranca>
 export type DadosCancelarCobranca = z.output<typeof esquemaCancelarCobranca>
 export type EntradaDemoGerarCobrancas = z.input<typeof esquemaDemoGerarCobrancas>
 export type DadosDemoGerarCobrancas = z.output<typeof esquemaDemoGerarCobrancas>
+export type EntradaDemoPrepararLembretes = z.input<typeof esquemaDemoPrepararLembretes>
+export type DadosDemoPrepararLembretes = z.output<typeof esquemaDemoPrepararLembretes>
 export type EntradaRegistrarAcordo = z.input<typeof esquemaRegistrarAcordo>
 export type DadosRegistrarAcordo = z.output<typeof esquemaRegistrarAcordo>

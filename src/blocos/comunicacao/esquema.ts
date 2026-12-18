@@ -136,11 +136,11 @@ export const criarTabelaMensagens = (pessoa?: { espacoId: AnyPgColumn; id: AnyPg
       ),
       check(
         'mensagens_situacao_valida',
-        sql`${t.situacao} is not null and ${t.situacao} in ('preparada', 'enviada')`,
+        sql`${t.situacao} is not null and ${t.situacao} in ('preparada', 'enviada', 'descartada')`,
       ),
       check(
         'mensagens_enviada_em_consistente',
-        sql`(${t.situacao} = 'preparada' and ${t.enviadaEm} is null) or (${t.situacao} = 'enviada' and ${t.enviadaEm} is not null)`,
+        sql`(${t.situacao} in ('preparada', 'descartada') and ${t.enviadaEm} is null) or (${t.situacao} = 'enviada' and ${t.enviadaEm} is not null)`,
       ),
       check(
         'mensagens_chave_idempotencia_valida',

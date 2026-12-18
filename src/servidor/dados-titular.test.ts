@@ -328,11 +328,11 @@ it('DIN.6 (LGPD): bloqueia exclusão com cobrança aberta ou parcial, exporta co
   const { cancelarCobranca, registrarRecebimento } = await import('../blocos/dinheiro/index.ts')
   const { gerarCsvTitular } = await import('../lib/dados-titular.ts')
 
-  // 1. Exportação de Carla (pagadora com cobrança parcial e cobrança aberta em atraso) inclui as coleções financeiras.
+  // 1. Exportação de Carla (pagadora com cobranças do seed, incluindo lembretes do DIN.15) inclui as coleções financeiras.
   const exportado = await executar(dono, (tx) => exportarTitular(tx, dono, DEMO_IDS.carlaA, [...todos, 'dinheiro']))
-  expect(exportado.blocos.dinheiro!.cobrancas).toHaveLength(2)
-  expect(exportado.blocos.dinheiro!.cobranca_itens).toHaveLength(2)
-  expect(exportado.blocos.dinheiro!.recebimentos).toHaveLength(1)
+  expect(exportado.blocos.dinheiro!.cobrancas).toHaveLength(5)
+  expect(exportado.blocos.dinheiro!.cobranca_itens).toHaveLength(5)
+  expect(exportado.blocos.dinheiro!.recebimentos).toHaveLength(2)
   const csv = gerarCsvTitular(exportado)
   expect(csv).toContain('cobrancas')
   expect(csv).toContain('recebimentos')
@@ -349,12 +349,12 @@ it('DIN.6 (LGPD): bloqueia exclusão com cobrança aberta ou parcial, exporta co
 
   const previaComAberto = await executar(dono, (tx) => previaTitular(tx, dono, DEMO_IDS.carlaA))
   expect(previaComAberto.impedimento).toBe('Primeiro resolva as cobranças em aberto')
-  expect(previaComAberto.contagens).toMatchObject({ cobrancas: 2, cobranca_itens: 2, recebimentos: 1 })
+  expect(previaComAberto.contagens).toMatchObject({ cobrancas: 5, cobranca_itens: 5, recebimentos: 2 })
   await expect(
     executar(dono, (tx) => apagarTitular(tx, dono, DEMO_IDS.carlaA, 'Carla Souza')),
   ).rejects.toMatchObject({ status: 409, message: 'Primeiro resolva as cobranças em aberto' })
 
-  // 3. Quita a parcial e cancela a aberta: agora a exclusão é permitida e preserva as cobranças sem pagador_id.
+  // 3. Quita a parcial e cancela as abertas: agora a exclusão é permitida e preserva as cobranças sem pagador_id.
   const quitacao = await registrarRecebimento(executar, dono, DEMO_IDS.cobrancaParcialA, {
     valorCentavos: 6200,
     forma: 'pix',
@@ -364,6 +364,12 @@ it('DIN.6 (LGPD): bloqueia exclusão com cobrança aberta ou parcial, exporta co
     motivo: 'isencao',
   })
   expect(cancelamento.ok).toBe(true)
+  expect(
+    (await cancelarCobranca(executar, dono, DEMO_IDS.cobrancaLembreteAntesA, { motivo: 'isencao' })).ok,
+  ).toBe(true)
+  expect(
+    (await cancelarCobranca(executar, dono, DEMO_IDS.cobrancaLembreteDepoisA, { motivo: 'isencao' })).ok,
+  ).toBe(true)
 
   const previaResolvida = await executar(dono, (tx) => previaTitular(tx, dono, DEMO_IDS.carlaA))
   expect(previaResolvida.impedimento).toBeNull()

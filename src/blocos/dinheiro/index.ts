@@ -136,6 +136,14 @@ export {
   MAX_PAGINAS_GERACAO_COBRANCAS,
 } from './geracao-cobrancas.ts'
 export {
+  CHAVE_LEMBRETE_ANTES_PREFIXO,
+  CHAVE_LEMBRETE_DEPOIS_PREFIXO,
+  chaveIdempotenciaLembreteCobranca,
+  LIMITE_COBRANCAS_LEMBRETE_POR_EXECUCAO,
+  prepararLembretesPagamentoDoEspacoNoBanco,
+  type TipoLembretePagamento,
+} from './lembretes-pagamento.ts'
+export {
   atualizarPausa,
   atualizarRegraPeriodo,
   CHAVE_TRAVA_PAUSAS,
@@ -174,11 +182,14 @@ export {
 export {
   executarGerarCobrancas,
   EXECUTORES_DINHEIRO,
+  executarPrepararLembretesPagamento,
   executarSincronizarAssinaturasVinculos,
   ROTINAS_DINHEIRO,
   rotinaGerarCobrancas,
+  rotinaPrepararLembretesPagamento,
   rotinaSincronizarAssinaturasVinculos,
   TIPO_TAREFA_GERAR_COBRANCAS,
+  TIPO_TAREFA_PREPARAR_LEMBRETES_PAGAMENTO,
   TIPO_TAREFA_SINCRONIZAR_ASSINATURAS_VINCULOS,
 } from './rotinas.ts'
 export { apagarDadosDaPessoa, dadosDaPessoa } from './dados-titular.ts'
@@ -218,6 +229,7 @@ export {
   esquemaCriarPausa,
   esquemaCriarRegraPeriodo,
   esquemaDemoGerarCobrancas,
+  esquemaDemoPrepararLembretes,
   esquemaDemoTrocarPlanoAssinatura,
   esquemaEncerrarAssinatura,
   esquemaItemCobrancaEntrada,
@@ -254,6 +266,7 @@ export {
   type DadosCriarPausa,
   type DadosCriarRegraPeriodo,
   type DadosDemoGerarCobrancas,
+  type DadosDemoPrepararLembretes,
   type DadosRegistrarAcordo,
   type DadosRegistrarPrecoOferta,
   type DadosRegistrarRecebimento,
@@ -271,6 +284,7 @@ export {
   type EntradaCriarPausa,
   type EntradaCriarRegraPeriodo,
   type EntradaDemoGerarCobrancas,
+  type EntradaDemoPrepararLembretes,
   type EntradaDemoTrocarPlanoAssinatura,
   type EntradaEncerrarAssinatura,
   type EntradaRegistrarAcordo,
@@ -295,6 +309,8 @@ export {
   cobrancaEhAvulsa,
   dataEstaNoPeriodoInclusivo,
   descreverImpactoTrocaOferta,
+  DIAS_ANTECEDENCIA_LEMBRETE_ANTES,
+  DIAS_ATRASO_LEMBRETE_DEPOIS,
   dividirValorEmParcelas,
   ehDataIsoValida,
   ehMesIsoValido,
@@ -414,6 +430,7 @@ export {
   type ResumoCobrancasMesDto,
   type ResumoEmAbertoCobrancasDto,
   type ResumoGeracaoCobrancasDto,
+  type ResumoLembretesPagamentoDto,
   type SituacaoCobrancasMesPessoaDto,
   type SituacaoMesPessoa,
   type SugestaoOfertaAvulsa,

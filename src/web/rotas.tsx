@@ -1053,6 +1053,36 @@ function PaginaCobrancasAtrasos() {
   )
 }
 
+function PaginaCobrancasLembretes() {
+  return (
+    <RotaAutenticada>
+      <ConteudoComEspaco papelMinimo="dono">
+        {({ espaco, demoBlocos }) => (
+          <GuardaBloco espaco={espaco} bloco="dinheiro">
+            <Suspense
+              fallback={
+                <Card aria-busy="true" aria-label="Carregando lembretes">
+                  <CardContent className="flex flex-col gap-3 pt-6">
+                    <div className="h-7 w-44 max-w-full animate-pulse rounded bg-muted" />
+                    <div className="h-28 w-full animate-pulse rounded bg-muted" />
+                  </CardContent>
+                </Card>
+              }
+            >
+              <TelaMensagensEnviarPreguicosa
+                key={`${espaco.id}:dinheiro`}
+                espaco={espaco}
+                demoBlocos={demoBlocos}
+                origemFiltro="dinheiro"
+              />
+            </Suspense>
+          </GuardaBloco>
+        )}
+      </ConteudoComEspaco>
+    </RotaAutenticada>
+  )
+}
+
 function PaginaOfertas() {
   return (
     <RotaAutenticada>
@@ -1856,6 +1886,7 @@ const componentesBlocos = {
   descontos: PaginaDescontos,
   categorias: PaginaCategorias,
   cobrancas: PaginaCobrancas,
+  'cobrancas-lembretes': PaginaCobrancasLembretes,
   'ferias-e-pausas': PaginaFeriasEPausas,
 }
 

@@ -1,0 +1,4 @@
+ALTER TABLE "mensagens" DROP CONSTRAINT "mensagens_situacao_valida";--> statement-breakpoint
+ALTER TABLE "mensagens" DROP CONSTRAINT "mensagens_enviada_em_consistente";--> statement-breakpoint
+ALTER TABLE "mensagens" ADD CONSTRAINT "mensagens_situacao_valida" CHECK ("mensagens"."situacao" is not null and "mensagens"."situacao" in ('preparada', 'enviada', 'descartada'));--> statement-breakpoint
+ALTER TABLE "mensagens" ADD CONSTRAINT "mensagens_enviada_em_consistente" CHECK (("mensagens"."situacao" in ('preparada', 'descartada') and "mensagens"."enviada_em" is null) or ("mensagens"."situacao" = 'enviada' and "mensagens"."enviada_em" is not null));

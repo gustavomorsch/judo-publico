@@ -28,6 +28,7 @@ import {
 } from '../../lib/dinheiro.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
+import { descartarMensagensPreparadasPorOrigemNoBanco } from '../comunicacao/index.ts'
 import { registrarEvento } from '../nucleo/index.ts'
 import {
   listarIdsVinculosPessoaNoBanco,
@@ -1091,6 +1092,11 @@ export async function registrarRecebimentoNoBanco(
     .where(and(eq(cobrancas.espacoId, contexto.espacoId), eq(cobrancas.id, atual.id)))
     .returning(COLUNAS_COBRANCA)
 
+  await descartarMensagensPreparadasPorOrigemNoBanco(tx, contexto, {
+    bloco: 'dinheiro',
+    id: atual.id,
+  })
+
   await registrarEvento(tx, contexto, {
     tipo: TIPOS_EVENTO_COBRANCA.recebimentoRegistrado,
     pessoaId: atual.pagadorId,
@@ -1446,6 +1452,11 @@ export async function cancelarCobranca(
         })
         .where(and(eq(cobrancas.espacoId, contexto.espacoId), eq(cobrancas.id, atual.id)))
         .returning(COLUNAS_COBRANCA)
+
+      await descartarMensagensPreparadasPorOrigemNoBanco(tx, contexto, {
+        bloco: 'dinheiro',
+        id: atual.id,
+      })
 
       await registrarEvento(tx, contexto, {
         tipo: TIPOS_EVENTO_COBRANCA.cancelada,

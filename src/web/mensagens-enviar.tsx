@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   formatarTelefoneExibicao,
@@ -11,9 +12,11 @@ import {
   type MensagemDto,
   type RespostaListaMensagensDto,
 } from '@/lib/comunicacao'
+import type { ResumoLembretesPagamentoDto } from '@/lib/dinheiro'
 import { formatarDataHoraDocumentos } from '@/lib/documentos'
 import { gerarLinkWhatsApp } from '@/lib/organizacoes'
 import type { EspacoUsuario } from './espacos-api'
+import { useTermos } from './use-termos'
 
 type AbaMensagens = 'preparada' | 'enviada'
 
@@ -99,6 +102,20 @@ async function prepararDemoApi(lote?: string): Promise<{ mensagens: MensagemDto[
   return (await resposta.json()) as { mensagens: MensagemDto[]; criadas: number }
 }
 
+async function prepararDemoLembretesApi(data?: string): Promise<ResumoLembretesPagamentoDto> {
+  const corpo = data && data.trim().length > 0 ? { data: data.trim() } : {}
+  const resposta = await fetch('/api/demo/cobrancas/lembretes', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(corpo),
+  })
+  if (!resposta.ok) {
+    throw new Error(await lerMensagemErro(resposta, 'Não foi possível preparar os lembretes do dia.'))
+  }
+  return ((await resposta.json()) as { lembretes: ResumoLembretesPagamentoDto }).lembretes
+}
+
 const CLASSE_TEXTAREA =
   'min-h-32 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50'
 
@@ -125,6 +142,8 @@ export default function TelaMensagensEnviar({
   origemFiltro?: string
 }) {
   const queryClient = useQueryClient()
+  const { t } = useTermos(espaco)
+  const ehLembretesDinheiro = origemFiltro === 'dinheiro'
   const [aba, setAba] = useState<AbaMensagens>('preparada')
   const [mensagemAtivaId, setMensagemAtivaId] = useState<string | null>(null)
   const [rascunhos, setRascunhos] = useState<Record<string, string>>({})
@@ -133,6 +152,7 @@ export default function TelaMensagensEnviar({
   const [agoraMs, setAgoraMs] = useState<number>(() => Date.now())
   const [avisoStatus, setAvisoStatus] = useState<string | null>(null)
   const [erroAcao, setErroAcao] = useState<string | null>(null)
+  const [dataDemoLembretes, setDataDemoLembretes] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const contadorLoteDemoRef = useRef(0)
 
@@ -322,11 +342,44 @@ export default function TelaMensagensEnviar({
     },
   })
 
+  const prepararDemoLembretes = useMutation({
+    mutationFn: () => prepararDemoLembretesApi(dataDemoLembretes || undefined),
+    onMutate: () => {
+      setErroAcao(null)
+      setAvisoStatus(null)
+    },
+    onSuccess: (resumo) => {
+      setRecemEnviada(null)
+      setDesfazerAtivo(null)
+      setAba('preparada')
+      const base =
+        resumo.mensagensCriadas === 0
+          ? 'Nenhum lembrete novo para esta data.'
+          : resumo.mensagensCriadas === 1
+            ? '1 lembrete preparado.'
+            : `${resumo.mensagensCriadas.toLocaleString('pt-BR')} lembretes preparados.`
+      const sufixoSemTelefone =
+        resumo.ignoradasSemTelefone > 0
+          ? resumo.ignoradasSemTelefone === 1
+            ? ' 1 contato sem telefone foi ignorado.'
+            : ` ${resumo.ignoradasSemTelefone.toLocaleString('pt-BR')} contatos sem telefone foram ignorados.`
+          : ''
+      setAvisoStatus(`${base}${sufixoSemTelefone}`)
+      void queryClient.invalidateQueries({ queryKey: ['comunicacao', 'mensagens', espaco.id] })
+    },
+    onError: (falha) => {
+      setErroAcao(
+        falha instanceof Error ? falha.message : 'Não foi possível preparar os lembretes do dia.',
+      )
+    },
+  })
+
   const ocupado =
     salvarTexto.isPending ||
     marcarEnviada.isPending ||
     desfazerEnvio.isPending ||
-    prepararDemo.isPending
+    prepararDemo.isPending ||
+    prepararDemoLembretes.isPending
 
   function calcularProximaId(atualId: string): string | null {
     const indice = listaPreparadas.findIndex((item) => item.id === atualId)
@@ -393,21 +446,34 @@ export default function TelaMensagensEnviar({
       (!recemEnviada || recemEnviada.mensagem.id !== desfazerAtivo.mensagem.id),
   )
 
+  const tituloTela = ehLembretesDinheiro ? 'Lembretes de hoje' : 'Mensagens a enviar'
+  const subtituloTela = ehLembretesDinheiro
+    ? `Lembretes automáticos das ${t('cobranca', { plural: true })} que vencem em 3 dias ou venceram ontem. Toque em Enviar para abrir o WhatsApp com o texto pronto.`
+    : 'Toque em Enviar para abrir o WhatsApp com o texto pronto e siga para a próxima sem voltar à lista.'
+  const rotuloItemSingular = ehLembretesDinheiro ? 'lembrete' : 'mensagem'
+  const rotuloItemPlural = ehLembretesDinheiro ? 'lembretes' : 'mensagens'
+
   return (
     <div className="flex min-w-0 flex-col gap-4 wrap-anywhere">
       <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="text-2xl font-semibold wrap-anywhere">Mensagens a enviar</h1>
-        <p className="text-sm text-muted-foreground wrap-anywhere">
-          Toque em Enviar para abrir o WhatsApp com o texto pronto e siga para a próxima sem voltar à lista.
-        </p>
+        <h1 className="text-2xl font-semibold wrap-anywhere">{tituloTela}</h1>
+        <p className="text-sm text-muted-foreground wrap-anywhere">{subtituloTela}</p>
         <div className="flex flex-wrap items-center gap-3">
+          {ehLembretesDinheiro ? (
+            <Link
+              to="/cobrancas"
+              className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4"
+            >
+              Ver {t('cobranca', { plural: true })}
+            </Link>
+          ) : null}
           <Link
             to="/configuracoes/mensagens"
             className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4"
           >
             Editar modelos
           </Link>
-          {demoBlocos ? (
+          {demoBlocos && !ehLembretesDinheiro ? (
             <Button
               type="button"
               variant="outline"
@@ -419,6 +485,32 @@ export default function TelaMensagensEnviar({
             </Button>
           ) : null}
         </div>
+        {demoBlocos && ehLembretesDinheiro ? (
+          <div className="mt-2 flex min-w-0 flex-wrap items-end gap-2 rounded-md border border-border bg-muted/30 p-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <Label htmlFor="data-demo-lembretes" className="text-xs text-muted-foreground">
+                Data simulada (demonstração)
+              </Label>
+              <Input
+                id="data-demo-lembretes"
+                type="date"
+                value={dataDemoLembretes}
+                disabled={ocupado}
+                onChange={(evento) => setDataDemoLembretes(evento.target.value)}
+                className="min-h-11 w-full max-w-48"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={ocupado}
+              onClick={() => prepararDemoLembretes.mutate()}
+            >
+              {prepararDemoLembretes.isPending ? 'Preparando...' : 'Preparar lembretes do dia'}
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       <div role="tablist" aria-label="Situação das mensagens" className="flex flex-wrap gap-2">
@@ -579,9 +671,15 @@ export default function TelaMensagensEnviar({
         ) : !mensagemAtual ? (
           <Card>
             <CardContent className="flex min-w-0 flex-col gap-3 pt-6">
-              <p className="text-base font-semibold wrap-anywhere">Nenhuma mensagem a enviar</p>
+              <p className="text-base font-semibold wrap-anywhere">
+                {ehLembretesDinheiro
+                  ? 'Nenhum lembrete para enviar hoje'
+                  : 'Nenhuma mensagem a enviar'}
+              </p>
               <p className="text-sm text-muted-foreground wrap-anywhere">
-                Quando houver avisos ou lembretes preparados, eles aparecem aqui prontos para envio pelo WhatsApp.
+                {ehLembretesDinheiro
+                  ? `Quando houver ${t('cobranca', { plural: true })} vencendo em 3 dias ou vencidas há 1 dia sem pagamento, os lembretes aparecem aqui.`
+                  : 'Quando houver avisos ou lembretes preparados, eles aparecem aqui prontos para envio pelo WhatsApp.'}
               </p>
               {contagens.enviadas > 0 ? (
                 <div>
@@ -603,7 +701,8 @@ export default function TelaMensagensEnviar({
               <CardContent className="flex min-w-0 flex-col gap-4 pt-6">
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <p className="text-xs font-medium text-muted-foreground">
-                    Mensagem {posicaoAtual.toLocaleString('pt-BR')} de{' '}
+                    {ehLembretesDinheiro ? 'Lembrete' : 'Mensagem'}{' '}
+                    {posicaoAtual.toLocaleString('pt-BR')} de{' '}
                     {listaPreparadas.length.toLocaleString('pt-BR')}
                   </p>
                   <h2 className="text-lg font-semibold text-foreground wrap-anywhere">
@@ -670,8 +769,8 @@ export default function TelaMensagensEnviar({
               <section aria-label="Próximas da fila" className="flex min-w-0 flex-col gap-2">
                 <h2 className="text-sm font-semibold text-muted-foreground">
                   {filaRestante.length === 1
-                    ? 'Mais 1 mensagem na fila'
-                    : `Mais ${filaRestante.length.toLocaleString('pt-BR')} mensagens na fila`}
+                    ? `Mais 1 ${rotuloItemSingular} na fila`
+                    : `Mais ${filaRestante.length.toLocaleString('pt-BR')} ${rotuloItemPlural} na fila`}
                 </h2>
                 <ul className="flex min-w-0 flex-col gap-2">
                   {filaRestante.map((item) => (
@@ -716,9 +815,15 @@ export default function TelaMensagensEnviar({
       ) : listaEnviadas.length === 0 ? (
         <Card>
           <CardContent className="flex min-w-0 flex-col gap-2 pt-6">
-            <p className="text-base font-semibold wrap-anywhere">Nenhuma mensagem enviada ainda</p>
+            <p className="text-base font-semibold wrap-anywhere">
+              {ehLembretesDinheiro
+                ? 'Nenhum lembrete enviado ainda'
+                : 'Nenhuma mensagem enviada ainda'}
+            </p>
             <p className="text-sm text-muted-foreground wrap-anywhere">
-              As mensagens marcadas como enviadas aparecem aqui para conferência.
+              {ehLembretesDinheiro
+                ? 'Os lembretes marcados como enviados aparecem aqui para conferência.'
+                : 'As mensagens marcadas como enviadas aparecem aqui para conferência.'}
             </p>
           </CardContent>
         </Card>

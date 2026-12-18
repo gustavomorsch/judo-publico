@@ -1664,8 +1664,9 @@ describe('geração de cobranças no banco e rotina diária (DIN.7)', () => {
       .select()
       .from(cobrancaItens)
       .where(and(eq(cobrancaItens.espacoId, DEMO_IDS.espacoA), eq(cobrancaItens.competencia, '2026-12-01')))
+    // 2 itens gerados agora (assinaturaA1 e assinaturaA2) + 1 item da assinaturaA3 semeado para lembretes (DIN.15).
     const itensAssinaturas = itensDez.filter((i) => i.assinaturaId !== null)
-    expect(itensAssinaturas).toHaveLength(2)
+    expect(itensAssinaturas).toHaveLength(3)
   })
 
   it('integra a rotina diária no agendador, passa pela allowlist do Sentry e funciona via POST /api/demo/cobrancas/gerar', async () => {

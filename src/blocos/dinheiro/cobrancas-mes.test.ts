@@ -598,12 +598,12 @@ describe('bloco dinheiro: mensalidades do mês e baixa rápida (DIN.8)', () => {
     expect(dadosLista.mes).toBe('2026-12')
     expect(dadosLista.resumo).toEqual({
       mes: '2026-12',
-      previstoCentavos: 46200,
-      recebidoCentavos: 28000,
-      emAbertoCentavos: 18200,
-      quantidadeTotal: 3,
-      quantidadeEmAberto: 2,
-      quantidadePagas: 1,
+      previstoCentavos: 92200,
+      recebidoCentavos: 41000,
+      emAbertoCentavos: 51200,
+      quantidadeTotal: 6,
+      quantidadeEmAberto: 4,
+      quantidadePagas: 2,
     })
 
     // Dono registra pagamento cheio na cobrança aberta do mês e depois desfaz.

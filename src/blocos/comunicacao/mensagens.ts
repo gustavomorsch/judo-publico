@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import {
   JANELA_DESFAZER_ENVIO_MS,
   LIMITE_TEXTO_MENSAGEM,
   mesclarVariaveisPadraoModelo,
   montarVariaveisModelo,
   renderizarTextoModelo,
+  renderizarTextoModeloComLinkOpcional,
   TOLERANCIA_REDE_DESFAZER_MS,
   type MensagemDto,
   type RespostaListaMensagensDto,
@@ -15,8 +16,11 @@ import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.t
 import { registrarEvento } from '../nucleo/index.ts'
 import {
   listarContatosComTelefoneNoBanco,
+  listarContatosPessoasSistemaNoBanco,
   listarNomesPessoasNoBanco,
+  normalizarTelefoneE164,
   obterContatoPessoaNoBanco,
+  obterContatoPessoaSistemaNoBanco,
 } from '../pessoas/index.ts'
 import { mensagens, type CanalMensagem, type SituacaoMensagem } from './esquema.ts'
 import {
@@ -42,6 +46,7 @@ import {
 export const TIPO_EVENTO_MENSAGEM_PREPARADA = 'comunicacao.mensagem_preparada'
 export const TIPO_EVENTO_MENSAGEM_ENVIADA = 'comunicacao.mensagem_enviada'
 export const TIPO_EVENTO_MENSAGEM_DESFEITA = 'comunicacao.mensagem_desfeita'
+export const TIPO_EVENTO_MENSAGEM_DESCARTADA = 'comunicacao.mensagem_descartada'
 
 export type ResultadoServicoMensagens<T> =
   | { ok: true; dados: T }
@@ -65,6 +70,7 @@ export interface ResultadoPrepararDemoMensagens {
 
 export interface OpcoesServicoMensagens {
   agora?: () => Date
+  modo?: 'usuario' | 'sistema'
 }
 
 interface LinhaMensagemBanco {
@@ -127,10 +133,15 @@ function montarMensagemDto(linha: LinhaMensagemBanco, destinatarioNome: string):
   }
 }
 
-// Contrato usado dentro da mesma transação por outros blocos (como DIN.15) ou pelo próprio serviço.
+/**
+ * Contrato de preparo de mensagem no banco (usado por outros blocos na mesma transação, como DIN.15).
+ * Idempotência por `(espaco_id, chave)`: a primeira chamada grava a mensagem, registra o evento e devolve
+ * `{ criada: true, mensagem }`; uma segunda chamada com a mesma chave no mesmo espaço não altera o texto,
+ * não grava novo evento e devolve a mensagem original com `{ criada: false, mensagem }`.
+ */
 export async function prepararMensagemNoBanco(
   tx: TransacaoNodePg,
-  contexto: ContextoSessao,
+  contexto: Pick<ContextoSessao, 'espacoId'>,
   entradaBruta: EntradaPrepararMensagem,
   opcoes?: OpcoesServicoMensagens,
 ): Promise<ResultadoServicoMensagens<ResultadoPrepararMensagem>> {
@@ -145,6 +156,7 @@ export async function prepararMensagemNoBanco(
     }
   }
 
+  const modo = opcoes?.modo ?? 'usuario'
   const { pessoaId, modelo, variaveis, origem, chave } = validado.data
   const configEspaco = await lerConfiguracaoEspacoNoBanco(tx, contexto.espacoId)
   if (!configEspaco) {
@@ -156,13 +168,16 @@ export async function prepararMensagemNoBanco(
     return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Modelo de mensagem não encontrado.' }
   }
 
-  const pessoa = await obterContatoPessoaNoBanco(tx, contexto.espacoId, pessoaId)
+  const pessoa =
+    modo === 'sistema'
+      ? await obterContatoPessoaSistemaNoBanco(tx, pessoaId)
+      : await obterContatoPessoaNoBanco(tx, contexto.espacoId, pessoaId)
   if (!pessoa) {
     return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Pessoa não encontrada neste espaço.' }
   }
 
-  const telefoneLimpo = pessoa.telefone?.trim() ?? ''
-  if (!telefoneLimpo || !gerarLinkWhatsApp(telefoneLimpo)) {
+  const telefoneNormalizado = pessoa.telefone ? normalizarTelefoneE164(pessoa.telefone) : null
+  if (!telefoneNormalizado || !gerarLinkWhatsApp(telefoneNormalizado)) {
     return {
       ok: false,
       status: 400,
@@ -194,7 +209,11 @@ export async function prepararMensagemNoBanco(
     return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Modelo de mensagem não encontrado.' }
   }
 
-  const textoFinal = renderizarTextoModelo(textoModelo, variaveisFinais).trim()
+  const linkEhOpcional =
+    padrao.variaveis.includes('link') && !(padrao.obrigatorias ?? []).includes('link')
+  const textoFinal = linkEhOpcional
+    ? renderizarTextoModeloComLinkOpcional(textoModelo, variaveisFinais)
+    : renderizarTextoModelo(textoModelo, variaveisFinais).trim()
   if (textoFinal.length < 1 || textoFinal.length > LIMITE_TEXTO_MENSAGEM) {
     return {
       ok: false,
@@ -211,7 +230,7 @@ export async function prepararMensagemNoBanco(
     .values({
       espacoId: contexto.espacoId,
       pessoaId: pessoa.id,
-      telefone: telefoneLimpo,
+      telefone: telefoneNormalizado,
       modeloChave: modelo,
       textoFinal,
       origemBloco: origem.bloco,
@@ -266,8 +285,13 @@ export async function prepararMensagemNoBanco(
 
   let nomeDestinatario = pessoa.nome
   if (existente.pessoaId !== pessoa.id) {
-    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [existente.pessoaId])
-    nomeDestinatario = nomes.get(existente.pessoaId) ?? 'Destinatário'
+    if (modo === 'sistema') {
+      const contatos = await listarContatosPessoasSistemaNoBanco(tx, [existente.pessoaId])
+      nomeDestinatario = contatos.get(existente.pessoaId)?.nome ?? 'Destinatário'
+    } else {
+      const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [existente.pessoaId])
+      nomeDestinatario = nomes.get(existente.pessoaId) ?? 'Destinatário'
+    }
   }
 
   return {
@@ -279,6 +303,10 @@ export async function prepararMensagemNoBanco(
   }
 }
 
+/**
+ * Contrato de preparo de mensagem: garante idempotência por `(espaco_id, chave)`.
+ * Uma segunda chamada com a mesma chave devolve a mensagem original sem alterar o texto (`criada: false`).
+ */
 export async function prepararMensagem(
   executar: ExecutorTransacaoComunicacao,
   contexto: ContextoSessao,
@@ -332,6 +360,8 @@ export async function listarMensagens(
     const condicoesLista = [...condicoesContagem]
     if (situacao !== 'todas') {
       condicoesLista.push(eq(mensagens.situacao, situacao))
+    } else {
+      condicoesLista.push(inArray(mensagens.situacao, ['preparada', 'enviada']))
     }
 
     const ordenacao =
@@ -415,13 +445,28 @@ export async function atualizarTextoMensagem(
     const [atualizada] = await tx
       .update(mensagens)
       .set({ textoFinal })
-      .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId)))
+      .where(
+        and(
+          eq(mensagens.espacoId, contexto.espacoId),
+          eq(mensagens.id, mensagemId),
+          eq(mensagens.situacao, 'preparada'),
+        ),
+      )
       .returning(COLUNAS_MENSAGEM)
 
-    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [atualizada!.pessoaId])
+    if (!atualizada) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'CONFLICT',
+        message: 'Só é possível ajustar o texto antes de enviar.',
+      }
+    }
+
+    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [atualizada.pessoaId])
     return {
       ok: true,
-      dados: montarMensagemDto(atualizada!, nomes.get(atualizada!.pessoaId) ?? 'Destinatário'),
+      dados: montarMensagemDto(atualizada, nomes.get(atualizada.pessoaId) ?? 'Destinatário'),
     }
   })
 }
@@ -464,6 +509,15 @@ export async function marcarMensagemEnviada(
       return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Mensagem não encontrada.' }
     }
 
+    if (atual.situacao === 'descartada') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'CONFLICT',
+        message: 'Esta mensagem não está mais pendente de envio.',
+      }
+    }
+
     if (atual.situacao === 'enviada') {
       const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [atual.pessoaId])
       return {
@@ -472,6 +526,7 @@ export async function marcarMensagemEnviada(
       }
     }
 
+    // Filtra por situacao = 'preparada' no UPDATE para impedir marcação e evento duplicados em cliques simultâneos.
     const [enviada] = await tx
       .update(mensagens)
       .set({
@@ -479,25 +534,55 @@ export async function marcarMensagemEnviada(
         enviadaEm: agora,
         ...(textoFinal !== undefined ? { textoFinal } : {}),
       })
-      .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId)))
+      .where(
+        and(
+          eq(mensagens.espacoId, contexto.espacoId),
+          eq(mensagens.id, mensagemId),
+          eq(mensagens.situacao, 'preparada'),
+        ),
+      )
       .returning(COLUNAS_MENSAGEM)
+
+    if (!enviada) {
+      const [jaEnviada] = await tx
+        .select(COLUNAS_MENSAGEM)
+        .from(mensagens)
+        .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId)))
+        .limit(1)
+      if (!jaEnviada) {
+        return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Mensagem não encontrada.' }
+      }
+      if (jaEnviada.situacao !== 'enviada') {
+        return {
+          ok: false,
+          status: 409,
+          code: 'CONFLICT',
+          message: 'Esta mensagem não está mais pendente de envio.',
+        }
+      }
+      const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [jaEnviada.pessoaId])
+      return {
+        ok: true,
+        dados: montarMensagemDto(jaEnviada, nomes.get(jaEnviada.pessoaId) ?? 'Destinatário'),
+      }
+    }
 
     await registrarEvento(tx, contexto, {
       tipo: TIPO_EVENTO_MENSAGEM_ENVIADA,
-      pessoaId: enviada!.pessoaId,
+      pessoaId: enviada.pessoaId,
       alvoTipo: 'mensagem',
-      alvoId: enviada!.id,
+      alvoId: enviada.id,
       dados: {
-        modeloChave: enviada!.modeloChave,
-        origemBloco: enviada!.origemBloco,
-        canal: enviada!.canal,
+        modeloChave: enviada.modeloChave,
+        origemBloco: enviada.origemBloco,
+        canal: enviada.canal,
       },
     })
 
-    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [enviada!.pessoaId])
+    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [enviada.pessoaId])
     return {
       ok: true,
-      dados: montarMensagemDto(enviada!, nomes.get(enviada!.pessoaId) ?? 'Destinatário'),
+      dados: montarMensagemDto(enviada, nomes.get(enviada.pessoaId) ?? 'Destinatário'),
     }
   })
 }
@@ -527,6 +612,15 @@ export async function desfazerEnvioMensagem(
       return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Mensagem não encontrada.' }
     }
 
+    if (atual.situacao === 'descartada') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'CONFLICT',
+        message: 'Esta mensagem não está mais disponível para desfazer o envio.',
+      }
+    }
+
     if (atual.situacao === 'preparada') {
       const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [atual.pessoaId])
       return {
@@ -546,33 +640,108 @@ export async function desfazerEnvioMensagem(
       }
     }
 
+    // Filtra por situacao = 'enviada' no UPDATE para impedir reversão e evento duplicados em cliques simultâneos.
     const [reaberta] = await tx
       .update(mensagens)
       .set({
         situacao: 'preparada',
         enviadaEm: null,
       })
-      .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId)))
+      .where(
+        and(
+          eq(mensagens.espacoId, contexto.espacoId),
+          eq(mensagens.id, mensagemId),
+          eq(mensagens.situacao, 'enviada'),
+        ),
+      )
       .returning(COLUNAS_MENSAGEM)
+
+    if (!reaberta) {
+      const [jaReaberta] = await tx
+        .select(COLUNAS_MENSAGEM)
+        .from(mensagens)
+        .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId)))
+        .limit(1)
+      if (!jaReaberta) {
+        return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Mensagem não encontrada.' }
+      }
+      if (jaReaberta.situacao !== 'preparada') {
+        return {
+          ok: false,
+          status: 409,
+          code: 'CONFLICT',
+          message: 'Esta mensagem não está mais disponível para desfazer o envio.',
+        }
+      }
+      const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [jaReaberta.pessoaId])
+      return {
+        ok: true,
+        dados: montarMensagemDto(jaReaberta, nomes.get(jaReaberta.pessoaId) ?? 'Destinatário'),
+      }
+    }
 
     await registrarEvento(tx, contexto, {
       tipo: TIPO_EVENTO_MENSAGEM_DESFEITA,
-      pessoaId: reaberta!.pessoaId,
+      pessoaId: reaberta.pessoaId,
       alvoTipo: 'mensagem',
-      alvoId: reaberta!.id,
+      alvoId: reaberta.id,
       dados: {
-        modeloChave: reaberta!.modeloChave,
-        origemBloco: reaberta!.origemBloco,
-        canal: reaberta!.canal,
+        modeloChave: reaberta.modeloChave,
+        origemBloco: reaberta.origemBloco,
+        canal: reaberta.canal,
       },
     })
 
-    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [reaberta!.pessoaId])
+    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [reaberta.pessoaId])
     return {
       ok: true,
-      dados: montarMensagemDto(reaberta!, nomes.get(reaberta!.pessoaId) ?? 'Destinatário'),
+      dados: montarMensagemDto(reaberta, nomes.get(reaberta.pessoaId) ?? 'Destinatário'),
     }
   })
+}
+
+// Descarta mensagens ainda preparadas (não enviadas) ligadas a uma origem específica,
+// na mesma transação da mudança de estado (por exemplo, baixa, cancelamento ou acordo de cobrança).
+// Mensagens já enviadas permanecem intactas no histórico.
+export async function descartarMensagensPreparadasPorOrigemNoBanco(
+  tx: TransacaoNodePg,
+  contexto: ContextoSessao,
+  origem: { bloco: string; id: string },
+): Promise<number> {
+  const descartadas = await tx
+    .update(mensagens)
+    .set({ situacao: 'descartada' })
+    .where(
+      and(
+        eq(mensagens.espacoId, contexto.espacoId),
+        eq(mensagens.origemBloco, origem.bloco),
+        eq(mensagens.origemId, origem.id),
+        eq(mensagens.situacao, 'preparada'),
+      ),
+    )
+    .returning({
+      id: mensagens.id,
+      pessoaId: mensagens.pessoaId,
+      modeloChave: mensagens.modeloChave,
+      origemBloco: mensagens.origemBloco,
+      canal: mensagens.canal,
+    })
+
+  for (const mensagem of descartadas) {
+    await registrarEvento(tx, contexto, {
+      tipo: TIPO_EVENTO_MENSAGEM_DESCARTADA,
+      pessoaId: mensagem.pessoaId,
+      alvoTipo: 'mensagem',
+      alvoId: mensagem.id,
+      dados: {
+        modeloChave: mensagem.modeloChave,
+        origemBloco: mensagem.origemBloco,
+        canal: mensagem.canal,
+      },
+    })
+  }
+
+  return descartadas.length
 }
 
 const CENARIOS_DEMO_ENVIO = [

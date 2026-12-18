@@ -5,6 +5,12 @@ import { expect, test, type Page } from '@playwright/test'
 import { and, eq } from 'drizzle-orm'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../scripts/seed-demo.ts'
 import { cobrancas, recebimentos } from '../src/blocos/dinheiro/index.ts'
+import {
+  formatarResumoTopoMes,
+  obterDiaIsoNoFuso,
+  somarDiasIso,
+  subtrairDiasIso,
+} from '../src/lib/dinheiro.ts'
 import { MENSAGEM_ENVIO_CODIGO } from '../src/lib/validacao-auth.ts'
 import { criarApp } from '../src/servidor/app.ts'
 import { comBancoAuthNoBanco, type TransacaoAuth } from '../src/servidor/autenticacao.ts'
@@ -176,9 +182,20 @@ test('DIN.8 em 375 px: dono dá baixa cheia, baixa parcial e desfaz; professor n
     const temRolagem = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
     expect(temRolagem).toBe(false)
 
-    // Topo e situações iniciais do mês atual na escola de demonstração (paga, parcial e aberta).
+    // Topo e situações iniciais do mês atual na escola de demonstração (paga, parcial e aberta),
+    // contabilizando as cobranças de lembrete do DIN.15 quando seus vencimentos caem no mês atual.
+    const hojeSp = obterDiaIsoNoFuso(new Date(), 'America/Sao_Paulo')
+    const mesAtual = hojeSp.slice(0, 7)
+    const antesMesAtual = somarDiasIso(hojeSp, 3).slice(0, 7) === mesAtual
+    const depoisMesAtual = subtrairDiasIso(hojeSp, 1).slice(0, 7) === mesAtual
+    const previstoCentavos =
+      46200 + (antesMesAtual ? 18000 : 0) + (depoisMesAtual ? 15000 + 13000 : 0)
+    const recebidoCentavos = 28000 + (depoisMesAtual ? 13000 : 0)
+    const emAbertoCentavos = previstoCentavos - recebidoCentavos
     await expect(
-      page.getByText('Previsto R$ 462,00 · Recebido R$ 280,00 · Em aberto R$ 182,00'),
+      page.getByText(
+        formatarResumoTopoMes({ previstoCentavos, recebidoCentavos, emAbertoCentavos }),
+      ),
     ).toBeVisible()
     await expect(page.getByText('Pago', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Parcial · faltam R$ 62,00').first()).toBeVisible()
@@ -250,13 +267,15 @@ test('DIN.8 em 375 px: dono dá baixa cheia, baixa parcial e desfaz; professor n
     expect(recsDesfeitos[0]!.desfeitoEm).not.toBeNull()
 
     // 5. Filtros Em aberto e Pagos funcionam.
+    const esperadasPagas = 2 + (depoisMesAtual ? 1 : 0)
+    const esperadasEmAberto = 1 + (antesMesAtual ? 1 : 0) + (depoisMesAtual ? 1 : 0)
     await page.getByRole('button', { name: /^Pagos \(/ }).click()
-    await expect(page.locator('li')).toHaveCount(2)
+    await expect(page.locator('li')).toHaveCount(esperadasPagas)
     await expect(page.getByText('Em aberto', { exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: /^Em aberto \(/ }).click()
-    await expect(page.locator('li')).toHaveCount(1)
+    await expect(page.locator('li')).toHaveCount(esperadasEmAberto)
     await expect(page.getByText('Clara Exemplo')).toHaveCount(0)
-    await expect(page.getByText('Em aberto', { exact: true })).toHaveCount(1)
+    await expect(page.getByText('Em aberto', { exact: true })).toHaveCount(esperadasEmAberto)
 
     // 6. CA5: Professor Rodolfo (equipeA) não vê o menu Mensalidades e recebe 403 na rota da API.
     const paginaEquipe = await context.newPage()

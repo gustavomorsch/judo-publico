@@ -929,6 +929,43 @@ export async function obterContatoPessoaNoBanco(
   return linha ?? null
 }
 
+// Consulta em lote contatos do espaço ativo sob app_sistema pela função estreita
+// privado.contatos_pessoas_sistema(uuid[]), sem conceder SELECT em public.pessoas para app_sistema (DIN.15).
+export async function listarContatosPessoasSistemaNoBanco(
+  tx: TransacaoNodePg,
+  pessoasIds: readonly string[],
+): Promise<Map<string, ContatoPessoaBanco>> {
+  const unicos = [...new Set(pessoasIds.filter((id) => id.length > 0))]
+  const resultado = new Map<string, ContatoPessoaBanco>()
+  if (unicos.length === 0) return resultado
+
+  const idsSql = sql.join(
+    unicos.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )
+  const res = await tx.execute<{ id: string; nome: string; telefone: string | null }>(sql`
+    select id::text as id, nome, telefone
+    from privado.contatos_pessoas_sistema(array[${idsSql}]::uuid[])
+  `)
+
+  for (const linha of res.rows) {
+    resultado.set(linha.id, {
+      id: linha.id,
+      nome: linha.nome,
+      telefone: linha.telefone,
+    })
+  }
+  return resultado
+}
+
+export async function obterContatoPessoaSistemaNoBanco(
+  tx: TransacaoNodePg,
+  pessoaId: string,
+): Promise<ContatoPessoaBanco | null> {
+  const contatos = await listarContatosPessoasSistemaNoBanco(tx, [pessoaId])
+  return contatos.get(pessoaId) ?? null
+}
+
 // Lista contatos com telefone no espaço ativo para a rota de demonstração do envio assistido.
 export async function listarContatosComTelefoneNoBanco(
   tx: TransacaoNodePg,
