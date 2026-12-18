@@ -15,12 +15,19 @@ const somenteDono: MiddlewareHandler<Ambiente> = async (c, next) => {
 const invalidos = (r: { success: boolean }, c: import('hono').Context) => {
   if (!r.success) return c.json({ error: { code: 'VALIDATION_FAILED', message: 'Verifique os campos informados.' } }, 400)
 }
-type Deps = { executarTransacao: ExecutorTransacaoDinheiroComEnv }
+type Deps = { executarTransacao: ExecutorTransacaoDinheiroComEnv; agora?: () => Date }
 export function criarRotasContasPagar(deps: Deps) {
   const rotas = new Hono<Ambiente>()
   rotas.onError((_erro, c) => c.json({ error: { code: 'INTERNAL', message: 'Não foi possível concluir a operação.' } }, 500))
   const executar = (env: Bindings) => <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) => deps.executarTransacao(env, ctx, fn)
-  rotas.get('/', somenteDono, zValidator('query', esquemaListaContas, invalidos), async (c) => c.json(await listarContasPagar(executar(c.env), c.get('contexto'), c.req.valid('query').pagina)))
+  rotas.get('/', somenteDono, zValidator('query', esquemaListaContas, invalidos), async (c) => {
+    const query = c.req.valid('query')
+    return c.json(await listarContasPagar(executar(c.env), c.get('contexto'), {
+      pagina: query.pagina,
+      escopo: query.escopo,
+      agora: deps.agora?.(),
+    }))
+  })
   rotas.post('/', somenteDono, zValidator('json', esquemaCriarContaPagar, invalidos), async (c) => {
     const r = await criarContaPagar(executar(c.env), c.get('contexto'), c.req.valid('json'))
     return r.ok ? c.json({ conta: r.dados }, 201) : c.json({ error: { code: r.code, message: r.message } }, r.status)

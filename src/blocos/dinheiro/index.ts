@@ -443,3 +443,4 @@ export { criarRotasCategorias, criarRotasLancamentos } from './rotas-lancamentos
 
 export { contasPagar, pagamentos, criarTabelaContasPagar, criarTabelaPagamentos } from './esquema.ts'
 export { criarRotasContasPagar, criarRotasDemoContasPagar } from './rotas-contas-pagar.ts'
+export { ENCAIXES_DINHEIRO, encaixeContasAmanha, ID_ENCAIXE_CONTAS_AMANHA } from './encaixes.ts'

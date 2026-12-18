@@ -73,6 +73,7 @@ const TelaMensagensEnviarPreguicosa = lazy(() => import('./mensagens-enviar'))
 const TelaTermosPendentesPreguicosa = lazy(() => import('./termos-pendentes'))
 const TelaOfertasPreguicosa = lazy(() => import('./ofertas'))
 const TelaCategoriasPreguicosa = lazy(() => import('./categorias'))
+const TelaContasPagarPreguicosa = lazy(() => import('./contas-pagar'))
 const TelaDescontosPreguicosa = lazy(() => import('./descontos'))
 const TelaFeriasEPausasPreguicosa = lazy(() => import('./ferias-e-pausas'))
 const TelaCobrancasPreguicosa = lazy(() => import('./cobrancas'))
@@ -1158,6 +1159,31 @@ function PaginaCategorias() {
   )
 }
 
+function PaginaContasPagar() {
+  return (
+    <RotaAutenticada>
+      <ConteudoComEspaco papelMinimo="dono">
+        {({ espaco }) => (
+          <GuardaBloco espaco={espaco} bloco="dinheiro">
+            <Suspense
+              fallback={
+                <Card aria-busy="true" aria-label="Carregando contas a pagar">
+                  <CardContent className="flex flex-col gap-3 pt-6">
+                    <div className="h-7 w-44 max-w-full animate-pulse rounded bg-muted" />
+                    <div className="h-24 w-full animate-pulse rounded bg-muted" />
+                  </CardContent>
+                </Card>
+              }
+            >
+              <TelaContasPagarPreguicosa key={espaco.id} espaco={espaco} />
+            </Suspense>
+          </GuardaBloco>
+        )}
+      </ConteudoComEspaco>
+    </RotaAutenticada>
+  )
+}
+
 function PaginaFeriasEPausas() {
   return (
     <RotaAutenticada>
@@ -1885,6 +1911,7 @@ const componentesBlocos = {
   ofertas: PaginaOfertas,
   descontos: PaginaDescontos,
   categorias: PaginaCategorias,
+  'contas-pagar': PaginaContasPagar,
   cobrancas: PaginaCobrancas,
   'cobrancas-lembretes': PaginaCobrancasLembretes,
   'ferias-e-pausas': PaginaFeriasEPausas,

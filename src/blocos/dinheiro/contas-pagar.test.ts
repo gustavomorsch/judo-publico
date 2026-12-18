@@ -205,5 +205,78 @@ describe('contas a pagar DIN.13', () => {
     expect((await app.request('/api/demo/contas-pagar/gerar', init('POST', { data: '2032-01-21' }), { AMBIENTE: 'teste' })).status).toBe(200)
     expect((await ocorrencias(conta.id))[0]?.vencimento).toBe('2032-02-05')
     expect((await app.request('/api/contas-pagar', init('POST', { espacoId: DEMO_IDS.espacoB }))).status).toBe(400)
+    expect((await equipe.request('/api/contas-pagar?escopo=proximos_30_dias', init('GET'))).status).toBe(403)
+    expect((await equipe.request('/api/contas-pagar?escopo=pagas', init('GET'))).status).toBe(403)
+  })
+
+  it('GET /api/contas-pagar filtra próximos 30 dias com vencidas no topo, enriquece favorecido/categoria e lista pagas (DIN.14)', async () => {
+    const app = new Hono<{ Variables: VariaveisRotasDinheiro }>()
+    app.use('*', async (c, next) => { c.set('contexto', ctx); await next() })
+    app.route('/api/contas-pagar', criarRotasContasPagar({
+      executarTransacao: <T,>(_env: unknown, contexto: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) => executar(contexto, fn),
+      agora: () => AGORA,
+    }))
+
+    // AGORA = 2026-06-15 -> até 2026-07-15. Seed já tem Aluguel da sede em 2026-06-05 (vencida) e 1 paga em 2026-06-05.
+    await criar('2026-06-20', {
+      recorrente: false,
+      favorecidoTexto: undefined,
+      favorecidoOrganizacaoId: DEMO_IDS.organizacaoFederacaoA,
+      descricao: 'Federação',
+      valorCentavos: 25000,
+    })
+    await criar('2026-07-15', {
+      recorrente: false,
+      favorecidoTexto: undefined,
+      favorecidoPessoaId: DEMO_IDS.pessoaA1,
+      descricao: 'Serviço limite 30 dias',
+      valorCentavos: 30000,
+    })
+    await criar('2026-07-16', {
+      recorrente: false,
+      favorecidoTexto: 'Fora da janela',
+      descricao: 'Conta além de 30 dias',
+      valorCentavos: 40000,
+    })
+
+    const respProximos = await app.request('/api/contas-pagar?escopo=proximos_30_dias')
+    expect(respProximos.status).toBe(200)
+    const dadosProximos = (await respProximos.json()) as {
+      hoje: string
+      ate: string
+      fuso: string
+      contas: Array<{
+        descricao: string | null
+        favorecidoNome: string
+        categoriaNome: string
+        vencimento: string
+        situacao: string
+      }>
+    }
+    expect(dadosProximos.hoje).toBe('2026-06-15')
+    expect(dadosProximos.ate).toBe('2026-07-15')
+    expect(dadosProximos.fuso).toBe('America/Sao_Paulo')
+    expect(dadosProximos.contas.map((c) => [c.descricao, c.vencimento, c.favorecidoNome])).toEqual([
+      ['Aluguel da sede', '2026-06-05', 'Locador da sede'],
+      ['Federação', '2026-06-20', 'Federação de Judô do RJ'],
+      ['Serviço limite 30 dias', '2026-07-15', 'Lucas Exemplo'],
+    ])
+    expect(dadosProximos.contas.every((c) => c.categoriaNome.length > 0 && c.situacao === 'aberta')).toBe(true)
+
+    const respPagas = await app.request('/api/contas-pagar?escopo=pagas')
+    expect(respPagas.status).toBe(200)
+    const dadosPagas = (await respPagas.json()) as {
+      contas: Array<{
+        descricao: string | null
+        situacao: string
+        pagamento: { valorCentavos: number; forma: string; pagoEm: string } | null
+      }>
+    }
+    expect(dadosPagas.contas).toHaveLength(1)
+    expect(dadosPagas.contas[0]).toMatchObject({
+      descricao: 'Conta paga de demonstração',
+      situacao: 'paga',
+      pagamento: { valorCentavos: 150000, forma: 'pix' },
+    })
   })
 })
