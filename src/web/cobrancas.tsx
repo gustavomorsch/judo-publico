@@ -526,7 +526,10 @@ export default function TelaCobrancas({ espaco }: { espaco: EspacoUsuario }) {
           ? 'Pagamento registrado.'
           : `Pagamento parcial registrado. Faltam ${formatarMoedaCentavos(dados.cobranca.saldoCentavos)}.`,
       )
-      await queryClient.invalidateQueries({ queryKey: ['cobrancas-mes', espaco.id] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['cobrancas-mes', espaco.id] }),
+        queryClient.invalidateQueries({ queryKey: ['comunicacao', 'mensagens', espaco.id] }),
+      ])
     },
   })
 
@@ -537,7 +540,10 @@ export default function TelaCobrancas({ espaco }: { espaco: EspacoUsuario }) {
       setDesfazerAberto(null)
       setErroDesfazer(null)
       setMensagemStatus('Pagamento desfeito.')
-      await queryClient.invalidateQueries({ queryKey: ['cobrancas-mes', espaco.id] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['cobrancas-mes', espaco.id] }),
+        queryClient.invalidateQueries({ queryKey: ['comunicacao', 'mensagens', espaco.id] }),
+      ])
     },
     onError: (erro) => {
       if (erro instanceof ErroApiCobrancas || erro instanceof ErroSemConexaoCobrancas) {

@@ -1016,6 +1016,7 @@ export default function TelaCobrancasAtrasos({ espaco }: { espaco: EspacoUsuario
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['cobrancas-atrasos', espaco.id] }),
         queryClient.invalidateQueries({ queryKey: ['cobrancas-mes', espaco.id] }),
+        queryClient.invalidateQueries({ queryKey: ['comunicacao', 'mensagens', espaco.id] }),
         queryClient.invalidateQueries({
           queryKey: ['cobranca-acordos', espaco.id, resultado.cobranca.id],
         }),

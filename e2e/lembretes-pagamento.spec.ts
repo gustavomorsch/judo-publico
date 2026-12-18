@@ -249,6 +249,36 @@ test.describe('DIN.15: Lembrete de pagamento pelo WhatsApp do dono', () => {
       await page.getByLabel('Data simulada (demonstração)').fill('2026-12-21')
       await page.getByRole('button', { name: 'Preparar lembretes do dia' }).click()
       await expect(page.getByText('Nenhum lembrete novo para esta data.')).toBeVisible()
+
+      // O1: o segundo lembrete (cobrança de R$ 150,00 vencida em 16/12) ainda está preparado na tela.
+      // Ao dar baixa nessa cobrança, o lembrete preparado desaparece imediatamente da lista de pendentes.
+      const cartaoDepoisNaFila = page
+        .locator('section[aria-label="Próximas da fila"] li')
+        .filter({ hasText: 'R$ 150,00' })
+        .first()
+      if (await cartaoDepoisNaFila.isVisible()) {
+        await cartaoDepoisNaFila.getByRole('button', { name: 'Abrir agora' }).click()
+      }
+      await expect(page.getByLabel('Texto da mensagem')).toHaveValue(/R\$ 150,00/)
+
+      const statusBaixaDepois = await page.evaluate(async (cobrancaId) => {
+        const resp = await fetch(`/api/cobrancas/${cobrancaId}/recebimentos`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ valorCentavos: 15000, forma: 'pix' }),
+        })
+        return resp.status
+      }, DEMO_IDS.cobrancaLembreteDepoisA)
+      expect(statusBaixaDepois).toBe(201)
+
+      await page.reload()
+      await expect(page.getByRole('heading', { name: 'Lembretes de hoje' })).toBeVisible()
+      await expect(page.getByText('R$ 150,00')).toHaveCount(0)
+      const campoAposBaixa = page.getByLabel('Texto da mensagem')
+      if (await campoAposBaixa.isVisible()) {
+        await expect(campoAposBaixa).not.toHaveValue(/R\$ 150,00/)
+      }
     } finally {
       await ambiente.fechar()
     }

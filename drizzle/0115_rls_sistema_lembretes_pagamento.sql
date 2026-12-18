@@ -1,4 +1,5 @@
--- DIN.15: permissões mínimas e RLS de app_sistema para a rotina diária dinheiro.preparar_lembretes_pagamento:
+-- DIN.15: permissões mínimas e RLS de app_sistema para a rotina diária dinheiro.preparar_lembretes_pagamento,
+-- além de restrição de leitura do evento comunicacao.mensagem_descartada a dono e rahz:
 --   - public.mensagens: SELECT e INSERT no espaço ativo da sessão (sem UPDATE, DELETE nem TRUNCATE);
 --   - public.modelos_mensagem: SELECT no espaço ativo da sessão (sem INSERT, UPDATE, DELETE nem TRUNCATE);
 --   - privado.contatos_pessoas_sistema(uuid[]) e privado.pessoas_dos_vinculos_sistema(uuid[]):
@@ -25,6 +26,12 @@ CREATE POLICY modelos_mensagem_select_sistema ON public.modelos_mensagem
   );
 --> statement-breakpoint
 GRANT SELECT ON TABLE public.modelos_mensagem TO app_sistema;
+--> statement-breakpoint
+CREATE POLICY eventos_din15_leitura_restrita ON public.eventos AS RESTRICTIVE FOR SELECT TO app_usuario
+  USING (
+    tipo <> 'comunicacao.mensagem_descartada'
+    OR privado.papel_atual() IN ('dono', 'rahz')
+  );
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION privado.contatos_pessoas_sistema(p_pessoas_ids uuid[])
 RETURNS TABLE (id uuid, nome text, telefone text)

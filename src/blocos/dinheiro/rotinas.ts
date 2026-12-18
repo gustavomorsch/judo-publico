@@ -1,3 +1,4 @@
+import { ehDataIsoValida } from '../../lib/dinheiro.ts'
 import { gerarContasPagarNoBanco } from './contas-pagar.ts'
 import { obterPacote } from '../../pacotes/index.ts'
 import { inicializarCategoriasNoBanco } from './config.ts'
@@ -94,7 +95,14 @@ export const rotinaPrepararLembretesPagamento: RotinaAgendada = {
 }
 
 export const executarPrepararLembretesPagamento: ExecutorTarefa = async ({ tx, tarefa, agora }) => {
-  await prepararLembretesPagamentoDoEspacoNoBanco(tx, tarefa.espacoId, { agora })
+  const dataLocal =
+    typeof tarefa.dados?.dataLocal === 'string' && ehDataIsoValida(tarefa.dados.dataLocal)
+      ? tarefa.dados.dataLocal
+      : undefined
+  await prepararLembretesPagamentoDoEspacoNoBanco(tx, tarefa.espacoId, {
+    agora,
+    dataReferencia: dataLocal,
+  })
 }
 
 export const ROTINAS_DINHEIRO: ReadonlyArray<RotinaAgendada> = [

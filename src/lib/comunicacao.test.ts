@@ -5,6 +5,7 @@ import {
   montarVariaveisModelo,
   obterValoresExemploModelo,
   renderizarTextoModelo,
+  renderizarTextoModeloComLinkOpcional,
   validarTextoModelo,
 } from './comunicacao.ts'
 import { criarTradutorDoEspaco } from './dicionario.ts'
@@ -134,5 +135,57 @@ describe('motor de modelos de mensagem (COM.1)', () => {
     expect(texto).toBe('Olá, {{aluno}}! <script>alert(1)</script> na Dojo Centro.')
     expect(renderizarTextoModelo('Teste {{constructor}} {{__proto__}}', {})).toBe('Teste  {{__proto__}}')
     expect(renderizarTextoModelo('Teste {{toString}}', {})).toBe('Teste {{toString}}')
+  })
+
+  it('renderizarTextoModeloComLinkOpcional preserva texto do dono quando não há link e insere o link quando existe (O2)', () => {
+    const base = montarVariaveisModelo({
+      contatoRelacionado: 'Carla',
+      cliente: 'Ana',
+      valor: 'R$ 180,00',
+      vencimento: '20/12/2026',
+    })
+
+    // O2: linha curta com outra variável antes de ":" nunca some inteira.
+    expect(
+      renderizarTextoModeloComLinkOpcional('Oi, {{responsavel}}, pague aqui: {{link}}', base),
+    ).toBe('Oi, Carla, pague aqui')
+    expect(renderizarTextoModeloComLinkOpcional('Valor {{valor}}: {{link}}', base)).toBe(
+      'Valor R$ 180,00',
+    )
+
+    // Cláusula de link após pontuação sai limpa, sem dois-pontos soltos.
+    expect(renderizarTextoModeloComLinkOpcional('Olá! Segue o link: {{link}}', base)).toBe('Olá!')
+    expect(
+      renderizarTextoModeloComLinkOpcional(
+        'Oi, {{responsavel}}! Link para pagamento: {{link}}. Qualquer dúvida, me chame.',
+        base,
+      ),
+    ).toBe('Oi, Carla! Qualquer dúvida, me chame.')
+
+    // Linha exclusiva de link some inteira quando há outra linha; se for o único texto, faz fallback sem ficar vazio.
+    expect(
+      renderizarTextoModeloComLinkOpcional(
+        'Oi, {{responsavel}}!\nLink para pagamento: {{link}}\nAté logo.',
+        base,
+      ),
+    ).toBe('Oi, Carla!\nAté logo.')
+    expect(renderizarTextoModeloComLinkOpcional('Link: {{link}}', base)).toBe('Link')
+
+    // Parênteses com link somem sem espaço sobrando antes da vírgula.
+    expect(
+      renderizarTextoModeloComLinkOpcional(
+        'Oi, {{responsavel}} ({{link}}), vence dia {{vencimento}}.',
+        base,
+      ),
+    ).toBe('Oi, Carla, vence dia 20/12/2026.')
+
+    // Com link preenchido: substitui no lugar ou anexa ao final quando modelo não menciona {{link}}.
+    const comLink = { ...base, link: 'https://pag.example/c1' }
+    expect(
+      renderizarTextoModeloComLinkOpcional('Oi, {{responsavel}}, pague aqui: {{link}}', comLink),
+    ).toBe('Oi, Carla, pague aqui: https://pag.example/c1')
+    expect(
+      renderizarTextoModeloComLinkOpcional('Oi, {{responsavel}}! Vence dia {{vencimento}}.', comLink),
+    ).toBe('Oi, Carla! Vence dia 20/12/2026.\nLink para pagamento: https://pag.example/c1')
   })
 })

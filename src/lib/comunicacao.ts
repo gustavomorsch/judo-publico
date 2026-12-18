@@ -191,8 +191,23 @@ export function validarTextoModelo(
 }
 
 const PADRAO_PLACEHOLDER = /\{\{([a-z][a-z0-9_]*)\}\}/g
-const PADRAO_LINHA_LINK_SOZINHO = /^[ \t]*(?:[^.\n!?]{0,40}:[ \t]*)?\{\{link\}\}[ \t]*(?:\r?\n)?/gm
+// Só remove a linha inteira quando há no máximo um rótulo curto sem variáveis ou pontuação de frase antes de ":".
+const PADRAO_LINHA_LINK_SOZINHO =
+  /^[ \t]*(?:[^{}.\n!?,]{0,40}:[ \t]*)?\{\{link\}\}[ \t]*\.?[ \t]*(?:\r?\n)?/gm
+const PADRAO_CLAUSULA_LINK_APOS_PONTUACAO =
+  /([.!?])[ \t]+[^{}.\n!?,]{1,40}:[ \t]*\{\{link\}\}[ \t]*\.?/g
+const PADRAO_DOIS_PONTOS_LINK_FIM = /:[ \t]*\{\{link\}\}(?=[ \t]*(?:\r?\n|$))/g
+const PADRAO_LINK_ENTRE_PARENTESES = /\([ \t]*\{\{link\}\}[ \t]*\)/g
 const PADRAO_LINK_INLINE = /\{\{link\}\}/g
+
+function normalizarEspacosSemLink(texto: string): string {
+  return texto
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+([.,!?;:])/g, '$1')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
 
 // Substituição em passagem única e texto simples, sem reinterpretar valores preenchidos.
 export function renderizarTextoModelo(
@@ -231,14 +246,25 @@ export function renderizarTextoModeloComLinkOpcional(
 
   let textoSemLink = textoModelo
   if (modeloUsaLink) {
-    textoSemLink = textoSemLink
-      .replace(PADRAO_LINHA_LINK_SOZINHO, '')
-      .replace(/\(\s*\{\{link\}\}\s*\)/g, '')
-      .replace(PADRAO_LINK_INLINE, '')
-      .replace(/[ \t]{2,}/g, ' ')
-      .replace(/[ \t]+([.,!?;:])/g, '$1')
-      .replace(/[ \t]+\n/g, '\n')
-      .replace(/\n{3,}/g, '\n\n')
+    const semBlocoLink = normalizarEspacosSemLink(
+      textoModelo
+        .replace(PADRAO_LINHA_LINK_SOZINHO, '')
+        .replace(PADRAO_CLAUSULA_LINK_APOS_PONTUACAO, '$1')
+        .replace(PADRAO_DOIS_PONTOS_LINK_FIM, '')
+        .replace(PADRAO_LINK_ENTRE_PARENTESES, '')
+        .replace(PADRAO_LINK_INLINE, ''),
+    )
+
+    // Se a remoção de linha/cláusula apagar todo o texto, cai na remoção apenas do marcador {{link}}.
+    textoSemLink =
+      semBlocoLink.length > 0
+        ? semBlocoLink
+        : normalizarEspacosSemLink(
+            textoModelo
+              .replace(PADRAO_DOIS_PONTOS_LINK_FIM, '')
+              .replace(PADRAO_LINK_ENTRE_PARENTESES, '')
+              .replace(PADRAO_LINK_INLINE, ''),
+          )
   }
 
   return renderizarTextoModelo(textoSemLink, {
@@ -255,7 +281,7 @@ export function gerarPreviaModeloMensagem(texto: string, t: FuncaoTradutorTermos
 export const CANAIS_MENSAGEM = ['whatsapp_assistido'] as const
 export type CanalMensagem = (typeof CANAIS_MENSAGEM)[number]
 
-export const SITUACOES_MENSAGEM = ['preparada', 'enviada'] as const
+export const SITUACOES_MENSAGEM = ['preparada', 'enviada', 'descartada'] as const
 export type SituacaoMensagem = (typeof SITUACOES_MENSAGEM)[number]
 
 export const LIMITE_TEXTO_MENSAGEM = 4_000

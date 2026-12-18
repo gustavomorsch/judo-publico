@@ -29,10 +29,11 @@ export type TipoLembretePagamento = 'lembrete_antes' | 'lembrete_depois'
 export function chaveIdempotenciaLembreteCobranca(
   tipo: TipoLembretePagamento,
   cobrancaId: string,
+  vencimento?: string,
 ): string {
   const prefixo =
     tipo === 'lembrete_antes' ? CHAVE_LEMBRETE_ANTES_PREFIXO : CHAVE_LEMBRETE_DEPOIS_PREFIXO
-  return `${prefixo}:${cobrancaId}`
+  return vencimento ? `${prefixo}:${cobrancaId}:${vencimento}` : `${prefixo}:${cobrancaId}`
 }
 
 function formatarListaNomesCurta(nomes: readonly string[]): string {
@@ -275,7 +276,7 @@ export async function prepararLembretesPagamentoDoEspacoNoBanco(
           link: cobranca.linkPagamento?.trim() || undefined,
         }),
         origem: { bloco: 'dinheiro', id: cobranca.id },
-        chave: chaveIdempotenciaLembreteCobranca(tipoLembrete, cobranca.id),
+        chave: chaveIdempotenciaLembreteCobranca(tipoLembrete, cobranca.id, cobranca.vencimento),
       },
       { agora: () => agora, modo: 'sistema' },
     )

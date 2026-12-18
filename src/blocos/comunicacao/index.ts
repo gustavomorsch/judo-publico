@@ -21,12 +21,14 @@ export { criarRotasDemoMensagens } from './rotas-mensagens.ts'
 export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
 export {
   atualizarTextoMensagem,
+  descartarMensagensPreparadasPorOrigemNoBanco,
   desfazerEnvioMensagem,
   listarMensagens,
   marcarMensagemEnviada,
   prepararMensagem,
   prepararMensagemNoBanco,
   prepararMensagensTesteDemo,
+  TIPO_EVENTO_MENSAGEM_DESCARTADA,
   TIPO_EVENTO_MENSAGEM_DESFEITA,
   TIPO_EVENTO_MENSAGEM_ENVIADA,
   TIPO_EVENTO_MENSAGEM_PREPARADA,

@@ -15,10 +15,12 @@ import {
   type TransacaoNodePg,
 } from '../../servidor/transacao.ts'
 import {
+  desfazerEnvioMensagem,
   listarMensagens,
   marcarMensagemEnviada,
   mensagens,
   salvarModeloMensagem,
+  TIPO_EVENTO_MENSAGEM_DESCARTADA,
   TIPO_EVENTO_MENSAGEM_PREPARADA,
 } from '../comunicacao/index.ts'
 import { eventos, tarefas } from '../nucleo/index.ts'
@@ -35,7 +37,10 @@ import {
   chaveIdempotenciaLembreteCobranca,
   prepararLembretesPagamentoDoEspacoNoBanco,
 } from './lembretes-pagamento.ts'
-import { TIPO_TAREFA_PREPARAR_LEMBRETES_PAGAMENTO } from './rotinas.ts'
+import {
+  executarPrepararLembretesPagamento,
+  TIPO_TAREFA_PREPARAR_LEMBRETES_PAGAMENTO,
+} from './rotinas.ts'
 
 const DONO_A: ContextoSessao = CENARIO_DEMO.donoA
 const EQUIPE_A: ContextoSessao = CENARIO_DEMO.equipeA
@@ -334,8 +339,8 @@ describe('DIN.15: Lembrete de pagamento pelo WhatsApp do dono (rotina, regras e 
       .from(mensagens)
       .where(and(eq(mensagens.espacoId, DEMO_IDS.espacoA), eq(mensagens.origemId, cob.dados.id)))
     expect(linhas.map((l) => l.chave).sort()).toEqual([
-      chaveIdempotenciaLembreteCobranca('lembrete_antes', cob.dados.id),
-      chaveIdempotenciaLembreteCobranca('lembrete_depois', cob.dados.id),
+      chaveIdempotenciaLembreteCobranca('lembrete_antes', cob.dados.id, '2027-05-20'),
+      chaveIdempotenciaLembreteCobranca('lembrete_depois', cob.dados.id, '2027-05-20'),
     ])
   })
 
@@ -460,9 +465,217 @@ describe('DIN.15: Lembrete de pagamento pelo WhatsApp do dono (rotina, regras e 
     )
     expect(msgSem.textoFinal).not.toContain('{{link}}')
     expect(msgSem.textoFinal).not.toContain('Pague por aqui')
+
+    // O2: modelo curto personalizado com {{responsavel}} antes de ":" e {{link}} sem link preserva o texto e cria o lembrete.
+    const salvoCurto = await salvarModeloMensagem(executar, DONO_A, 'lembrete_depois', {
+      texto: 'Oi, {{responsavel}}, pague aqui: {{link}}',
+    })
+    expect(salvoCurto.ok).toBe(true)
+
+    const cCurtaSemLink = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.carlaA,
+        vencimento: '2027-07-06',
+        itens: [{ descricao: 'Curta sem link', competencia: '2027-07-01', valorCentavos: 12000 }],
+      },
+      { agora: agoraSeed },
+    )
+    expect(cCurtaSemLink.ok).toBe(true)
+    if (!cCurtaSemLink.ok) return
+
+    const resumoCurto = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      prepararLembretesPagamentoDoEspacoNoBanco(tx as unknown as TransacaoNodePg, DEMO_IDS.espacoA, {
+        agora: new Date('2027-07-07T12:00:00.000Z'),
+      }),
+    )
+    expect(resumoCurto.lembretesDepoisCriados).toBe(1)
+
+    const listaCurta = await listarMensagens(executar, DONO_A, { situacao: 'preparada', origem: 'dinheiro' })
+    expect(listaCurta.ok).toBe(true)
+    if (!listaCurta.ok) return
+    const msgCurta = listaCurta.dados.mensagens.find((m) => m.origemId === cCurtaSemLink.dados.id)
+    expect(msgCurta?.textoFinal).toBe('Oi, Carla, pague aqui')
   })
 
-  it('virada de mês/ano, fuso horário do espaço e acordos (nova data, desconto e parcelamento)', async () => {
+  it('O1 (CA3): descarta lembretes preparados na baixa, no cancelamento e em acordos (nova data, desconto e parcelamento), mantendo enviadas intactas', async () => {
+    banco = await prepararBanco()
+    const agoraSeed = new Date('2026-12-10T15:00:00.000Z')
+    await semearEspacosDemo(banco.db, { agora: agoraSeed })
+    const executar = criarExecutor(banco)
+
+    // Cria 6 cobranças vencendo em 2027-08-20 (3 dias após 2027-08-17):
+    // 1) paga após preparo; 2) cancelada após preparo; 3) acordo nova_data;
+    // 4) acordo desconto; 5) acordo parcelamento; 6) já enviada antes da baixa.
+    const criarCob = (descricao: string) =>
+      criarCobranca(
+        executar,
+        DONO_A,
+        {
+          pagadorId: DEMO_IDS.carlaA,
+          vencimento: '2027-08-20',
+          itens: [{ descricao, competencia: '2027-08-01', valorCentavos: 20000 }],
+        },
+        { agora: agoraSeed },
+      )
+
+    const cPaga = await criarCob('Cobrança paga após preparo')
+    const cCancelada = await criarCob('Cobrança cancelada após preparo')
+    const cNovaData = await criarCob('Cobrança acordo nova data')
+    const cDesconto = await criarCob('Cobrança acordo desconto')
+    const cParcelada = await criarCob('Cobrança acordo parcelamento')
+    const cJaEnviada = await criarCob('Cobrança já enviada antes da baixa')
+    if (
+      !cPaga.ok ||
+      !cCancelada.ok ||
+      !cNovaData.ok ||
+      !cDesconto.ok ||
+      !cParcelada.ok ||
+      !cJaEnviada.ok
+    ) {
+      throw new Error('Falha ao criar cobranças do cenário O1')
+    }
+
+    const agoraDia17 = new Date('2027-08-17T09:00:00.000Z')
+    const resumo17 = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      prepararLembretesPagamentoDoEspacoNoBanco(tx as unknown as TransacaoNodePg, DEMO_IDS.espacoA, {
+        agora: agoraDia17,
+      }),
+    )
+    expect(resumo17.mensagensCriadas).toBe(6)
+
+    const listaInicial = await listarMensagens(executar, DONO_A, { situacao: 'preparada', origem: 'dinheiro' })
+    expect(listaInicial.ok).toBe(true)
+    if (!listaInicial.ok) return
+    const msgPaga = listaInicial.dados.mensagens.find((m) => m.origemId === cPaga.dados.id)!
+    const msgJaEnviada = listaInicial.dados.mensagens.find((m) => m.origemId === cJaEnviada.dados.id)!
+
+    // Marca a 6ª como enviada antes da baixa: histórico de enviada deve permanecer intacto.
+    expect((await marcarMensagemEnviada(executar, DONO_A, msgJaEnviada.id, {}, { agora: () => agoraDia17 })).ok).toBe(
+      true,
+    )
+
+    // 1) Baixa na 1ª e na 6ª cobrança.
+    expect(
+      (await registrarRecebimento(executar, DONO_A, cPaga.dados.id, { valorCentavos: 20000, forma: 'pix' }, { agora: agoraDia17 })).ok,
+    ).toBe(true)
+    expect(
+      (await registrarRecebimento(executar, DONO_A, cJaEnviada.dados.id, { valorCentavos: 20000, forma: 'pix' }, { agora: agoraDia17 })).ok,
+    ).toBe(true)
+
+    // 2) Cancelamento da 2ª cobrança.
+    expect((await cancelarCobranca(executar, DONO_A, cCancelada.dados.id, { motivo: 'duplicada' }, { agora: agoraDia17 })).ok).toBe(true)
+
+    // 3) Acordo nova_data na 3ª (2027-08-20 -> 2027-08-30).
+    expect(
+      (
+        await registrarAcordo(
+          executar,
+          DONO_A,
+          cNovaData.dados.id,
+          { tipo: 'nova_data', vencimentoNovo: '2027-08-30' },
+          { agora: agoraDia17 },
+        )
+      ).ok,
+    ).toBe(true)
+
+    // 4) Acordo desconto na 4ª.
+    expect(
+      (
+        await registrarAcordo(
+          executar,
+          DONO_A,
+          cDesconto.dados.id,
+          { tipo: 'desconto', valorCentavos: 3000, motivo: 'negociacao' },
+          { agora: agoraDia17 },
+        )
+      ).ok,
+    ).toBe(true)
+
+    // 5) Acordo parcelamento na 5ª (em 2 parcelas: 2027-09-05 e 2027-09-20).
+    const acordoParcelas = await registrarAcordo(
+      executar,
+      DONO_A,
+      cParcelada.dados.id,
+      { tipo: 'parcelamento', vencimentos: ['2027-09-05', '2027-09-20'] },
+      { agora: agoraDia17 },
+    )
+    expect(acordoParcelas.ok).toBe(true)
+    if (!acordoParcelas.ok) return
+    const [parcela1] = acordoParcelas.dados.parcelas
+    expect(parcela1).toBeDefined()
+
+    // Nenhuma das 5 cobranças descartadas aparece em "preparada" nem em "todas".
+    const listaPreparadas = await listarMensagens(executar, DONO_A, { situacao: 'preparada', origem: 'dinheiro' })
+    const listaTodas = await listarMensagens(executar, DONO_A, { situacao: 'todas', origem: 'dinheiro' })
+    const listaEnviadas = await listarMensagens(executar, DONO_A, { situacao: 'enviada', origem: 'dinheiro' })
+    expect(listaPreparadas.ok && listaTodas.ok && listaEnviadas.ok).toBe(true)
+    if (!listaPreparadas.ok || !listaTodas.ok || !listaEnviadas.ok) return
+
+    const idsDescartadas = [
+      cPaga.dados.id,
+      cCancelada.dados.id,
+      cNovaData.dados.id,
+      cDesconto.dados.id,
+      cParcelada.dados.id,
+    ]
+    for (const idCob of idsDescartadas) {
+      expect(listaPreparadas.dados.mensagens.some((m) => m.origemId === idCob)).toBe(false)
+      expect(listaTodas.dados.mensagens.some((m) => m.origemId === idCob)).toBe(false)
+    }
+    expect(listaPreparadas.dados.mensagens.some((m) => m.origemId === cJaEnviada.dados.id)).toBe(false)
+    expect(listaTodas.dados.mensagens.some((m) => m.id === msgJaEnviada.id)).toBe(true)
+    expect(listaEnviadas.dados.mensagens.some((m) => m.id === msgJaEnviada.id)).toBe(true)
+    expect(listaPreparadas.dados.contagens.preparadas).toBe(listaInicial.dados.contagens.preparadas - 6)
+    expect(listaPreparadas.dados.contagens.enviadas).toBe(listaInicial.dados.contagens.enviadas + 1)
+
+    // Tentar enviar ou desfazer mensagem descartada devolve 409 CONFLICT.
+    const tentativaEnviar = await marcarMensagemEnviada(executar, DONO_A, msgPaga.id, {}, { agora: () => agoraDia17 })
+    expect(tentativaEnviar.ok).toBe(false)
+    if (!tentativaEnviar.ok) expect(tentativaEnviar.status).toBe(409)
+
+    const tentativaDesfazer = await desfazerEnvioMensagem(executar, DONO_A, msgPaga.id, { agora: () => agoraDia17 })
+    expect(tentativaDesfazer.ok).toBe(false)
+    if (!tentativaDesfazer.ok) expect(tentativaDesfazer.status).toBe(409)
+
+    // Equipe não vê eventos comunicacao.mensagem_descartada (RLS RESTRICTIVE na migration 0115).
+    const eventosDescarteDono = await comTransacaoNoBanco(banco.db, DONO_A, (tx) =>
+      tx.select({ id: eventos.id }).from(eventos).where(eq(eventos.tipo, TIPO_EVENTO_MENSAGEM_DESCARTADA)),
+    )
+    expect(eventosDescarteDono).toHaveLength(5)
+    const eventosDescarteEquipe = await comTransacaoNoBanco(banco.db, EQUIPE_A, (tx) =>
+      tx.select({ id: eventos.id }).from(eventos).where(eq(eventos.tipo, TIPO_EVENTO_MENSAGEM_DESCARTADA)),
+    )
+    expect(eventosDescarteEquipe).toEqual([])
+
+    // Em 2027-08-27 (3 dias antes da nova data 2027-08-30), cNovaData recebe novo lembrete com a data atualizada.
+    const resumoNovaData = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      prepararLembretesPagamentoDoEspacoNoBanco(tx as unknown as TransacaoNodePg, DEMO_IDS.espacoA, {
+        agora: new Date('2027-08-27T09:00:00.000Z'),
+      }),
+    )
+    expect(resumoNovaData.lembretesAntesCriados).toBe(1)
+
+    // Em 2027-09-02 (3 dias antes da 1ª parcela 2027-09-05), a parcela nova recebe seu lembrete (R$ 100,00).
+    const resumoParcela = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      prepararLembretesPagamentoDoEspacoNoBanco(tx as unknown as TransacaoNodePg, DEMO_IDS.espacoA, {
+        agora: new Date('2027-09-02T09:00:00.000Z'),
+      }),
+    )
+    expect(resumoParcela.lembretesAntesCriados).toBe(1)
+
+    const listaFinal = await listarMensagens(executar, DONO_A, { situacao: 'preparada', origem: 'dinheiro' })
+    expect(listaFinal.ok).toBe(true)
+    if (!listaFinal.ok) return
+    const msgNovaDataAtualizada = listaFinal.dados.mensagens.find((m) => m.origemId === cNovaData.dados.id)
+    expect(msgNovaDataAtualizada?.textoFinal).toContain('30/08/2027')
+    const msgParcela1 = listaFinal.dados.mensagens.find((m) => m.origemId === parcela1!.id)
+    expect(msgParcela1?.textoFinal).toContain('R$ 100,00')
+    expect(msgParcela1?.textoFinal).toContain('05/09/2027')
+  })
+
+  it('virada de mês/ano, fuso horário do espaço, acordos (nova data, desconto e parcelamento) e dataLocal no executor', async () => {
     banco = await prepararBanco()
     const agoraSeed = new Date('2026-12-10T15:00:00.000Z')
     await semearEspacosDemo(banco.db, { agora: agoraSeed })
@@ -537,6 +750,60 @@ describe('DIN.15: Lembrete de pagamento pelo WhatsApp do dono (rotina, regras e 
     const msgAcordo = lista.dados.mensagens.find((m) => m.origemId === cDez28.dados.id)!
     expect(msgAcordo.textoFinal).toContain('R$ 160,00')
     expect(msgAcordo.textoFinal).toContain('05/01/2027')
+
+    // Parcelamento cancela a cobrança original e cria parcelas abertas que recebem lembrete na data delas.
+    const cParaParcelar = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.carlaA,
+        vencimento: '2027-01-10',
+        itens: [{ descricao: 'Mensalidade 01/2027 parcelada', competencia: '2027-01-01', valorCentavos: 24000 }],
+      },
+      { agora: agoraSeed },
+    )
+    expect(cParaParcelar.ok).toBe(true)
+    if (!cParaParcelar.ok) return
+    const parcelamento = await registrarAcordo(
+      executar,
+      DONO_A,
+      cParaParcelar.dados.id,
+      { tipo: 'parcelamento', vencimentos: ['2027-01-15', '2027-01-25'] },
+      { agora: new Date('2027-01-05T12:00:00.000Z') },
+    )
+    expect(parcelamento.ok).toBe(true)
+    if (!parcelamento.ok) return
+
+    // Executor respeita tarefa.dados.dataLocal mesmo quando retentado no dia seguinte (agora = 13/01, dataLocal = 12/01 -> 3 dias antes de 15/01).
+    const agoraRetry = new Date('2027-01-13T12:00:00.000Z')
+    await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, async (tx) => {
+      await executarPrepararLembretesPagamento({
+        tx: tx as unknown as TransacaoNodePg,
+        agora: agoraRetry,
+        tarefa: {
+          id: '019a0000-0000-7000-8000-000000009999',
+          espacoId: DEMO_IDS.espacoA,
+          tipo: TIPO_TAREFA_PREPARAR_LEMBRETES_PAGAMENTO,
+          dados: { dataLocal: '2027-01-12' },
+          situacao: 'rodando',
+          chaveIdempotencia: `${TIPO_TAREFA_PREPARAR_LEMBRETES_PAGAMENTO}:2027-01-12`,
+          tentativas: 2,
+          proximaTentativaEm: agoraRetry,
+          ultimoErro: null,
+          iniciadaEm: agoraRetry,
+          concluidaEm: null,
+          criadoEm: agoraRetry,
+          atualizadoEm: agoraRetry,
+        },
+      })
+    })
+
+    const listaPosParcelamento = await listarMensagens(executar, DONO_A, { situacao: 'preparada', origem: 'dinheiro' })
+    expect(listaPosParcelamento.ok).toBe(true)
+    if (!listaPosParcelamento.ok) return
+    const [primeiraParcela] = parcelamento.dados.parcelas
+    expect(listaPosParcelamento.dados.mensagens.some((m) => m.origemId === cParaParcelar.dados.id)).toBe(false)
+    expect(listaPosParcelamento.dados.mensagens.some((m) => m.origemId === primeiraParcela!.id)).toBe(true)
   })
 
   it('integração agendador diário, rota demo (200/403/404) e isolamento de equipe em mensagens e eventos', async () => {

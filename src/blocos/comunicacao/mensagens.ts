@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import {
   JANELA_DESFAZER_ENVIO_MS,
   LIMITE_TEXTO_MENSAGEM,
@@ -46,6 +46,7 @@ import {
 export const TIPO_EVENTO_MENSAGEM_PREPARADA = 'comunicacao.mensagem_preparada'
 export const TIPO_EVENTO_MENSAGEM_ENVIADA = 'comunicacao.mensagem_enviada'
 export const TIPO_EVENTO_MENSAGEM_DESFEITA = 'comunicacao.mensagem_desfeita'
+export const TIPO_EVENTO_MENSAGEM_DESCARTADA = 'comunicacao.mensagem_descartada'
 
 export type ResultadoServicoMensagens<T> =
   | { ok: true; dados: T }
@@ -359,6 +360,8 @@ export async function listarMensagens(
     const condicoesLista = [...condicoesContagem]
     if (situacao !== 'todas') {
       condicoesLista.push(eq(mensagens.situacao, situacao))
+    } else {
+      condicoesLista.push(inArray(mensagens.situacao, ['preparada', 'enviada']))
     }
 
     const ordenacao =
@@ -506,6 +509,15 @@ export async function marcarMensagemEnviada(
       return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Mensagem não encontrada.' }
     }
 
+    if (atual.situacao === 'descartada') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'CONFLICT',
+        message: 'Esta mensagem não está mais pendente de envio.',
+      }
+    }
+
     if (atual.situacao === 'enviada') {
       const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [atual.pessoaId])
       return {
@@ -539,6 +551,14 @@ export async function marcarMensagemEnviada(
         .limit(1)
       if (!jaEnviada) {
         return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Mensagem não encontrada.' }
+      }
+      if (jaEnviada.situacao !== 'enviada') {
+        return {
+          ok: false,
+          status: 409,
+          code: 'CONFLICT',
+          message: 'Esta mensagem não está mais pendente de envio.',
+        }
       }
       const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [jaEnviada.pessoaId])
       return {
@@ -592,6 +612,15 @@ export async function desfazerEnvioMensagem(
       return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Mensagem não encontrada.' }
     }
 
+    if (atual.situacao === 'descartada') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'CONFLICT',
+        message: 'Esta mensagem não está mais disponível para desfazer o envio.',
+      }
+    }
+
     if (atual.situacao === 'preparada') {
       const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [atual.pessoaId])
       return {
@@ -636,6 +665,14 @@ export async function desfazerEnvioMensagem(
       if (!jaReaberta) {
         return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Mensagem não encontrada.' }
       }
+      if (jaReaberta.situacao !== 'preparada') {
+        return {
+          ok: false,
+          status: 409,
+          code: 'CONFLICT',
+          message: 'Esta mensagem não está mais disponível para desfazer o envio.',
+        }
+      }
       const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [jaReaberta.pessoaId])
       return {
         ok: true,
@@ -661,6 +698,50 @@ export async function desfazerEnvioMensagem(
       dados: montarMensagemDto(reaberta, nomes.get(reaberta.pessoaId) ?? 'Destinatário'),
     }
   })
+}
+
+// Descarta mensagens ainda preparadas (não enviadas) ligadas a uma origem específica,
+// na mesma transação da mudança de estado (por exemplo, baixa, cancelamento ou acordo de cobrança).
+// Mensagens já enviadas permanecem intactas no histórico.
+export async function descartarMensagensPreparadasPorOrigemNoBanco(
+  tx: TransacaoNodePg,
+  contexto: ContextoSessao,
+  origem: { bloco: string; id: string },
+): Promise<number> {
+  const descartadas = await tx
+    .update(mensagens)
+    .set({ situacao: 'descartada' })
+    .where(
+      and(
+        eq(mensagens.espacoId, contexto.espacoId),
+        eq(mensagens.origemBloco, origem.bloco),
+        eq(mensagens.origemId, origem.id),
+        eq(mensagens.situacao, 'preparada'),
+      ),
+    )
+    .returning({
+      id: mensagens.id,
+      pessoaId: mensagens.pessoaId,
+      modeloChave: mensagens.modeloChave,
+      origemBloco: mensagens.origemBloco,
+      canal: mensagens.canal,
+    })
+
+  for (const mensagem of descartadas) {
+    await registrarEvento(tx, contexto, {
+      tipo: TIPO_EVENTO_MENSAGEM_DESCARTADA,
+      pessoaId: mensagem.pessoaId,
+      alvoTipo: 'mensagem',
+      alvoId: mensagem.id,
+      dados: {
+        modeloChave: mensagem.modeloChave,
+        origemBloco: mensagem.origemBloco,
+        canal: mensagem.canal,
+      },
+    })
+  }
+
+  return descartadas.length
 }
 
 const CENARIOS_DEMO_ENVIO = [
