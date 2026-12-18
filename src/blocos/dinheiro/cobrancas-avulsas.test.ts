@@ -184,8 +184,8 @@ describe('bloco dinheiro: cobranças avulsas (DIN.10)', () => {
     expect(linha).toBeDefined()
     expect(linha?.pagadorNome).toBe('Carla Souza')
     expect(cobrancaEhAvulsa(linha!)).toBe(true)
-    expect(mes.dados.resumo.previstoCentavos).toBe(46_200 + 12_000)
-    expect(mes.dados.resumo.emAbertoCentavos).toBe(18_200 + 12_000)
+    expect(mes.dados.resumo.previstoCentavos).toBe(92_200 + 12_000)
+    expect(mes.dados.resumo.emAbertoCentavos).toBe(51_200 + 12_000)
 
     // Evento gravado na mesma transação leva somente IDs, valor, vencimento e tipo (nunca descrição nem nome).
     const eventosGravados = await banco.db

@@ -648,6 +648,9 @@ describe('isolamento e acesso a dinheiro por privado.pode_ver_dinheiro() (DIN.1)
         DEMO_IDS.cobrancaParcelaA1,
         DEMO_IDS.cobrancaParcelaA2,
         DEMO_IDS.cobrancaAvulsaA,
+        DEMO_IDS.cobrancaLembreteAntesA,
+        DEMO_IDS.cobrancaLembreteDepoisA,
+        DEMO_IDS.cobrancaLembretePagaCarlaA,
       ].sort(),
       cobrancasEspacos: [DEMO_IDS.espacoA],
       itens: [
@@ -660,9 +663,16 @@ describe('isolamento e acesso a dinheiro por privado.pode_ver_dinheiro() (DIN.1)
         DEMO_IDS.cobrancaItemParcelaA1,
         DEMO_IDS.cobrancaItemParcelaA2,
         DEMO_IDS.cobrancaItemAvulsaA,
+        DEMO_IDS.cobrancaItemLembreteAntesA,
+        DEMO_IDS.cobrancaItemLembreteDepoisA,
+        DEMO_IDS.cobrancaItemLembretePagaCarlaA,
       ].sort(),
       itensEspacos: [DEMO_IDS.espacoA],
-      recebimentos: [DEMO_IDS.recebimentoPagaA, DEMO_IDS.recebimentoParcialA].sort(),
+      recebimentos: [
+        DEMO_IDS.recebimentoPagaA,
+        DEMO_IDS.recebimentoParcialA,
+        DEMO_IDS.recebimentoLembretePagaCarlaA,
+      ].sort(),
       recebimentosEspacos: [DEMO_IDS.espacoA],
     }
 

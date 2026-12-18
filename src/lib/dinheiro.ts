@@ -1427,3 +1427,21 @@ export function descreverImpactoTrocaOferta(
   }
   return 'Periodicidade diferente: começa um novo ciclo hoje e a cobrança segue o novo vencimento.'
 }
+
+// Lembretes automáticos de pagamento pelo WhatsApp do dono (DIN.15).
+export const DIAS_ANTECEDENCIA_LEMBRETE_ANTES = 3
+export const DIAS_ATRASO_LEMBRETE_DEPOIS = 1
+
+export interface ResumoLembretesPagamentoDto {
+  dataReferencia: string
+  dataVencimentoAntes: string
+  dataVencimentoDepois: string
+  cobrancasAvaliadas: number
+  mensagensCriadas: number
+  mensagensJaExistentes: number
+  lembretesAntesCriados: number
+  lembretesDepoisCriados: number
+  ignoradasSemTelefone: number
+  ignoradasSemTelefoneCobrancasIds: string[]
+  truncado: boolean
+}

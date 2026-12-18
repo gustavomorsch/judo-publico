@@ -4,6 +4,7 @@ import { inicializarCategoriasNoBanco } from './config.ts'
 import { lerConfiguracaoEspacoNoBanco, type ExecutorTarefa, type RotinaAgendada } from '../nucleo/index.ts'
 import { sincronizarAssinaturasPorEventosVinculoNoBanco } from './assinaturas.ts'
 import { gerarCobrancasDoEspacoNoBanco } from './geracao-cobrancas.ts'
+import { prepararLembretesPagamentoDoEspacoNoBanco } from './lembretes-pagamento.ts'
 
 export const TIPO_TAREFA_SINCRONIZAR_ASSINATURAS_VINCULOS =
   'dinheiro.sincronizar_assinaturas_vinculos'
@@ -74,11 +75,34 @@ export const executarGerarContasPagar: ExecutorTarefa = async ({ tx, tarefa, ago
   await gerarContasPagarNoBanco(tx, tarefa.espacoId, { agora })
 }
 
+export const TIPO_TAREFA_PREPARAR_LEMBRETES_PAGAMENTO = 'dinheiro.preparar_lembretes_pagamento'
+
+// Rotina diária (DIN.15): prepara lembretes de pagamento (3 dias antes e 1 dia depois do vencimento) no envio assistido.
+export const rotinaPrepararLembretesPagamento: RotinaAgendada = {
+  nome: TIPO_TAREFA_PREPARAR_LEMBRETES_PAGAMENTO,
+  bloco: 'dinheiro',
+  quando: 'diaria',
+  criarTarefas: (ctx) => [
+    {
+      tipo: TIPO_TAREFA_PREPARAR_LEMBRETES_PAGAMENTO,
+      chaveIdempotencia: `${TIPO_TAREFA_PREPARAR_LEMBRETES_PAGAMENTO}:${ctx.dataLocal}`,
+      dados: {
+        dataLocal: ctx.dataLocal,
+      },
+    },
+  ],
+}
+
+export const executarPrepararLembretesPagamento: ExecutorTarefa = async ({ tx, tarefa, agora }) => {
+  await prepararLembretesPagamentoDoEspacoNoBanco(tx, tarefa.espacoId, { agora })
+}
+
 export const ROTINAS_DINHEIRO: ReadonlyArray<RotinaAgendada> = [
   rotinaSincronizarAssinaturasVinculos,
   rotinaGerarCobrancas,
   rotinaInicializarCategorias,
   rotinaGerarContasPagar,
+  rotinaPrepararLembretesPagamento,
 ]
 
 export const EXECUTORES_DINHEIRO: Readonly<Record<string, ExecutorTarefa>> = {
@@ -86,4 +110,5 @@ export const EXECUTORES_DINHEIRO: Readonly<Record<string, ExecutorTarefa>> = {
   [TIPO_TAREFA_GERAR_COBRANCAS]: executarGerarCobrancas,
   [TIPO_TAREFA_GERAR_CONTAS_PAGAR]: executarGerarContasPagar,
   [TIPO_TAREFA_INICIALIZAR_CATEGORIAS]: executarInicializarCategorias,
+  [TIPO_TAREFA_PREPARAR_LEMBRETES_PAGAMENTO]: executarPrepararLembretesPagamento,
 }

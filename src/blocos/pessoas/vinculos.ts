@@ -1535,6 +1535,42 @@ export async function listarLocaisDosVinculosSistemaNoBanco(
   return resultado
 }
 
+// Consulta em lote o titular (pessoaId e nome) de vínculos do espaço ativo sob app_sistema
+// pela função estreita privado.pessoas_dos_vinculos_sistema(uuid[]), sem conceder SELECT em vinculos/pessoas (DIN.15).
+export async function listarPessoasDosVinculosSistemaNoBanco(
+  tx: TransacaoNodePg,
+  vinculosIds: readonly string[],
+): Promise<Map<string, PessoaDoVinculoResumoBanco>> {
+  const unicos = [...new Set(vinculosIds.filter((id) => id.length > 0))]
+  const resultado = new Map<string, PessoaDoVinculoResumoBanco>()
+  if (unicos.length === 0) return resultado
+
+  const idsSql = sql.join(
+    unicos.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )
+  const res = await tx.execute<{
+    vinculo_id: string
+    pessoa_id: string
+    pessoa_nome: string
+  }>(sql`
+    select
+      vinculo_id::text as vinculo_id,
+      pessoa_id::text as pessoa_id,
+      pessoa_nome
+    from privado.pessoas_dos_vinculos_sistema(array[${idsSql}]::uuid[])
+  `)
+
+  for (const linha of res.rows) {
+    resultado.set(linha.vinculo_id, {
+      vinculoId: linha.vinculo_id,
+      pessoaId: linha.pessoa_id,
+      pessoaNome: linha.pessoa_nome,
+    })
+  }
+  return resultado
+}
+
 export interface VinculoComContextoBanco {
   id: string
   grupoId: string

@@ -206,11 +206,14 @@ export const seedDinheiro: SeedBloco = {
       inicio: string
       competencia_atual: string
       competencia_anterior: string
+      competencia_proximo: string
       competencia_dois_meses: string
       vencimento_pago: string
       vencimento_parcial: string
       vencimento_atraso: string
       vencimento_cancelada: string
+      vencimento_lembrete_antes: string
+      vencimento_lembrete_depois: string
       vencimento_atraso_antigo_original: string
       vencimento_atraso_antigo: string
       vencimento_parcelada_original: string
@@ -240,11 +243,14 @@ export const seedDinheiro: SeedBloco = {
         to_char(hoje - 30, 'YYYY-MM-DD') as inicio,
         to_char(inicio_mes, 'YYYY-MM-DD') as competencia_atual,
         to_char((inicio_mes - interval '1 month')::date, 'YYYY-MM-DD') as competencia_anterior,
+        to_char((inicio_mes + interval '1 month')::date, 'YYYY-MM-DD') as competencia_proximo,
         to_char((inicio_mes - interval '2 months')::date, 'YYYY-MM-DD') as competencia_dois_meses,
         to_char(greatest(inicio_mes, hoje - 20), 'YYYY-MM-DD') as vencimento_pago,
         to_char(least(fim_mes, hoje + 5), 'YYYY-MM-DD') as vencimento_parcial,
         to_char(greatest(inicio_mes, hoje - 9), 'YYYY-MM-DD') as vencimento_atraso,
         to_char(greatest(inicio_mes, hoje - 15), 'YYYY-MM-DD') as vencimento_cancelada,
+        to_char(hoje + 3, 'YYYY-MM-DD') as vencimento_lembrete_antes,
+        to_char(hoje - 1, 'YYYY-MM-DD') as vencimento_lembrete_depois,
         to_char((inicio_mes - interval '25 days')::date, 'YYYY-MM-DD') as vencimento_atraso_antigo_original,
         to_char((inicio_mes - interval '12 days')::date, 'YYYY-MM-DD') as vencimento_atraso_antigo,
         to_char((inicio_mes - interval '18 days')::date, 'YYYY-MM-DD') as vencimento_parcelada_original,
@@ -261,11 +267,14 @@ export const seedDinheiro: SeedBloco = {
       inicio,
       competencia_atual: competenciaAtual,
       competencia_anterior: competenciaAnterior,
+      competencia_proximo: competenciaProximo,
       competencia_dois_meses: competenciaDoisMeses,
       vencimento_pago: vencimentoPago,
       vencimento_parcial: vencimentoParcial,
       vencimento_atraso: vencimentoAtraso,
       vencimento_cancelada: vencimentoCancelada,
+      vencimento_lembrete_antes: vencimentoLembreteAntes,
+      vencimento_lembrete_depois: vencimentoLembreteDepois,
       vencimento_atraso_antigo_original: vencimentoAtrasoAntigoOriginal,
       vencimento_atraso_antigo: vencimentoAtrasoAntigo,
       vencimento_parcelada_original: vencimentoParceladaOriginal,
@@ -485,6 +494,44 @@ export const seedDinheiro: SeedBloco = {
           linkPagamento: null,
           motivoCancelamento: null,
         },
+        // DIN.15: cobranças da Carla calculadas a partir do dia para os lembretes do WhatsApp:
+        // vence em 3 dias (com link de pagamento), vencida há 1 dia (aberta) e vencida há 1 dia (já paga).
+        {
+          id: DEMO_IDS.cobrancaLembreteAntesA,
+          espacoId: DEMO_IDS.espacoA,
+          pagadorId: DEMO_IDS.carlaA,
+          vencimento: vencimentoLembreteAntes,
+          valorTotalCentavos: 18000,
+          situacao: 'aberta',
+          estadoProvedor: null,
+          idExterno: null,
+          linkPagamento: 'https://pag.exemplo.invalid/cobranca-carla-antes',
+          motivoCancelamento: null,
+        },
+        {
+          id: DEMO_IDS.cobrancaLembreteDepoisA,
+          espacoId: DEMO_IDS.espacoA,
+          pagadorId: DEMO_IDS.carlaA,
+          vencimento: vencimentoLembreteDepois,
+          valorTotalCentavos: 15000,
+          situacao: 'aberta',
+          estadoProvedor: null,
+          idExterno: null,
+          linkPagamento: null,
+          motivoCancelamento: null,
+        },
+        {
+          id: DEMO_IDS.cobrancaLembretePagaCarlaA,
+          espacoId: DEMO_IDS.espacoA,
+          pagadorId: DEMO_IDS.carlaA,
+          vencimento: vencimentoLembreteDepois,
+          valorTotalCentavos: 13000,
+          situacao: 'paga',
+          estadoProvedor: null,
+          idExterno: null,
+          linkPagamento: null,
+          motivoCancelamento: null,
+        },
       ])
       .onConflictDoNothing()
 
@@ -604,6 +651,39 @@ export const seedDinheiro: SeedBloco = {
           referenciaId: null,
           valorCentavos: 12000,
         },
+        {
+          id: DEMO_IDS.cobrancaItemLembreteAntesA,
+          espacoId: DEMO_IDS.espacoA,
+          cobrancaId: DEMO_IDS.cobrancaLembreteAntesA,
+          assinaturaId: DEMO_IDS.assinaturaA3,
+          tipo: 'regular',
+          descricao: 'Mensal Sede',
+          competencia: competenciaProximo,
+          motivoAjuste: null,
+          valorCentavos: 18000,
+        },
+        {
+          id: DEMO_IDS.cobrancaItemLembreteDepoisA,
+          espacoId: DEMO_IDS.espacoA,
+          cobrancaId: DEMO_IDS.cobrancaLembreteDepoisA,
+          assinaturaId: DEMO_IDS.assinaturaA3,
+          tipo: 'regular',
+          descricao: 'Mensal Sede',
+          competencia: competenciaAtual,
+          motivoAjuste: null,
+          valorCentavos: 15000,
+        },
+        {
+          id: DEMO_IDS.cobrancaItemLembretePagaCarlaA,
+          espacoId: DEMO_IDS.espacoA,
+          cobrancaId: DEMO_IDS.cobrancaLembretePagaCarlaA,
+          assinaturaId: DEMO_IDS.assinaturaA3,
+          tipo: 'regular',
+          descricao: 'Mensal Sede',
+          competencia: competenciaAnterior,
+          motivoAjuste: null,
+          valorCentavos: 13000,
+        },
       ])
       .onConflictDoNothing()
 
@@ -645,6 +725,18 @@ export const seedDinheiro: SeedBloco = {
           origem: 'manual',
           registradoPor: DEMO_IDS.donoB,
           criadoEm: recebidoHa20Dias,
+        },
+        {
+          id: DEMO_IDS.recebimentoLembretePagaCarlaA,
+          espacoId: DEMO_IDS.espacoA,
+          cobrancaId: DEMO_IDS.cobrancaLembretePagaCarlaA,
+          recebidoEm: recebidoOntem,
+          valorCentavos: 13000,
+          taxaCentavos: 0,
+          forma: 'pix',
+          origem: 'manual',
+          registradoPor: DEMO_IDS.donoA,
+          criadoEm: recebidoOntem,
         },
       ])
       .onConflictDoNothing()

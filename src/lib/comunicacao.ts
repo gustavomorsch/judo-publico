@@ -191,6 +191,8 @@ export function validarTextoModelo(
 }
 
 const PADRAO_PLACEHOLDER = /\{\{([a-z][a-z0-9_]*)\}\}/g
+const PADRAO_LINHA_LINK_SOZINHO = /^[ \t]*(?:[^.\n!?]{0,40}:[ \t]*)?\{\{link\}\}[ \t]*(?:\r?\n)?/gm
+const PADRAO_LINK_INLINE = /\{\{link\}\}/g
 
 // Substituição em passagem única e texto simples, sem reinterpretar valores preenchidos.
 export function renderizarTextoModelo(
@@ -202,6 +204,47 @@ export function renderizarTextoModelo(
     const valor = valores[chave as VariavelModeloMensagem]
     return typeof valor === 'string' ? valor : ''
   })
+}
+
+// Renderiza modelos onde {{link}} é opcional (ex.: lembrete_antes e lembrete_depois):
+// - com link preenchido: substitui {{link}} onde o modelo colocou; se o modelo não menciona {{link}},
+//   anexa ao final ("Link para pagamento: <url>") sem alterar modelos salvos no banco;
+// - sem link: remove linha exclusiva ou placeholder {{link}} sem deixar texto quebrado nem espaço solto.
+export function renderizarTextoModeloComLinkOpcional(
+  textoModelo: string,
+  valores: ValoresVariaveisModelo,
+  opcoes?: { anexarLinkSeAusente?: boolean },
+): string {
+  const linkLimpo = valores.link?.trim() ?? ''
+  const modeloUsaLink = textoModelo.includes('{{link}}')
+
+  if (linkLimpo) {
+    const renderizado = renderizarTextoModelo(textoModelo, {
+      ...valores,
+      link: linkLimpo,
+    }).trim()
+    if (!modeloUsaLink && opcoes?.anexarLinkSeAusente !== false) {
+      return `${renderizado}\nLink para pagamento: ${linkLimpo}`
+    }
+    return renderizado
+  }
+
+  let textoSemLink = textoModelo
+  if (modeloUsaLink) {
+    textoSemLink = textoSemLink
+      .replace(PADRAO_LINHA_LINK_SOZINHO, '')
+      .replace(/\(\s*\{\{link\}\}\s*\)/g, '')
+      .replace(PADRAO_LINK_INLINE, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/[ \t]+([.,!?;:])/g, '$1')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+  }
+
+  return renderizarTextoModelo(textoSemLink, {
+    ...valores,
+    link: '',
+  }).trim()
 }
 
 export function gerarPreviaModeloMensagem(texto: string, t: FuncaoTradutorTermos): string {

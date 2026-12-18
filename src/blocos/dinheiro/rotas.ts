@@ -29,6 +29,7 @@ import {
   registrarRecebimento,
 } from './cobrancas.ts'
 import { gerarCobrancasDoEspacoNoBanco } from './geracao-cobrancas.ts'
+import { prepararLembretesPagamentoDoEspacoNoBanco } from './lembretes-pagamento.ts'
 import {
   atualizarPausa,
   atualizarRegraPeriodo,
@@ -65,6 +66,7 @@ import {
   esquemaCriarPausa,
   esquemaCriarRegraPeriodo,
   esquemaDemoGerarCobrancas,
+  esquemaDemoPrepararLembretes,
   esquemaDemoTrocarPlanoAssinatura,
   esquemaListarAssinaturasPessoaQuery,
   esquemaListarCobrancasMesQuery,
@@ -1013,6 +1015,62 @@ export function criarRotasDemoCobrancas(dependencias: {
       registrarErroSemDadoPessoal('/api/demo/cobrancas/gerar', erro, contexto)
       return c.json(
         { error: { code: 'INTERNAL', message: 'Não foi possível gerar as cobranças no momento.' } },
+        500,
+      )
+    }
+  })
+
+  // Rota de demonstração (somente desenvolvimento e teste, DIN.15): dispara a rotina de lembretes com data opcional.
+  rotas.post('/lembretes', exigirPapel('dono'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    const texto = await c.req.text()
+    let corpoBruto: unknown = {}
+    if (texto.trim().length > 0) {
+      try {
+        corpoBruto = JSON.parse(texto)
+      } catch {
+        return c.json(
+          {
+            error: {
+              code: 'VALIDATION_FAILED',
+              message: 'Corpo JSON inválido.',
+            },
+          },
+          400,
+        )
+      }
+    }
+
+    const validado = esquemaDemoPrepararLembretes.safeParse(corpoBruto)
+    if (!validado.success) {
+      return c.json(
+        {
+          error: {
+            code: 'VALIDATION_FAILED',
+            message: validado.error.issues[0]?.message || 'Verifique os dados informados.',
+            details: formatarDetalhes(validado.error.issues),
+          },
+        },
+        400,
+      )
+    }
+
+    try {
+      const resumo = await dependencias.executarTransacaoSistema(
+        c.env,
+        contexto.espacoId,
+        (tx) =>
+          prepararLembretesPagamentoDoEspacoNoBanco(tx, contexto.espacoId, {
+            agora: obterAgora(),
+            dataReferencia: validado.data.data,
+          }),
+      )
+      return c.json({ lembretes: resumo }, 200)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/demo/cobrancas/lembretes', erro, contexto)
+      return c.json(
+        { error: { code: 'INTERNAL', message: 'Não foi possível preparar os lembretes no momento.' } },
         500,
       )
     }

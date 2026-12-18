@@ -560,12 +560,13 @@ describe('bloco dinheiro: cobranças e pagamentos (DIN.6)', () => {
     const antesEspaco = await obterTotalEmAberto(executar, DONO_A, { agora: AGORA_BASE })
     expect(antesEspaco.ok).toBe(true)
     if (!antesEspaco.ok) return
-    // Seed de A tem parcial (faltam R$ 62,00) + atraso Carla (R$ 120,00) + atraso antigo Marina (R$ 324,00)
-    // + 2 parcelas futuras (R$ 100,00 cada) + cobrança avulsa futura Judogi (R$ 120,00) = R$ 826,00 em aberto e R$ 444,00 em atraso.
-    expect(antesEspaco.dados.totalEmAbertoCentavos).toBe(82600)
-    expect(antesEspaco.dados.quantidadeEmAberto).toBe(6)
-    expect(antesEspaco.dados.totalEmAtrasoCentavos).toBe(44400)
-    expect(antesEspaco.dados.quantidadeEmAtraso).toBe(2)
+    // Seed de A tem parcial (faltam R$ 62,00) + atraso Carla (R$ 120,00) + lembretes Carla (R$ 180,00 a vencer + R$ 150,00 vencida)
+    // + atraso antigo Marina (R$ 324,00) + 2 parcelas futuras (R$ 100,00 cada) + cobrança avulsa futura Judogi (R$ 120,00)
+    // = R$ 1.156,00 em aberto e R$ 594,00 em atraso.
+    expect(antesEspaco.dados.totalEmAbertoCentavos).toBe(115600)
+    expect(antesEspaco.dados.quantidadeEmAberto).toBe(8)
+    expect(antesEspaco.dados.totalEmAtrasoCentavos).toBe(59400)
+    expect(antesEspaco.dados.quantidadeEmAtraso).toBe(3)
 
     const antesCarla = await obterTotalEmAberto(executar, DONO_A, {
       pagadorId: DEMO_IDS.carlaA,
@@ -573,7 +574,7 @@ describe('bloco dinheiro: cobranças e pagamentos (DIN.6)', () => {
     })
     expect(antesCarla.ok).toBe(true)
     if (!antesCarla.ok) return
-    expect(antesCarla.dados.totalEmAbertoCentavos).toBe(18200)
+    expect(antesCarla.dados.totalEmAbertoCentavos).toBe(51200)
 
     // Cancela a cobrança aberta em atraso (R$ 120,00).
     const cancelada = await cancelarCobranca(
@@ -591,14 +592,14 @@ describe('bloco dinheiro: cobranças e pagamentos (DIN.6)', () => {
     expect(cancelada.dados.diasAtraso).toBe(0)
     expect(cancelada.dados.emAtraso).toBe(false)
 
-    // Total em aberto cai exatamente R$ 120,00 -> sobram R$ 706,00 em aberto e R$ 324,00 em atraso.
+    // Total em aberto cai exatamente R$ 120,00 -> sobram R$ 1.036,00 em aberto e R$ 474,00 em atraso.
     const depoisEspaco = await obterTotalEmAberto(executar, DONO_A, { agora: AGORA_BASE })
     expect(depoisEspaco.ok).toBe(true)
     if (!depoisEspaco.ok) return
-    expect(depoisEspaco.dados.totalEmAbertoCentavos).toBe(70600)
-    expect(depoisEspaco.dados.quantidadeEmAberto).toBe(5)
-    expect(depoisEspaco.dados.totalEmAtrasoCentavos).toBe(32400)
-    expect(depoisEspaco.dados.quantidadeEmAtraso).toBe(1)
+    expect(depoisEspaco.dados.totalEmAbertoCentavos).toBe(103600)
+    expect(depoisEspaco.dados.quantidadeEmAberto).toBe(7)
+    expect(depoisEspaco.dados.totalEmAtrasoCentavos).toBe(47400)
+    expect(depoisEspaco.dados.quantidadeEmAtraso).toBe(2)
 
     // Evento de cancelamento registra o motivo fechado no histórico.
     const eventosCancelamento = await banco.db

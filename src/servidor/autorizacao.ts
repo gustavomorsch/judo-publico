@@ -183,6 +183,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'GET /api/demo/cobrancas/:id': { bloco: 'dinheiro', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'POST /api/demo/cobrancas': { bloco: 'dinheiro', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'POST /api/demo/cobrancas/gerar': { bloco: 'dinheiro', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
+  'POST /api/demo/cobrancas/lembretes': { bloco: 'dinheiro', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'POST /api/demo/cobrancas/:id/recebimentos': { bloco: 'dinheiro', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'POST /api/demo/cobrancas/:id/cancelar': { bloco: 'dinheiro', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'GET /api/agenda/semana': { bloco: 'agenda', papelMinimo: 'equipe' },

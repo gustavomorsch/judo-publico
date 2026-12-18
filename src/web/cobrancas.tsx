@@ -616,6 +616,12 @@ export default function TelaCobrancas({ espaco }: { espaco: EspacoUsuario }) {
             </Button>
           ) : null}
           <Link
+            to="/cobrancas/lembretes"
+            className="inline-flex min-h-11 items-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium text-foreground underline-offset-4 hover:bg-accent hover:text-accent-foreground"
+          >
+            Lembretes de hoje
+          </Link>
+          <Link
             to="/cobrancas/atrasos"
             className="inline-flex min-h-11 items-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium text-foreground underline-offset-4 hover:bg-accent hover:text-accent-foreground"
           >

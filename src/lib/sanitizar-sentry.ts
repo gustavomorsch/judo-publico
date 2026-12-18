@@ -107,6 +107,7 @@ const TIPOS_TAREFA_PERMITIDOS = new Set([
   'dinheiro.sincronizar_assinaturas_vinculos',
   'dinheiro.gerar_cobrancas',
   'dinheiro.gerar_contas_pagar',
+  'dinheiro.preparar_lembretes_pagamento',
 ])
 const MEDIDAS_PERMITIDAS = new Set(['cloudflare_workers_requisicoes_dia'])
 const SDKS_PERMITIDOS = new Set([
@@ -171,7 +172,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'links-aceite',
   'equipe', 'alocacoes',
   'dinheiro', 'ofertas', 'precos', 'descontos', 'assinaturas', 'sincronizar', 'a-cobrar', 'vinculo',
-  'cobrancas', 'recebimentos', 'em-aberto', 'gerar', 'atrasos', 'acordos', 'avulsas',
+  'cobrancas', 'recebimentos', 'em-aberto', 'gerar', 'lembretes', 'atrasos', 'acordos', 'avulsas',
   'regras-periodo', 'pausas', 'ferias-e-pausas', 'categorias', 'lancamentos', 'contas-pagar', 'pagamentos', 'recorrencia',
   'ordem',
   'agenda',
