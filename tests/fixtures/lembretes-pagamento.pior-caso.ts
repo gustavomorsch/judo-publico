@@ -53,7 +53,7 @@ export const CENARIOS_LEMBRETES_PIOR_CASO: Readonly<
         destinatarioNome: 'Maria Aparecida dos Santos Albuquerque de Oliveira',
         telefone: '+5521998765432',
         textoFinal:
-          'Oi, Maria! Passando para lembrar que a mensalidade de José Carlos da Silva Filho e João Pedro de Souza Júnior (R$ 12.500.000,00) vence dia 01/01/2027. Qualquer dúvida, fale com a Academia Comércio de Materiais de Construção Irmãos Albuquerque Ltda. ME.\nLink para pagamento: https://pagamentos.empresa.example/cobrancas/2027/01/referencia-muito-longa-sem-espacos-019a0000-0000-7000-8000-00000000184b?origem=whatsapp&token=abc123def456ghi789jkl012',
+          'Oi, Maria! Passando para lembrar que a mensalidade de José Carlos da Silva Filho e João Pedro de Souza Júnior (R$ 12.500.000,00) vence dia 01/01/2027. Qualquer dúvida, fale com a Academia Comércio de Materiais de Construção Irmãos Albuquerque Ltda. ME.\nLink para pagamento: https://pagamentos.empresa.example/cobrancas/2027/01/referencia-muito-longa-sem-espacos-019a0000-0000-7000-8000-00000000184b?origem=whatsapp&ref=pior-caso-sem-espacos',
       }),
       criarLembrete({
         id: 'lembrete-pior-2',
