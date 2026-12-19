@@ -177,8 +177,8 @@ describe('telas /rahz/rotinas e /configuracoes/automacoes (AUT.1)', () => {
         'Academia de Judô Infantil Metropolitana Conceição de Albuquerque e Silva',
       ),
     ).toBeVisible()
-    expect(screen.getByText('1 falha na semana')).toBeVisible()
-    expect(screen.getByText('Nenhuma falha na semana')).toBeVisible()
+    expect(screen.getByText('1 falha em aberto na semana')).toBeVisible()
+    expect(screen.getByText('Nenhuma falha em aberto na semana')).toBeVisible()
     expect(screen.getByText('Erro: CONEXAO_BANCO_ERRO')).toBeVisible()
 
     // Tocar em "Tentar de novo" na tarefa desistiu

@@ -217,7 +217,7 @@ export function formatarUltimaExecucaoRotina(
 
 export function formatarFalhasSemana(quantidade: number): string {
   const normalizada = Number.isFinite(quantidade) && quantidade > 0 ? Math.trunc(quantidade) : 0
-  if (normalizada === 0) return 'Nenhuma falha na semana'
-  if (normalizada === 1) return '1 falha na semana'
-  return `${normalizada.toLocaleString('pt-BR')} falhas na semana`
+  if (normalizada === 0) return 'Nenhuma falha em aberto na semana'
+  if (normalizada === 1) return '1 falha em aberto na semana'
+  return `${normalizada.toLocaleString('pt-BR')} falhas em aberto na semana`
 }

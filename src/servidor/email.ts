@@ -173,7 +173,7 @@ export function montarConteudoEmailFalhasRotinas(opcoes: {
   const diaBr = formatarDiaIsoParaBr(opcoes.diaReferencia)
   const total = opcoes.itens.length
   const prefixoAssunto = opcoes.simulacao ? '[SIMULAÇÃO DE TESTE] ' : ''
-  const assunto = `${prefixoAssunto}Rotinas com falha em ${diaBr}: ${total} ${total === 1 ? 'tarefa desistiu' : 'tarefas desistiram'}`
+  const assunto = `${prefixoAssunto}Tarefas em desistiu em ${diaBr}: ${total}`
   const avisoSimulacao = opcoes.simulacao
     ? 'AVISO: este e-mail foi gerado em ambiente de teste.\n\n'
     : ''
@@ -190,7 +190,7 @@ export function montarConteudoEmailFalhasRotinas(opcoes: {
   )
 
   const texto = [
-    `${avisoSimulacao}Resumo diário das rotinas que chegaram à situação "desistiu" (${diaBr}):`,
+    `${avisoSimulacao}Resumo diário das tarefas atualmente em "desistiu" em ${diaBr} (inclui pendências abertas de dias anteriores):`,
     '',
     ...blocosItens,
     '',

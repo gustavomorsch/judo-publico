@@ -236,11 +236,11 @@ describe('helpers puros de automações (AUT.1)', () => {
     )
   })
 
-  it('formata falhas da semana com singular, plural e separador brasileiro', () => {
-    expect(formatarFalhasSemana(0)).toBe('Nenhuma falha na semana')
-    expect(formatarFalhasSemana(1)).toBe('1 falha na semana')
-    expect(formatarFalhasSemana(3)).toBe('3 falhas na semana')
-    expect(formatarFalhasSemana(1250)).toBe('1.250 falhas na semana')
+  it('formata falhas em aberto na semana com singular, plural e separador brasileiro', () => {
+    expect(formatarFalhasSemana(0)).toBe('Nenhuma falha em aberto na semana')
+    expect(formatarFalhasSemana(1)).toBe('1 falha em aberto na semana')
+    expect(formatarFalhasSemana(3)).toBe('3 falhas em aberto na semana')
+    expect(formatarFalhasSemana(1250)).toBe('1.250 falhas em aberto na semana')
   })
 })
 
@@ -442,7 +442,12 @@ describe('AUT.1: registro de rotinas, visão Rahz, Configurações > Automaçõe
     )
     expect(emails[0]?.body.to).toEqual([EMAIL_ALERTAS_SINTETICO])
 
+    expect(emails[0]?.body.subject).toBe('Tarefas em desistiu em 18/12/2026: 2')
+
     const textoEmail = String(emails[0]?.body.text ?? '')
+    expect(textoEmail).toContain(
+      'Resumo diário das tarefas atualmente em "desistiu" em 18/12/2026 (inclui pendências abertas de dias anteriores):',
+    )
     expect(textoEmail).toContain('Judô Exemplo')
     expect(textoEmail).toContain('Judô Filial Demo')
     expect(textoEmail).toContain('Gerar contas a pagar')
@@ -496,12 +501,15 @@ describe('AUT.1: registro de rotinas, visão Rahz, Configurações > Automaçõe
     ])
 
     // Virada para o dia seguinte em SP (19/12 06:00 BRT = 09:00 UTC) com falha no Resend -> retoma depois com mesmo Idempotency-Key.
+    // Confirma também que uma tarefa antiga (de 18/12) ainda em "desistiu" aparece no e-mail de 19/12 com seu momento original.
     const dia2 = new Date('2026-12-19T09:00:00.000Z')
     let tentativaDia2 = 0
     const chavesDia2: string[] = []
+    const corposDia2: Array<{ subject?: string; text?: string }> = []
     const fetchFalhaDepoisOk = async (_url: string, init?: RequestInit) => {
       tentativaDia2 += 1
       chavesDia2.push(((init?.headers ?? {}) as Record<string, string>)['Idempotency-Key'] ?? '')
+      corposDia2.push(JSON.parse(String(init?.body ?? '{}')) as { subject?: string; text?: string })
       if (tentativaDia2 === 1) return new Response('erro temporario', { status: 503 })
       return new Response(JSON.stringify({ id: 'resend_aut1_dia2' }), { status: 200 })
     }
@@ -532,6 +540,14 @@ describe('AUT.1: registro de rotinas, visão Rahz, Configurações > Automaçõe
       'operacao:falhas_rotinas_dia:2026-12-19',
       'operacao:falhas_rotinas_dia:2026-12-19',
     ])
+    const emailDia2 = corposDia2[1]
+    expect(emailDia2?.subject).toBe('Tarefas em desistiu em 19/12/2026: 2')
+    expect(emailDia2?.text).toContain(
+      'Resumo diário das tarefas atualmente em "desistiu" em 19/12/2026 (inclui pendências abertas de dias anteriores):',
+    )
+    expect(emailDia2?.text).toContain(DEMO_IDS.tarefaDesistiuA)
+    expect(emailDia2?.text).toContain(tarefaDesistiuBId)
+    expect(emailDia2?.text).toContain('Momento: 18/12/2026 11:00')
 
     // Sem tarefas em desistiu em um novo dia: não cria alerta nem envia e-mail.
     await banco.db
@@ -809,6 +825,72 @@ describe('AUT.1: registro de rotinas, visão Rahz, Configurações > Automaçõe
       { agora },
     )
     expect(resSemVinculo.ok).toBe(true)
+
+    // 6. "Tentar de novo" também aceita tarefa em "falhou", voltando para pendente com tentativas 0 e a mesma chave_idempotencia.
+    const tarefaFalhouId = gerarId()
+    const chaveFalhou = `${TIPO_TAREFA_GERAR_CONTAS_PAGAR}:2026-12-25-falhou-retry`
+    const proximaFutura = new Date(agora.getTime() + 60 * 60 * 1000)
+    await banco.db.insert(tarefas).values({
+      id: tarefaFalhouId,
+      espacoId: DEMO_IDS.espacoA,
+      tipo: TIPO_TAREFA_GERAR_CONTAS_PAGAR,
+      chaveIdempotencia: chaveFalhou,
+      dados: { dataLocal: '2026-12-25' },
+      situacao: 'falhou',
+      tentativas: 2,
+      ultimoErro: 'ERRO_REDE_TEMPORARIO',
+      proximaTentativaEm: proximaFutura,
+      criadoEm: agora,
+      atualizadoEm: agora,
+      concluidaEm: null,
+    })
+
+    const resRetryFalhou = await app.fetch(
+      new Request(`http://localhost/api/rahz/rotinas/tarefas/${tarefaFalhouId}/tentar-novamente`, {
+        method: 'POST',
+        headers: { Cookie: cookieOperador },
+      }),
+      env,
+    )
+    expect(resRetryFalhou.status).toBe(200)
+    const corpoRetryFalhou = (await resRetryFalhou.json()) as {
+      tarefa: {
+        id: string
+        situacao: string
+        tentativas: number
+        chaveIdempotencia: string
+        proximaTentativaEm: string
+      }
+    }
+    expect(corpoRetryFalhou.tarefa).toMatchObject({
+      id: tarefaFalhouId,
+      situacao: 'pendente',
+      tentativas: 0,
+      chaveIdempotencia: chaveFalhou,
+      proximaTentativaEm: agora.toISOString(),
+    })
+
+    const [tarefaFalhouDepois] = await banco.db
+      .select()
+      .from(tarefas)
+      .where(eq(tarefas.id, tarefaFalhouId))
+    expect(tarefaFalhouDepois).toMatchObject({
+      situacao: 'pendente',
+      tentativas: 0,
+      chaveIdempotencia: chaveFalhou,
+      ultimoErro: null,
+      concluidaEm: null,
+    })
+
+    const eventosFalhou = await banco.db
+      .select()
+      .from(eventos)
+      .where(and(eq(eventos.alvoId, tarefaFalhouId), eq(eventos.tipo, TIPO_EVENTO_TAREFA_REENFILEIRADA)))
+    expect(eventosFalhou).toHaveLength(1)
+    expect(eventosFalhou[0]?.dados).toMatchObject({
+      situacaoAnterior: 'falhou',
+      chaveIdempotencia: chaveFalhou,
+    })
   })
 
   it('CA4: dono vê em GET /api/automacoes/rotinas "Gerar mensalidades" com última execução do espaço ativo, equipe recebe 403 e isolamento entre espaços é mantido', async () => {

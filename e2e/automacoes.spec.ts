@@ -213,7 +213,7 @@ test('AUT.1: operador vê /rahz/rotinas, dispara resumo e usa Tentar de novo; do
     await expect(pageOp.getByRole('heading', { name: 'Rotinas da Rahz' })).toBeVisible()
     await expect(pageOp.getByRole('heading', { name: 'Judô Exemplo' })).toBeVisible()
     await expect(pageOp.getByRole('heading', { name: 'Judô Filial Demo' })).toBeVisible()
-    await expect(pageOp.getByText('1 falha na semana')).toBeVisible()
+    await expect(pageOp.getByText('1 falha em aberto na semana')).toBeVisible()
     await expect(pageOp.getByText('Erro: CONEXAO_BANCO_ERRO')).toBeVisible()
 
     // Sem rolagem horizontal em 375 px.

@@ -47,7 +47,6 @@ export interface TarefaDesistidaResumo {
   espacoFuso: string
   tipo: string
   rotinaNome: string
-  chaveIdempotencia: string
   tentativas: number
   ultimoErro: string
   momentoEm: string
@@ -455,7 +454,6 @@ interface LinhaTarefaDesistidaSistemaSql {
   espaco_pacote_id: string
   espaco_dicionario: unknown
   tipo: string
-  chave_idempotencia: string
   tentativas: number
   ultimo_erro: string | null
   concluida_em: string | null
@@ -476,7 +474,6 @@ export async function listarTarefasDesistiramSistemaNoBanco(
       espaco_pacote_id,
       espaco_dicionario,
       tipo,
-      chave_idempotencia,
       tentativas,
       ultimo_erro,
       to_char(concluida_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as concluida_em,
@@ -496,7 +493,6 @@ export async function listarTarefasDesistiramSistemaNoBanco(
       espacoFuso: linha.espaco_fuso,
       tipo: linha.tipo,
       rotinaNome: resolverNomeRotina(linha.tipo, t),
-      chaveIdempotencia: linha.chave_idempotencia,
       tentativas: Number(linha.tentativas),
       ultimoErro: linha.ultimo_erro ?? 'ERRO_DESCONHECIDO',
       momentoEm: linha.concluida_em ?? linha.atualizado_em,

@@ -4,7 +4,16 @@ import { DEMO_IDS, semearEspacosDemo } from '../../scripts/seed-demo.ts'
 import { compromissos, grupos } from '../../src/blocos/agenda'
 import { mensagens, modelosMensagem } from '../../src/blocos/comunicacao'
 import { assinaturas, cobrancaItens, cobrancas, ofertas, pausas, recebimentos, regrasPeriodo } from '../../src/blocos/dinheiro'
-import { alertasOperacao, avisosRecebidos, espacos, gerarId, tarefas, TIPO_TAREFA_BATIMENTO } from '../../src/blocos/nucleo'
+import {
+  alertasOperacao,
+  authUsers,
+  avisosRecebidos,
+  espacos,
+  gerarId,
+  membros,
+  tarefas,
+  TIPO_TAREFA_BATIMENTO,
+} from '../../src/blocos/nucleo'
 import { extrairCodigoErroBanco } from '../../src/servidor/banco'
 import {
   comTransacaoNoBanco,
@@ -1089,8 +1098,52 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       expect(fn.exec_publico).toBe(false)
     }
 
-    // Dono e equipe recebem 42501 nas funções de operador e de sistema.
-    for (const contexto of [CENARIO_DEMO.donoA, CENARIO_DEMO.equipeA]) {
+    // Cria usuário membro dos dois espaços (A e B) que não está em privado.operadores_rahz.
+    const membroAmbosNaoOperadorId = gerarId()
+    await banco.db.insert(authUsers).values({
+      id: membroAmbosNaoOperadorId,
+      name: 'Membro Ambos Sem Operador',
+      email: 'membro-ambos-nao-operador@demo.example',
+      emailVerified: true,
+    })
+    await banco.db.insert(membros).values([
+      {
+        espacoId: DEMO_IDS.espacoA,
+        usuarioId: membroAmbosNaoOperadorId,
+        nome: 'Membro Ambos Sem Operador',
+        papel: 'rahz',
+      },
+      {
+        espacoId: DEMO_IDS.espacoB,
+        usuarioId: membroAmbosNaoOperadorId,
+        nome: 'Membro Ambos Sem Operador',
+        papel: 'rahz',
+      },
+    ])
+
+    const [tarefaAntes] = await banco.db
+      .select({
+        situacao: tarefas.situacao,
+        tentativas: tarefas.tentativas,
+        ultimoErro: tarefas.ultimoErro,
+      })
+      .from(tarefas)
+      .where(eq(tarefas.id, DEMO_IDS.tarefaDesistiuA))
+    expect(tarefaAntes).toEqual({
+      situacao: 'desistiu',
+      tentativas: 4,
+      ultimoErro: 'CONEXAO_BANCO_ERRO',
+    })
+
+    // Dono A, equipe A, dono B e membro dos dois espaços (não operador) recebem 42501 nas funções de operador e de sistema.
+    const contextosNaoOperadores = [
+      CENARIO_DEMO.donoA,
+      CENARIO_DEMO.equipeA,
+      CENARIO_DEMO.donoB,
+      { usuarioId: membroAmbosNaoOperadorId, espacoId: DEMO_IDS.espacoA, papel: 'rahz' as const },
+      { usuarioId: membroAmbosNaoOperadorId, espacoId: DEMO_IDS.espacoB, papel: 'rahz' as const },
+    ]
+    for (const contexto of contextosNaoOperadores) {
       await esperarErroPg(
         () =>
           comTransacaoNoBanco(banco!.db, contexto, (tx) =>
@@ -1129,6 +1182,17 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         '42501',
       )
     }
+
+    // A tarefa não mudou de situação após todas as tentativas não autorizadas de reenvio.
+    const [tarefaDepois] = await banco.db
+      .select({
+        situacao: tarefas.situacao,
+        tentativas: tarefas.tentativas,
+        ultimoErro: tarefas.ultimoErro,
+      })
+      .from(tarefas)
+      .where(eq(tarefas.id, DEMO_IDS.tarefaDesistiuA))
+    expect(tarefaDepois).toEqual(tarefaAntes)
 
     // app_sistema, app_auth e app_publico recebem 42501 nas funções de operador.
     await esperarErroPg(

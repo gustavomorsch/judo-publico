@@ -2,13 +2,13 @@
 
 - **Data:** 2026-12-18
 - **Card:** AUT.1 (`t_d547ecdb`), bloco `automacoes`
-- **Status:** Implementado localmente, aguardando revisão independente
+- **Status:** Implementado localmente, corrigido após 1ª revisão local, aguardando 2ª revisão independente
 - **Superfície sensível:** Papel (operador global da Rahz e restrição de equipe), envio de e-mail diário de falhas, leitura entre espaços de `public.tarefas`, reenvio de tarefa com `UPDATE` via função `SECURITY DEFINER` e migration `0116`.
 - **Relacionadas:** FUN.8 (`agendador.ts` e `public.tarefas`), FUN.11 (`monitoramento-consumo.ts` e `privado.alertas_operacao`), NUC.5 (`2026-11-27-criar-espaco.md`), NUC.9 (`2026-11-28-acesso-de-suporte.md`), DIN.7 (`2026-12-06-gerar-cobrancas.md`), DIN.13 (`2026-12-14-contas-a-pagar.md`).
 
 ## 1. Contexto
 
-O card AUT.1 implementa AUT-05 (V1) e a base de AUT-04 e AUT-07: toda rotina que o sistema executa fica visível no registro, a Rahz acompanha por espaço a última execução e as falhas da semana em `/rahz/rotinas` com a ação "Tentar de novo", recebe no mesmo dia um resumo diário por e-mail quando alguma tarefa chega a `desistiu`, e o dono consulta em `Configurações > Automações` a lista das rotinas do próprio espaço e a última execução de cada uma, em modo somente leitura.
+O card AUT.1 implementa AUT-05 (V1) e a base de AUT-04 e AUT-07: toda rotina que o sistema executa fica visível no registro, a Rahz acompanha por espaço a última execução e as falhas em aberto da semana em `/rahz/rotinas` com a ação "Tentar de novo", recebe um e-mail diário de resumo com todas as tarefas atualmente em `desistiu` (enviado na primeira rodada do agendador do dia em que houver pendência, incluindo desistências abertas de dias anteriores), e o dono consulta em `Configurações > Automações` a lista das rotinas do próprio espaço e a última execução de cada uma, em modo somente leitura.
 
 ## 2. Decisões tomadas
 
@@ -24,7 +24,7 @@ O card AUT.1 implementa AUT-05 (V1) e a base de AUT-04 e AUT-07: toda rotina que
   - `privado.resumo_tarefas_operador(p_agora timestamptz)` (agregação única por `(espaco_id, tipo)` com `falhas_semana` calculado nos últimos 7 dias corridos no fuso de cada espaço, usando `((p_agora AT TIME ZONE fuso)::date - 6)::timestamp AT TIME ZONE fuso`, evitando erro em virada de dia UTC);
   - `privado.listar_tarefas_falhas_operador(p_limite integer)` (até 200 tarefas em `desistiu` ou `falhou`, sem ler `dados`).
 - **Leitura e reserva de alertas para o resumo diário (`app_sistema`):**
-  - `privado.listar_tarefas_desistiram_sistema(p_limite integer)` com `SECURITY DEFINER`, `SET search_path = ''` e `EXECUTE` exclusivo para `app_sistema`, retornando somente dados do espaço e metadados da tarefa (`ultimo_erro` já sanitizado pela constraint `^[A-Z0-9_.:-]+$`);
+  - `privado.listar_tarefas_desistiram_sistema(p_limite integer)` com `SECURITY DEFINER`, `SET search_path = ''` e `EXECUTE` exclusivo para `app_sistema`, retornando somente dados do espaço e metadados usados no e-mail (`ultimo_erro` já sanitizado pela constraint `^[A-Z0-9_.:-]+$`, sem `chave_idempotencia` nem `dados`);
   - `privado.reservar_alertas_operacao_por_medida(p_medida, p_agora, p_limite, p_expiracao)` e atualização compatível de `privado.reservar_alertas_operacao_pendentes(p_agora, p_limite, p_expiracao)` para filtrar por `medida = 'cloudflare_workers_requisicoes_dia'`, permitindo reaproveitar `privado.alertas_operacao` sem interferir nos alertas de consumo da FUN.11.
 
 ### 2.2 Bloco `src/blocos/automacoes` sem alterar `espacos.blocos_ligados`
@@ -36,7 +36,7 @@ O card AUT.1 implementa AUT-05 (V1) e a base de AUT-04 e AUT-07: toda rotina que
 
 - Reaproveita a fila operacional `privado.alertas_operacao` (`conta_id = 'operacao-rahz'`, `medida = 'falhas_rotinas_dia'`), o remetente `EMAIL_REMETENTE`, o destinatário `EMAIL_ALERTAS_OPERACAO` e a chave `RESEND_API_KEY` da FUN.11, sem criar variável de ambiente nova.
 - Chave de idempotência: `operacao:falhas_rotinas_dia:<AAAA-MM-DD>` no fuso `America/Sao_Paulo`, garantindo no máximo 1 e-mail de resumo por dia e repassando o mesmo valor no cabeçalho `Idempotency-Key` do Resend.
-- Roda ao final de cada rodada do agendador (`executarRodadaAgendadorNoBanco`) quando as variáveis de e-mail operacional estão configuradas, para garantir aviso no mesmo dia tanto em rotinas diárias (06:00) quanto horárias (7h às 22h), além do disparo manual idempotente em `POST /api/rahz/rotinas/resumo-diario`.
+- Roda ao final de cada rodada do agendador (`executarRodadaAgendadorNoBanco`) quando as variáveis de e-mail operacional estão configuradas, além do disparo manual idempotente em `POST /api/rahz/rotinas/resumo-diario`. O envio acontece na primeira rodada do dia em que existir alguma tarefa em `desistiu` e lista todas as tarefas atualmente em `desistiu` no momento do envio (inclusive pendências ainda abertas de dias anteriores, cada uma com seu momento original de desistência). Uma tarefa que chegue a `desistiu` depois do envio daquele dia só entra no e-mail do dia seguinte, ficando visível imediatamente em `/rahz/rotinas`.
 - O envio HTTP ao Resend ocorre sempre fora da transação do banco. Se falhar, retenta em 5 min, 30 min e 2 h (até 4 tentativas) mantendo a mesma `Idempotency-Key`.
 - O corpo em texto puro lista apenas nome/ID do espaço, nome/tipo da rotina, código de erro sanitizado, ID da tarefa, tentativas e data/hora no fuso do espaço (zero nome, e-mail ou telefone de pessoas).
 
@@ -61,8 +61,8 @@ O card AUT.1 implementa AUT-05 (V1) e a base de AUT-04 e AUT-07: toda rotina que
 
 1. **Migration aditiva `0116_funcoes_automacoes.sql`:** o texto original do card não previa migration, porém a leitura entre espaços e o `UPDATE` de "Tentar de novo" em `public.tarefas` (onde `app_usuario` tem apenas `SELECT` no espaço ativo) exigiram funções estreitas `SECURITY DEFINER` em `privado`, além da filtragem por `medida` em `privado.reservar_alertas_operacao_pendentes` e da política `RESTRICTIVE` no evento `automacoes.tarefa_reenfileirada`. Nenhuma tabela nova foi criada.
 2. **Reaproveitamento de `privado.alertas_operacao` e `EMAIL_ALERTAS_OPERACAO`:** nenhuma variável de ambiente nova foi introduzida. O resumo diário usa `EMAIL_ALERTAS_OPERACAO`, `EMAIL_REMETENTE` e `RESEND_API_KEY` (os mesmos da FUN.11).
-3. **Janela de "falhas da semana":** adotada a janela dos últimos 7 dias corridos no fuso de cada espaço (`[hoje_local - 6 dias 00:00, agora]`), contando tarefas atualmente em `falhou` ou `desistiu`. Se preferir contar também falhas já recuperadas depois de um "Tentar de novo", isso exigiria uma tabela de histórico de execuções (AUT.2).
-4. **Disparo do resumo diário no mesmo dia:** o resumo é avaliado ao final de cada rodada do agendador (diária e horária) com idempotência por dia em `America/Sao_Paulo`, garantindo aviso no mesmo dia sem enviar mais de um e-mail por dia. Também foi exposta a rota `POST /api/rahz/rotinas/resumo-diario` (somente operador da Rahz, igualmente idempotente por dia) para disparo manual em teste e operação.
+3. **Janela de "falhas em aberto na semana":** adotada a janela dos últimos 7 dias corridos no fuso de cada espaço (`[hoje_local - 6 dias 00:00, agora]`), contando tarefas atualmente em `falhou` ou `desistiu` (exibido na tela como `"falhas em aberto na semana"`). Se preferir contar também falhas já recuperadas depois de um "Tentar de novo", isso exigiria uma tabela de histórico de execuções (AUT.2).
+4. **Troca entre "um resumo por dia" e "fica sabendo no mesmo dia":** o envio atual é estritamente um e-mail por dia (chave `operacao:falhas_rotinas_dia:<AAAA-MM-DD>` em `America/Sao_Paulo`), disparado na primeira rodada do agendador em que houver tarefa em `desistiu`, listando todas as tarefas atualmente em `desistiu` (inclusive pendências abertas de dias anteriores). Como consequência, se uma tarefa desistir depois que o e-mail do dia já foi enviado, ela só entra no e-mail do dia seguinte (enquanto `/rahz/rotinas` a mostra imediatamente). Se preferir outra política para o aviso diário, as alternativas diretas são: (a) disparar o resumo apenas em um horário fixo no fim do dia (por exemplo, às 22h de Brasília, última rodada da janela horária), agrupando todas as desistências do dia em um único e-mail; ou (b) permitir um segundo e-mail no mesmo dia quando surgir uma desistência nova após o primeiro envio. Também foi exposta a rota `POST /api/rahz/rotinas/resumo-diario` (somente operador da Rahz, igualmente idempotente por dia) para disparo manual em teste e operação.
 5. **Ajuste de teste acoplado ao seed (`src/blocos/dinheiro/geracao-cobrancas.test.ts`):** a consulta da etapa 2 do teste de rotina diária passou a filtrar pela chave `dinheiro.gerar_cobrancas:2026-12-06` para não colidir com as novas tarefas semeadas em `scripts/seed/nucleo.ts`.
 6. **Dependências novas:** nenhuma.
 
