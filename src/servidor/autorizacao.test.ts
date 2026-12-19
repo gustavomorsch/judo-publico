@@ -17,6 +17,13 @@ describe('cobertura de autorização das rotas montadas', () => {
     }
   })
 
+  it('GES.2 exige dono e bloco dinheiro para o painel financeiro', () => {
+    expect(CLASSIFICACAO_ROTAS['GET /api/painel/financeiro']).toEqual({
+      bloco: 'dinheiro',
+      papelMinimo: 'dono',
+    })
+  })
+
   it('COM.1 exige dono em todas as rotas de modelos de mensagem', () => {
     for (const rota of [
       'GET /api/comunicacao/modelos',

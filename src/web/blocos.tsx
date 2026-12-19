@@ -47,6 +47,7 @@ type RotaBloco = {
     | 'ferias-e-pausas'
     | 'categorias'
     | 'contas-pagar'
+    | 'painel-financeiro'
   demo?: boolean
   disponibilidade?: 'papeis'
 } & (
@@ -98,6 +99,7 @@ export const REGISTRO_BLOCOS = {
     { caminho: '/equipe', label: 'Equipe', papelMinimo: 'dono', tela: 'equipe' },
   ] },
   dinheiro: { rotas: [
+    { caminho: '/painel/financeiro', label: 'Painel', papelMinimo: 'dono', tela: 'painel-financeiro' },
     { caminho: '/cobrancas', termoLabel: 'cobranca', termoPlural: true, papelMinimo: 'dono', tela: 'cobrancas' },
     { caminho: '/cobrancas/lembretes', label: 'Lembretes de hoje', papelMinimo: 'dono', tela: 'cobrancas-lembretes' },
     { caminho: '/contas', label: 'Contas a pagar', papelMinimo: 'dono', tela: 'contas-pagar' },
