@@ -116,6 +116,8 @@ describe('cobertura de autorização das rotas montadas', () => {
       'POST /api/rahz/espacos/:id/suporte',
       'POST /api/rahz/rotinas/resumo-diario',
       'POST /api/rahz/rotinas/tarefas/:id/tentar-novamente',
+      'POST /api/rahz/teste/cobrancas',
+      'POST /api/rahz/teste/pagar/:id',
     ].sort())
     for (const [, rota] of [...publicas, ...semEspaco, ...operador]) expect('motivo' in rota && rota.motivo).toBeTruthy()
   })
@@ -246,4 +248,13 @@ it('AUT.1: rota de automações do espaço exige bloco nucleo e papel mínimo do
     bloco: 'nucleo',
     papelMinimo: 'dono',
   })
+})
+
+it('INT.1: rotas de teste do provedor falso exigem operadorRahz e ambientes desenvolvimento/teste', () => {
+  for (const rota of ['POST /api/rahz/teste/cobrancas', 'POST /api/rahz/teste/pagar/:id']) {
+    expect(CLASSIFICACAO_ROTAS[rota]).toMatchObject({
+      operadorRahz: true,
+      ambientes: ['desenvolvimento', 'teste'],
+    })
+  }
 })

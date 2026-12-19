@@ -4,6 +4,7 @@ import { DEMO_IDS, semearEspacosDemo } from '../../scripts/seed-demo.ts'
 import { demoMarcacoes, espacos, gerarId, linksAcesso, membros } from '../../src/blocos/nucleo'
 import { compromissos, grupos, locais } from '../../src/blocos/agenda'
 import { acordos, assinaturas, cobrancaItens, cobrancas, descontos, ofertas, pausas, precosOferta, recebimentos, regrasPeriodo } from '../../src/blocos/dinheiro'
+import { conexoes } from '../../src/blocos/integracoes'
 import { organizacoes, pessoas, relacoes, vinculos } from '../../src/blocos/pessoas'
 import { extrairCodigoErroBanco } from '../../src/servidor/banco'
 import { comTransacaoNoBanco } from '../../src/servidor/transacao'
@@ -47,6 +48,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'cobranca_itens',
       'cobrancas',
       'compromissos',
+      'conexoes',
       'contas_pagar',
       'contratos_equipe',
       'demo_marcacoes',
@@ -90,6 +92,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'cobranca_itens',
       'cobrancas',
       'compromissos',
+      'conexoes',
       'contas_pagar',
       'contratos_equipe',
       'demo_marcacoes',
@@ -128,6 +131,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'cobranca_itens',
       'cobrancas',
       'compromissos',
+      'conexoes',
       'contas_pagar',
       'eventos',
       'grupos',
@@ -198,9 +202,9 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
     expect(papel.rows).toEqual([{ rolbypassrls: false, rolsuper: false, rolcanlogin: false }])
 
     const donos = await banco.db.execute<{ tablename: string; tableowner: string }>(
-      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'categorias', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'grupos', 'importacoes', 'links_acesso', 'locais', 'membros', 'mensagens', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'recebimentos', 'regras_periodo', 'relacoes', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
+      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'categorias', 'conexoes', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'grupos', 'importacoes', 'links_acesso', 'locais', 'membros', 'mensagens', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'recebimentos', 'regras_periodo', 'relacoes', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
     )
-    expect(donos.rows).toHaveLength(39)
+    expect(donos.rows).toHaveLength(40)
     for (const linha of donos.rows) {
       expect(linha.tableowner).not.toBe('app_usuario')
       expect(linha.tableowner).not.toBe('app_sistema')
@@ -559,5 +563,29 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
     expect(await banco.db.select().from(acordos)).toEqual(acordosAntes)
     expect(await banco.db.select().from(regrasPeriodo)).toEqual(regrasAntes)
     expect(await banco.db.select().from(pausas)).toEqual(pausasAntes)
+
+    const conexoesAntes = await banco.db.select().from(conexoes)
+    await esperarErroPg(
+      () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) => tx.execute(sql`alter table public.conexoes disable row level security`)),
+      '42501',
+    )
+    await esperarErroPg(
+      () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) => tx.delete(conexoes).where(eq(conexoes.id, DEMO_IDS.conexaoPagamentoFalsoA))),
+      '42501',
+    )
+    await esperarErroPg(
+      () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) => tx.execute(sql`truncate table public.conexoes`)),
+      '42501',
+    )
+    // Grant por coluna: app_usuario nunca pode ler credencial_cifrada (nem dono nem rahz).
+    await esperarErroPg(
+      () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) => tx.execute(sql`select credencial_cifrada from public.conexoes`)),
+      '42501',
+    )
+    await esperarErroPg(
+      () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.membroAmbosAtivoA, (tx) => tx.execute(sql`select credencial_cifrada from public.conexoes`)),
+      '42501',
+    )
+    expect(await banco.db.select().from(conexoes)).toEqual(conexoesAntes)
   })
 })

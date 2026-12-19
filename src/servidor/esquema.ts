@@ -48,3 +48,4 @@ export { pedidosTitular } from '../blocos/nucleo/index.ts'
 export const contasPagar = criarTabelaContasPagar({ pessoa: pessoas, organizacao: organizacoes })
 export const pagamentos = criarTabelaPagamentos(contasPagar)
 export const mensagens = criarTabelaMensagens(pessoas)
+export { conexoes } from '../blocos/integracoes/index.ts'

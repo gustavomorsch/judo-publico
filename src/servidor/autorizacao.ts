@@ -17,7 +17,7 @@ import { comTransacaoUsuario, type TransacaoNodePg } from './transacao.ts'
 type ClassificacaoRota =
   | { publica: true; motivo: string }
   | { autenticadaSemEspaco: true; motivo: string }
-  | { operadorRahz: true; motivo: string }
+  | { operadorRahz: true; motivo: string; ambientes?: readonly string[] }
   | { bloco: BlocoId; papelMinimo: PapelMembro; ambientes?: readonly string[]; porTipoFila?: true }
 
 export type ExecutorTransacaoUsuarioAutorizacao = <T>(
@@ -61,6 +61,8 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'GET /api/rahz/rotinas': { operadorRahz: true, motivo: 'Visão entre espaços de rotinas e falhas restrita a operadores da Rahz.' },
   'POST /api/rahz/rotinas/tarefas/:id/tentar-novamente': { operadorRahz: true, motivo: 'Reenvio de tarefa com falha restrito a operadores da Rahz.' },
   'POST /api/rahz/rotinas/resumo-diario': { operadorRahz: true, motivo: 'Disparo manual idempotente do resumo diário de falhas restrito a operadores da Rahz.' },
+  'POST /api/rahz/teste/cobrancas': { operadorRahz: true, ambientes: ['desenvolvimento', 'teste'], motivo: 'Criação de cobrança de teste no provedor falso restrita a operadores da Rahz fora da produção (INT.1).' },
+  'POST /api/rahz/teste/pagar/:id': { operadorRahz: true, ambientes: ['desenvolvimento', 'teste'], motivo: 'Simulação de pagamento do provedor falso via webhook restrita a operadores da Rahz fora da produção (INT.1).' },
   'GET /api/automacoes/rotinas': { bloco: 'nucleo', papelMinimo: 'dono' },
   'GET /api/espacos/ativo': { bloco: 'nucleo', papelMinimo: 'equipe' },
   'GET /api/hoje': { bloco: 'nucleo', papelMinimo: 'equipe' },
@@ -288,6 +290,9 @@ export function criarAutorizarRota(
     }
     if ('operadorRahz' in rota) {
       c.header('Cache-Control', 'no-store')
+      if (rota.ambientes && !rota.ambientes.includes(c.env?.AMBIENTE ?? '')) {
+        return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
+      }
       const sessao = (c as { get: (k: string) => unknown }).get('sessao') as
         | { usuario?: { id?: string } }
         | undefined

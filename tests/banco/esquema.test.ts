@@ -9,8 +9,17 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0116_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0118_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
+  expect(atual.tables['public.conexoes']).toBeDefined()
+  expect(atual.tables['public.conexoes']?.uniqueConstraints.conexoes_espaco_id_id_unique).toBeDefined()
+  expect(atual.tables['public.conexoes']?.foreignKeys.conexoes_espaco_id_espacos_id_fk).toBeDefined()
+  expect(atual.tables['public.conexoes']?.indexes.conexoes_espaco_tipo_ativa_uidx).toBeDefined()
+  expect(atual.tables['public.conexoes']?.indexes.conexoes_espaco_tipo_idx).toBeDefined()
+  expect(atual.tables['public.conexoes']?.checkConstraints.conexoes_tipo_valido).toBeDefined()
+  expect(atual.tables['public.conexoes']?.checkConstraints.conexoes_provedor_valido).toBeDefined()
+  expect(atual.tables['public.conexoes']?.checkConstraints.conexoes_situacao_valida).toBeDefined()
+  expect(atual.tables['public.conexoes']?.checkConstraints.conexoes_credencial_cifrada_formato).toBeDefined()
   expect(atual.tables['public.mensagens']).toBeDefined()
   expect(atual.tables['public.mensagens']?.uniqueConstraints.mensagens_espaco_id_id_unique).toBeDefined()
   expect(atual.tables['public.mensagens']?.uniqueConstraints.mensagens_espaco_chave_unique).toBeDefined()

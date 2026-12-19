@@ -10,6 +10,10 @@ import {
   type ExecutorTarefa,
   type Tarefa,
 } from '../blocos/nucleo/index.ts'
+import {
+  criarOrigemWebhookPagamentoFalso,
+  NOME_ORIGEM_WEBHOOK_PAGAMENTO_FALSO,
+} from '../blocos/integracoes/index.ts'
 import { extrairCodigoErroBanco } from './banco.ts'
 import type { Bindings } from './bindings.ts'
 import { limitarWebhook } from './limitar-webhook.ts'
@@ -178,6 +182,7 @@ export function criarOrigemWebhookTeste(
 
 export const ORIGENS_WEBHOOK_PADRAO: ReadonlyMap<string, DefinicaoOrigemWebhook> = new Map([
   ['teste', criarOrigemWebhookTeste()],
+  [NOME_ORIGEM_WEBHOOK_PAGAMENTO_FALSO, criarOrigemWebhookPagamentoFalso()],
 ])
 
 export function criarExecutoresWebhooks(

@@ -102,7 +102,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
           and c.relkind in ('r', 'p')
-          and c.relname not in ('contas_pagar', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'regras_periodo', 'pausas', 'mensagens', 'modelos_mensagem')
+          and c.relname not in ('conexoes', 'contas_pagar', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'regras_periodo', 'pausas', 'mensagens', 'modelos_mensagem')
       `,
     )
     expect(permissoesOutrasPublic.rows.map((r) => r.tabela).sort()).toEqual([
@@ -160,7 +160,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         from pg_catalog.pg_class c
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
-          and c.relname in ('contas_pagar', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'regras_periodo')
+          and c.relname in ('conexoes', 'contas_pagar', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'regras_periodo')
         order by c.relname
       `,
     )
@@ -170,6 +170,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       { tabela: 'cobranca_itens', sel: true, ins: true, upd: false, del: false, trunc: false },
       { tabela: 'cobrancas', sel: true, ins: true, upd: true, del: false, trunc: false },
       { tabela: 'compromissos', sel: true, ins: true, upd: true, del: false, trunc: false },
+      { tabela: 'conexoes', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'contas_pagar', sel: true, ins: true, upd: false, del: false, trunc: false },
       { tabela: 'espacos', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'grupos', sel: true, ins: false, upd: false, del: false, trunc: false },
@@ -259,7 +260,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         ),
       '42501',
     )
-    for (const tabela of ['ofertas', 'cobrancas', 'cobranca_itens', 'regras_periodo', 'pausas'] as const) {
+    for (const tabela of ['ofertas', 'cobrancas', 'cobranca_itens', 'regras_periodo', 'pausas', 'conexoes'] as const) {
       await esperarErroPg(
         () =>
           comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
