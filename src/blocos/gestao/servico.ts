@@ -4,15 +4,20 @@ import {
   type ContextoIndicador,
   type Indicador,
 } from '../../indicadores/tipos.ts'
+import { adicionarMesesIso } from '../../lib/dinheiro.ts'
 import {
+  obterUltimoDiaMesIso,
   resolverPeriodoIndicador,
   type IndicadorCalculadoDto,
   type RespostaIndicadoresDto,
 } from '../../lib/indicadores.ts'
+import type { RespostaPainelFinanceiroDto } from '../../lib/painel-financeiro.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
+import { obterPainelFinanceiroNoBanco } from '../dinheiro/index.ts'
 import {
   criarTradutorDoEspaco,
   espacos,
+  papelAtendeMinimo,
   sanitizarTrocasDicionario,
 } from '../nucleo/index.ts'
 import { esquemaConsultaIndicadoresQuery } from './validacao.ts'
@@ -149,6 +154,118 @@ export async function calcularIndicadores(
         dataReferencia: periodoResolvido.periodo.dataReferencia,
         fuso: dadosEspaco.fuso,
         indicadores: calculados,
+      },
+    }
+  })
+}
+
+export interface OpcoesObterPainelFinanceiro {
+  periodo?: string
+  agora?: () => Date
+}
+
+export async function obterPainelFinanceiro(
+  executar: ExecutorTransacaoGestao,
+  contexto: ContextoSessao,
+  opcoes: OpcoesObterPainelFinanceiro = {},
+): Promise<ResultadoServicoGestao<RespostaPainelFinanceiroDto>> {
+  if (!papelAtendeMinimo(contexto.papel, 'dono')) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+      message: 'Você não tem permissão para acessar o painel financeiro.',
+    }
+  }
+
+  const validado = esquemaConsultaIndicadoresQuery.safeParse({
+    periodo: opcoes.periodo,
+  })
+  if (!validado.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: validado.error.issues[0]?.message || 'Informe um período válido no formato AAAA-MM.',
+      details: formatarErrosZod(validado.error.issues),
+    }
+  }
+
+  const agora = (opcoes.agora ?? (() => new Date()))()
+  const agoraIso = agora.toISOString()
+
+  return executar(contexto, async (tx) => {
+    const linhasEspaco = await tx
+      .select({
+        fuso: espacos.fuso,
+        blocosLigados: espacos.blocosLigados,
+        hojeLocal: sql<string>`to_char((${agoraIso}::timestamptz at time zone ${espacos.fuso})::date, 'YYYY-MM-DD')`,
+      })
+      .from(espacos)
+      .where(eq(espacos.id, contexto.espacoId))
+      .limit(1)
+
+    const dadosEspaco = linhasEspaco[0]
+    if (!dadosEspaco) {
+      return {
+        ok: false as const,
+        status: 404 as const,
+        code: 'NOT_FOUND',
+        message: 'Espaço não encontrado.',
+      }
+    }
+
+    const blocosLigados = dadosEspaco.blocosLigados ?? []
+    if (!blocosLigados.includes('dinheiro')) {
+      return {
+        ok: false as const,
+        status: 404 as const,
+        code: 'BLOCK_DISABLED',
+        message: 'O recurso financeiro não está ativado neste espaço.',
+      }
+    }
+
+    const periodoResolvido = resolverPeriodoIndicador(validado.data.periodo, dadosEspaco.hojeLocal)
+    if (!periodoResolvido.ok) {
+      return {
+        ok: false as const,
+        status: 400 as const,
+        code: 'VALIDATION_FAILED',
+        message: periodoResolvido.message,
+      }
+    }
+
+    const periodoAtual = periodoResolvido.periodo
+    const mesAnterior = adicionarMesesIso(periodoAtual.mes, -1)
+    const janelaAnterior = {
+      periodo: mesAnterior,
+      inicio: `${mesAnterior}-01`,
+      fim: obterUltimoDiaMesIso(mesAnterior),
+      proximoMes: periodoAtual.inicio,
+    }
+
+    const painel = await obterPainelFinanceiroNoBanco(tx, contexto.espacoId, {
+      atual: {
+        periodo: periodoAtual.mes,
+        inicio: periodoAtual.inicio,
+        fim: periodoAtual.fim,
+        proximoMes: periodoAtual.proximoMes,
+      },
+      anterior: janelaAnterior,
+      fuso: dadosEspaco.fuso,
+      hojeLocal: dadosEspaco.hojeLocal,
+    })
+
+    return {
+      ok: true as const,
+      dados: {
+        periodo: periodoAtual.mes,
+        mesAnterior,
+        hoje: dadosEspaco.hojeLocal,
+        fuso: dadosEspaco.fuso,
+        atual: painel.atual,
+        anterior: painel.anterior,
+        despesasPorCategoria: painel.despesasPorCategoria,
       },
     }
   })
