@@ -67,6 +67,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'GET /api/espacos/ativo': { bloco: 'nucleo', papelMinimo: 'equipe' },
   'GET /api/hoje': { bloco: 'nucleo', papelMinimo: 'equipe' },
   'GET /api/indicadores': { bloco: 'nucleo', papelMinimo: 'equipe' },
+  'GET /api/painel/financeiro': { bloco: 'dinheiro', papelMinimo: 'dono' },
   'GET /api/demo/hoje': { bloco: 'nucleo', papelMinimo: 'equipe', ambientes: ['desenvolvimento', 'teste'] },
   'PATCH /api/nucleo/blocos/:bloco': { bloco: 'nucleo', papelMinimo: 'rahz' },
   'PATCH /api/nucleo/dicionario/:chave': { bloco: 'nucleo', papelMinimo: 'dono' },

@@ -35,7 +35,7 @@ import {
 } from '../blocos/automacoes/index.ts'
 import { criarRotasComunicacao, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
-import { criarRotasGestao } from '../blocos/gestao/index.ts'
+import { criarRotasGestao, criarRotasPainel } from '../blocos/gestao/index.ts'
 import { criarRotasRahzTesteIntegracoes } from '../blocos/integracoes/index.ts'
 import {
   criarRotasAssinaturas,
@@ -1958,6 +1958,13 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     criarRotasGestao({
       executarTransacaoLeitura,
       indicadores: dependencias.indicadores ?? INDICADORES_PRODUCAO,
+      agora,
+    }),
+  )
+  app.route(
+    '/api/painel',
+    criarRotasPainel({
+      executarTransacaoLeitura,
       agora,
     }),
   )

@@ -17,7 +17,7 @@ import {
   regrasPeriodo,
 } from '../../src/blocos/dinheiro/index.ts'
 import { PACOTE_ARTES_MARCIAIS } from '../../src/pacotes/artes-marciais/index.ts'
-import { obterDiaIsoNoFuso } from '../../src/lib/dinheiro.ts'
+import { adicionarMesesIso, obterDiaIsoNoFuso } from '../../src/lib/dinheiro.ts'
 import { DEMO_IDS, type SeedBloco } from './tipos.ts'
 
 // Planos e preços de demonstração nos dois espaços (DIN.1).
@@ -33,16 +33,54 @@ export const seedDinheiro: SeedBloco = {
         espacoId, nome: c.nome, tipo: c.tipo, chavePacote: c.chave,
       }))
       await db.insert(categorias).values(linhas).onConflictDoNothing()
-      await db.insert(lancamentos).values({
-        id: indice === 0 ? DEMO_IDS.lancamentoA : DEMO_IDS.lancamentoB,
-        espacoId, criadoPor, categoriaId: linhas.find((c) => c.chavePacote === 'material')!.id,
-        tipo: 'despesa', valorCentavos: 8000, data: obterDiaIsoNoFuso(agora, 'America/Sao_Paulo'),
-        descricao: 'Compra de material',
-      }).onConflictDoNothing()
-      const mes = obterDiaIsoNoFuso(agora, 'America/Sao_Paulo').slice(0, 7)
+      const hoje = obterDiaIsoNoFuso(agora, 'America/Sao_Paulo')
+      const mes = hoje.slice(0, 7)
+      const mesAnterior = adicionarMesesIso(mes, -1)
+      const catMaterial = linhas.find((c) => c.chavePacote === 'material')!.id
+      const catAluguel = linhas.find((c) => c.chavePacote === 'aluguel')!.id
+      const catEquipe = linhas.find((c) => c.chavePacote === 'equipe')!.id
+      const catProduto = linhas.find((c) => c.chavePacote === 'produto')!.id
+      await db.insert(lancamentos).values([
+        {
+          id: indice === 0 ? DEMO_IDS.lancamentoA : DEMO_IDS.lancamentoB,
+          espacoId, criadoPor, categoriaId: catMaterial,
+          tipo: 'despesa', valorCentavos: 8000, data: hoje,
+          descricao: 'Compra de material',
+        },
+        {
+          id: indice === 0 ? DEMO_IDS.lancamentoReceitaAtualA : DEMO_IDS.lancamentoReceitaAtualB,
+          espacoId, criadoPor, categoriaId: catProduto,
+          tipo: 'receita', valorCentavos: 250000, data: `${mes}-02`,
+          descricao: 'Venda de judogis',
+        },
+        {
+          id: indice === 0 ? DEMO_IDS.lancamentoDespesaEquipeAtualA : DEMO_IDS.lancamentoDespesaEquipeAtualB,
+          espacoId, criadoPor, categoriaId: catEquipe,
+          tipo: 'despesa', valorCentavos: 60000, data: `${mes}-03`,
+          descricao: 'Aulas extras',
+        },
+        {
+          id: indice === 0 ? DEMO_IDS.lancamentoReceitaAnteriorA : DEMO_IDS.lancamentoReceitaAnteriorB,
+          espacoId, criadoPor, categoriaId: catProduto,
+          tipo: 'receita', valorCentavos: 220000, data: `${mesAnterior}-10`,
+          descricao: 'Venda de judogis do mês anterior',
+        },
+        {
+          id: indice === 0 ? DEMO_IDS.lancamentoDespesaAluguelAnteriorA : DEMO_IDS.lancamentoDespesaAluguelAnteriorB,
+          espacoId, criadoPor, categoriaId: catAluguel,
+          tipo: 'despesa', valorCentavos: 150000, data: `${mesAnterior}-05`,
+          descricao: 'Aluguel do mês anterior',
+        },
+        {
+          id: indice === 0 ? DEMO_IDS.lancamentoDespesaMaterialAnteriorA : DEMO_IDS.lancamentoDespesaMaterialAnteriorB,
+          espacoId, criadoPor, categoriaId: catMaterial,
+          tipo: 'despesa', valorCentavos: 20000, data: `${mesAnterior}-12`,
+          descricao: 'Reposição de material',
+        },
+      ]).onConflictDoNothing()
       const contaId = `019a0000-0000-7000-8000-${String(2200 + indice * 10).padStart(12, '0')}`
       const pagaId = `019a0000-0000-7000-8000-${String(2201 + indice * 10).padStart(12, '0')}`
-      const baseConta = { espacoId, categoriaId: linhas.find((c) => c.chavePacote === 'aluguel')!.id, valorCentavos: 150000, competencia: `${mes}-01`, vencimento: `${mes}-05`, favorecidoTexto: 'Locador da sede' }
+      const baseConta = { espacoId, categoriaId: catAluguel, valorCentavos: 150000, competencia: `${mes}-01`, vencimento: `${mes}-05`, favorecidoTexto: 'Locador da sede' }
       await db.insert(contasPagar).values([
         { ...baseConta, id: contaId, descricao: 'Aluguel da sede', recorrente: true },
         { ...baseConta, id: pagaId, descricao: 'Conta paga de demonstração', situacao: 'paga' },
