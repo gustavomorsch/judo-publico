@@ -170,6 +170,8 @@ export const DEMO_IDS = {
   mensagemPreparadaA1: '019a0000-0000-7000-8000-000000001911',
   mensagemEnviadaA1: '019a0000-0000-7000-8000-000000001912',
   mensagemPreparadaB1: '019a0000-0000-7000-8000-000000001913',
+  conexaoPagamentoFalsoA: '019a0000-0000-7000-8000-000000002001',
+  conexaoPagamentoFalsoB: '019a0000-0000-7000-8000-000000002002',
 } as const
 
 // E-mails sintéticos (RFC 2606 .example) só para demonstração e testes locais.

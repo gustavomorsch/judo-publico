@@ -54,6 +54,11 @@ export const CODIGOS_TECNICOS_PERMITIDOS = new Set([
   'FUSO_INVALIDO',
   'AVISO_ID_INVALIDO',
   'AVISO_NAO_ENCONTRADO',
+  'AVISO_CORPO_INVALIDO',
+  'CONEXOES_CHAVE_AUSENTE',
+  'CONEXOES_CHAVE_INVALIDA',
+  'CONEXOES_CIFRA_INVALIDA',
+  'CONEXOES_DECIFRAGEM_FALHOU',
   'INTERNAL',
   'SERVICO_INDISPONIVEL',
   'SERVICE_UNAVAILABLE',
@@ -84,6 +89,7 @@ export const TIPOS_EXCECAO_PERMITIDOS = new Set([
   'ErroAutenticacaoConfig',
   'ErroContextoTransacao',
   'ErroConsumoOperacao',
+  'ErroCriptografiaConexao',
 ])
 
 const TIPOS_MECANISMO_PERMITIDOS = new Set([
@@ -103,6 +109,7 @@ const GATILHOS_PERMITIDOS = new Set(['hora', 'diaria'])
 const TIPOS_TAREFA_PERMITIDOS = new Set([
   'nucleo.batimento',
   'webhook.teste',
+  'webhook.pagamento-falso',
   'agenda.gerar_compromissos',
   'dinheiro.sincronizar_assinaturas_vinculos',
   'dinheiro.gerar_cobrancas',
@@ -200,6 +207,10 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'erro-teste',
   'erro-agendador-teste',
   'webhooks',
+  'pagamento-falso',
+  'integracoes',
+  'conexoes',
+  'pagar',
   'teste',
   'hoje',
   'indicadores',

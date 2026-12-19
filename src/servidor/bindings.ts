@@ -17,6 +17,7 @@ export interface Bindings {
   RESEND_API_KEY?: string
   EMAIL_REMETENTE?: string
   WEBHOOK_TESTE_SEGREDO?: string
+  CONEXOES_CHAVE_CIFRA?: string
   SENTRY_DSN?: string
   CLOUDFLARE_ACCOUNT_ID?: string
   CLOUDFLARE_ANALYTICS_TOKEN?: string

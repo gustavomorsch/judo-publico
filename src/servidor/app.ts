@@ -36,6 +36,7 @@ import {
 import { criarRotasComunicacao, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
 import { criarRotasGestao } from '../blocos/gestao/index.ts'
+import { criarRotasRahzTesteIntegracoes } from '../blocos/integracoes/index.ts'
 import {
   criarRotasAssinaturas,
   criarRotasCobrancas,
@@ -360,6 +361,14 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   }))
 
   app.use('/api/demo/mensagens/*', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
+    if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
+      c.header('Cache-Control', 'no-store')
+      return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
+    }
+    return next()
+  }))
+
+  app.use('/api/rahz/teste/*', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
     if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
       c.header('Cache-Control', 'no-store')
       return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
@@ -1971,14 +1980,20 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   )
   app.route('/api/fila', criarRotasFila({ executarTransacao }))
   // Rota pública fora do middleware de /api/*: autenticada por assinatura HMAC por origem e limitada por LIMITE_WEBHOOK.
+  const rotasWebhooks = criarRotasWebhooks({
+    origens: dependencias.origensWebhook,
+    executarTransacaoSistema: dependencias.executarTransacaoSistema,
+    processarTarefaAgora: dependencias.processarTarefaAgora ?? processarTarefaAgora,
+    agora,
+    agendarSegundoPlano: dependencias.agendarSegundoPlano,
+  })
+  app.route('/webhooks', rotasWebhooks)
   app.route(
-    '/webhooks',
-    criarRotasWebhooks({
-      origens: dependencias.origensWebhook,
-      executarTransacaoSistema: dependencias.executarTransacaoSistema,
-      processarTarefaAgora: dependencias.processarTarefaAgora ?? processarTarefaAgora,
+    '/api/rahz/teste',
+    criarRotasRahzTesteIntegracoes({
+      entregarWebhook: (requisicao, env, executionCtx) =>
+        Promise.resolve(rotasWebhooks.fetch(requisicao, env, executionCtx)),
       agora,
-      agendarSegundoPlano: dependencias.agendarSegundoPlano,
     }),
   )
 
