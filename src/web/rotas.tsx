@@ -102,6 +102,8 @@ const TelaNovoEspacoRahzPreguicosa = lazy(() =>
 const TelaSuporteEspacoRahzPreguicosa = lazy(() =>
   import('./rahz-espacos').then((modulo) => ({ default: modulo.TelaSuporteEspacoRahz })),
 )
+const TelaRotinasRahzPreguicosa = lazy(() => import('./rahz-rotinas'))
+const TelaConfiguracoesAutomacoesPreguicosa = lazy(() => import('./configuracoes-automacoes'))
 const TelaAcessosRahzPreguicosa = lazy(() => import('./acessos-rahz'))
 const TelaImplantacaoPreguicosa = lazy(() => import('./implantacao'))
 const TelaInstalarPreguicosa = lazy(() => import('./instalar'))
@@ -146,6 +148,7 @@ export const NOMES_TELAS_FIXAS: Readonly<Record<string, DefinicaoNomeTela>> = {
   '/rahz/espacos': { label: 'Espaços da Rahz' },
   '/rahz/espacos/novo': { label: 'Novo espaço' },
   '/rahz/espacos/$id/suporte': { label: 'Acesso de suporte' },
+  '/rahz/rotinas': { label: 'Rotinas da Rahz' },
   '/seguranca/segundo-fator': { label: 'Segundo fator' },
   '/clientes/novo': { termoLabel: 'cliente' },
   '/clientes/$id': { termoLabel: 'cliente' },
@@ -1762,6 +1765,50 @@ function PaginaAcessosRahz() {
   )
 }
 
+function PaginaConfiguracoesAutomacoes() {
+  return (
+    <RotaAutenticada>
+      <ConteudoComEspaco papelMinimo="dono">
+        {({ espaco }) => (
+          <Suspense
+            fallback={
+              <Card aria-busy="true" aria-label="Carregando automações">
+                <CardContent className="flex flex-col gap-3 pt-6">
+                  <div className="h-7 w-44 max-w-full animate-pulse rounded bg-muted" />
+                  <div className="h-20 w-full animate-pulse rounded bg-muted" />
+                </CardContent>
+              </Card>
+            }
+          >
+            <TelaConfiguracoesAutomacoesPreguicosa key={espaco.id} espaco={espaco} />
+          </Suspense>
+        )}
+      </ConteudoComEspaco>
+    </RotaAutenticada>
+  )
+}
+
+function PaginaRahzRotinas() {
+  return (
+    <RotaAutenticada>
+      <GuardaOperadorRahz>
+        <Suspense
+          fallback={
+            <Card aria-busy="true" aria-label="Carregando rotinas da Rahz">
+              <CardContent className="flex flex-col gap-3 pt-6">
+                <div className="h-7 w-48 max-w-full animate-pulse rounded bg-muted" />
+                <div className="h-20 w-full animate-pulse rounded bg-muted" />
+              </CardContent>
+            </Card>
+          }
+        >
+          <TelaRotinasRahzPreguicosa />
+        </Suspense>
+      </GuardaOperadorRahz>
+    </RotaAutenticada>
+  )
+}
+
 function PaginaConfiguracoesSeguranca() {
   return (
     <RotaAutenticada>
@@ -1890,6 +1937,7 @@ const componentesBlocos = {
   'configuracoes-mensagens': PaginaConfiguracoesMensagens,
   'mensagens-enviar': PaginaMensagensEnviar,
   'configuracoes-seguranca': PaginaConfiguracoesSeguranca,
+  'configuracoes-automacoes': PaginaConfiguracoesAutomacoes,
   'acessos-rahz': PaginaAcessosRahz,
   implantacao: PaginaImplantacao,
   'demo-operacao': PaginaDemoOperacao,
@@ -1961,6 +2009,12 @@ const rahzSuporteEspacoRota = createRoute({
   getParentRoute: () => raiz,
   path: '/rahz/espacos/$id/suporte',
   component: PaginaRahzSuporteEspaco,
+})
+
+const rahzRotinasRota = createRoute({
+  getParentRoute: () => raiz,
+  path: '/rahz/rotinas',
+  component: PaginaRahzRotinas,
 })
 
 const segurancaSegundoFatorRota = createRoute({
@@ -2035,6 +2089,7 @@ const arvore = raiz.addChildren([
   rahzEspacosRota,
   rahzNovoEspacoRota,
   rahzSuporteEspacoRota,
+  rahzRotinasRota,
   segurancaSegundoFatorRota,
   instalarRota,
   clienteNovoRota,

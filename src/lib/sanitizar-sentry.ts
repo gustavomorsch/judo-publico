@@ -106,10 +106,14 @@ const TIPOS_TAREFA_PERMITIDOS = new Set([
   'agenda.gerar_compromissos',
   'dinheiro.sincronizar_assinaturas_vinculos',
   'dinheiro.gerar_cobrancas',
+  'dinheiro.inicializar_categorias',
   'dinheiro.gerar_contas_pagar',
   'dinheiro.preparar_lembretes_pagamento',
 ])
-const MEDIDAS_PERMITIDAS = new Set(['cloudflare_workers_requisicoes_dia'])
+const MEDIDAS_PERMITIDAS = new Set([
+  'cloudflare_workers_requisicoes_dia',
+  'falhas_rotinas_dia',
+])
 const SDKS_PERMITIDOS = new Set([
   'sentry.javascript.react',
   'sentry.javascript.browser',
@@ -132,6 +136,11 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'sair',
   'espacos',
   'rahz',
+  'automacoes',
+  'rotinas',
+  'tarefas',
+  'tentar-novamente',
+  'resumo-diario',
   'novo',
   'acesso',
   'ativo',

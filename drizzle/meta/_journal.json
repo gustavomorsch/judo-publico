@@ -813,6 +813,13 @@
       "when": 1797556167721,
       "tag": "0115_rls_sistema_lembretes_pagamento",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1797638798245,
+      "tag": "0116_funcoes_automacoes",
+      "breakpoints": true
     }
   ]
 }

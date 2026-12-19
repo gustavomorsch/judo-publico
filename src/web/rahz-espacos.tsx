@@ -239,13 +239,21 @@ export default function TelaListaEspacosRahz() {
               Crie novos espaços a partir de um pacote configurado.
             </CardDescription>
           </div>
-          <Link
-            to="/rahz/espacos/novo"
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <Plus aria-hidden="true" className="size-4 shrink-0" />
-            <span>Novo espaço</span>
-          </Link>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Link
+              to="/rahz/rotinas"
+              className="inline-flex min-h-11 items-center justify-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium text-primary underline underline-offset-4 hover:bg-secondary"
+            >
+              Rotinas
+            </Link>
+            <Link
+              to="/rahz/espacos/novo"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <Plus aria-hidden="true" className="size-4 shrink-0" />
+              <span>Novo espaço</span>
+            </Link>
+          </div>
         </div>
       </CardHeader>
 

@@ -28,6 +28,11 @@ import {
   type EspacoDoUsuario,
 } from '../blocos/nucleo/index.ts'
 import { criarRotasAgenda, criarRotasCompromissos, criarRotasGrupos, criarRotasSemanaAgenda } from '../blocos/agenda/index.ts'
+import {
+  criarRotasAutomacoes,
+  criarRotasRahzRotinas,
+  type ExecutorResumoFalhasRotinasComEnv,
+} from '../blocos/automacoes/index.ts'
 import { criarRotasComunicacao, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
 import { criarRotasGestao } from '../blocos/gestao/index.ts'
@@ -70,6 +75,8 @@ import { obterEncaixesTeste } from '../encaixes/teste.ts'
 import { GANCHOS_CRIACAO_ESPACO, type MapaGanchosCriacaoEspaco } from '../ganchos/index.ts'
 import { INDICADORES_PRODUCAO, type Indicador } from '../indicadores/index.ts'
 import { criarRotasImplantacao } from '../implantacao/rotas.ts'
+import { ROTINAS_PRODUCAO } from '../rotinas/index.ts'
+import type { RotinaAgendada } from '../blocos/nucleo/index.ts'
 import { MENSAGEM_LINK_INVALIDO, PRAZO_MAXIMO_LINK_DIAS } from '../lib/links.ts'
 import {
   CODIGO_SEGUNDO_FATOR_NECESSARIO,
@@ -127,6 +134,7 @@ import { limitarLinkPublico } from './limitar-link.ts'
 import { limitarSaude } from './limitar-saude.ts'
 import { resolverIpLogin, verificarLimitesPedirCodigo } from './limites-login.ts'
 import { capturarErroWorker, type ContextoErroWorker } from './sentry-worker.ts'
+import { executarResumoFalhasRotinas } from './resumo-falhas-rotinas.ts'
 import {
   comTransacao,
   comTransacaoLeitura,
@@ -173,6 +181,8 @@ export interface DependenciasApp {
   executarTransacaoPublicaSemLink?: ExecutorTransacaoPublicaSemLinkApp
   executarTransacaoSistema?: ExecutorTransacaoSistemaWebhook
   executarAgendador?: ExecutorAgendadorApp
+  executarResumoFalhasRotinas?: ExecutorResumoFalhasRotinasComEnv
+  rotinas?: ReadonlyArray<RotinaAgendada>
   processarTarefaAgora?: ProcessadorTarefaWebhookAgora
   origensWebhook?: ReadonlyMap<string, DefinicaoOrigemWebhook>
   ganchosCriacaoEspaco?: MapaGanchosCriacaoEspaco
@@ -284,6 +294,14 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     dependencias.executarTransacaoPublicaSemLink ?? comTransacaoPublicaSemLink
   const executarTransacaoSistema = dependencias.executarTransacaoSistema ?? comTransacaoSistema
   const executarAgendador = dependencias.executarAgendador ?? executarDisparoAgendado
+  const executarResumoFalhas =
+    dependencias.executarResumoFalhasRotinas ??
+    ((env, opcoes) =>
+      executarResumoFalhasRotinas(env, {
+        ...opcoes,
+        fetchEmail: dependencias.fetchEmail,
+      }))
+  const rotinasAtivas = dependencias.rotinas ?? ROTINAS_PRODUCAO
   const capturarErro = dependencias.capturarErro ?? ((erro, contexto) => {
     capturarErroWorker(erro, contexto)
   })
@@ -1931,6 +1949,23 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     criarRotasGestao({
       executarTransacaoLeitura,
       indicadores: dependencias.indicadores ?? INDICADORES_PRODUCAO,
+      agora,
+    }),
+  )
+  app.route(
+    '/api/automacoes',
+    criarRotasAutomacoes({
+      executarTransacaoLeitura,
+      rotinas: rotinasAtivas,
+      agora,
+    }),
+  )
+  app.route(
+    '/api/rahz/rotinas',
+    criarRotasRahzRotinas({
+      executarTransacaoUsuario,
+      executarResumoFalhasRotinas: executarResumoFalhas,
+      rotinas: rotinasAtivas,
       agora,
     }),
   )
