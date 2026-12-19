@@ -834,6 +834,20 @@
       "when": 1797648284035,
       "tag": "0118_rls_conexoes",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1797704356164,
+      "tag": "0119_dinheiro_baixa_automatica",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1797704363611,
+      "tag": "0120_rls_sistema_recebimentos_e_eventos_int3",
+      "breakpoints": true
     }
   ]
 }

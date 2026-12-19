@@ -70,6 +70,7 @@ export {
   criarOrigemWebhookPagamento,
   criarOrigemWebhookPagamentoFalso,
   NOME_ORIGEM_WEBHOOK_PAGAMENTO_FALSO,
+  processarAvisoPagamentoPadrao,
   TIPO_TAREFA_WEBHOOK_PAGAMENTO_FALSO,
   type ContextoAvisoPagamentoRecebido,
   type OpcoesOrigemWebhookPagamento,

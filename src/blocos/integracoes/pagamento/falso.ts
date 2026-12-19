@@ -29,6 +29,7 @@ const codificador = new TextEncoder()
 export const esquemaAvisoPagamentoFalso = z.object({
   idEvento: z.string().trim().min(1).max(200),
   idExterno: z.string().trim().min(1).max(120),
+  idPagamentoExterno: z.string().trim().min(1).max(200).optional(),
   espacoId: z.string().trim().regex(PADRAO_UUID),
   estado: z.enum(ESTADOS_COBRANCA_PROVEDOR),
   valorRecebidoCentavos: z.number().int().min(0).max(1_000_000_000).nullable(),
@@ -139,6 +140,7 @@ function montarPixCopiaEColaFalso(idExterno: string, valorCentavos: number): str
 export function montarAvisoPagamentoFalso(opcoes: {
   idEvento: string
   idExterno: string
+  idPagamentoExterno?: string
   espacoId: string
   estado?: EstadoCobrancaProvedor
   valorRecebidoCentavos: number | null
@@ -146,7 +148,7 @@ export function montarAvisoPagamentoFalso(opcoes: {
   data?: Date
   forma?: FormaPagamentoProvedor
 }): AvisoPagamentoFalsoBruto {
-  return {
+  const aviso: AvisoPagamentoFalsoBruto = {
     idEvento: opcoes.idEvento.trim(),
     idExterno: opcoes.idExterno.trim(),
     espacoId: opcoes.espacoId.trim(),
@@ -156,6 +158,10 @@ export function montarAvisoPagamentoFalso(opcoes: {
     data: (opcoes.data ?? new Date()).toISOString(),
     forma: opcoes.forma ?? 'pix',
   }
+  if (opcoes.idPagamentoExterno !== undefined) {
+    aviso.idPagamentoExterno = opcoes.idPagamentoExterno.trim()
+  }
+  return aviso
 }
 
 export async function assinarAvisoPagamentoFalso(
@@ -305,6 +311,9 @@ export class ProvedorPagamentoFalso implements ProvedorPagamento {
     return {
       idEventoExterno: validado.data.idEvento,
       idExterno: validado.data.idExterno,
+      ...(validado.data.idPagamentoExterno !== undefined
+        ? { idPagamentoExterno: validado.data.idPagamentoExterno }
+        : {}),
       espacoId: validado.data.espacoId,
       estado: validado.data.estado,
       valorRecebidoCentavos: validado.data.valorRecebidoCentavos,

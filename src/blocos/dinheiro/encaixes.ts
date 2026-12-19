@@ -1,11 +1,17 @@
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, isNotNull } from 'drizzle-orm'
 import type { Cartao, Encaixe } from '../../encaixes/tipos.ts'
 import { formatarTituloContaAmanha, obterRotuloContaPagar } from '../../lib/contas-pagar.ts'
-import { formatarDataIsoBr, formatarMoedaCentavos, somarDiasIso } from '../../lib/dinheiro.ts'
+import {
+  formatarDataIsoBr,
+  formatarMoedaCentavos,
+  ROTULOS_PENDENCIA_PROVEDOR_COBRANCA,
+  somarDiasIso,
+} from '../../lib/dinheiro.ts'
 import { listarNomesPessoasNoBanco, listarOrganizacoesNoBanco } from '../pessoas/index.ts'
-import { categorias, contasPagar } from './esquema.ts'
+import { categorias, cobrancas, contasPagar } from './esquema.ts'
 
 export const ID_ENCAIXE_CONTAS_AMANHA = 'dinheiro.contas_amanha'
+export const ID_ENCAIXE_PENDENCIAS_PROVEDOR = 'dinheiro.pendencias_provedor'
 
 export const encaixeContasAmanha: Encaixe = {
   id: ID_ENCAIXE_CONTAS_AMANHA,
@@ -126,4 +132,88 @@ export const encaixeContasAmanha: Encaixe = {
   },
 }
 
-export const ENCAIXES_DINHEIRO: readonly Encaixe[] = [encaixeContasAmanha]
+export const encaixePendenciasProvedor: Encaixe = {
+  id: ID_ENCAIXE_PENDENCIAS_PROVEDOR,
+  tela: 'hoje',
+  bloco: 'dinheiro',
+  prioridade: 14,
+  papelMinimo: 'dono',
+  async carregar(ctx): Promise<Cartao[]> {
+    const linhas = await ctx.tx
+      .select({
+        id: cobrancas.id,
+        vencimento: cobrancas.vencimento,
+        valorTotalCentavos: cobrancas.valorTotalCentavos,
+        pendenciaProvedor: cobrancas.pendenciaProvedor,
+      })
+      .from(cobrancas)
+      .where(and(eq(cobrancas.espacoId, ctx.espacoId), isNotNull(cobrancas.pendenciaProvedor)))
+      .orderBy(desc(cobrancas.pendenciaProvedorEm), desc(cobrancas.id))
+      .limit(20)
+
+    if (linhas.length === 0) return []
+
+    const somenteEstorno = linhas.every((l) => l.pendenciaProvedor === 'estorno')
+    const rotuloCobrancas = ctx.t('cobranca', { plural: true })
+
+    if (linhas.length === 1) {
+      const item = linhas[0]!
+      const titulo =
+        item.pendenciaProvedor !== null
+          ? ROTULOS_PENDENCIA_PROVEDOR_COBRANCA[item.pendenciaProvedor]
+          : 'Aviso do provedor para conferir'
+      return [
+        {
+          id: ID_ENCAIXE_PENDENCIAS_PROVEDOR,
+          encaixeId: ID_ENCAIXE_PENDENCIAS_PROVEDOR,
+          bloco: 'dinheiro',
+          prioridade: 14,
+          titulo,
+          conteudo: {
+            tipo: 'texto',
+            mensagem: `${formatarMoedaCentavos(item.valorTotalCentavos)} · vencimento ${formatarDataIsoBr(item.vencimento)} · sem alteração automática`,
+          },
+          acao: {
+            rotulo: `Ver ${rotuloCobrancas}`,
+            destino: '/cobrancas',
+          },
+        },
+      ]
+    }
+
+    const totalTexto = linhas.length.toLocaleString('pt-BR')
+    const titulo = somenteEstorno
+      ? `Estornos do provedor para conferir (${totalTexto})`
+      : `Avisos do provedor para conferir (${totalTexto})`
+
+    return [
+      {
+        id: ID_ENCAIXE_PENDENCIAS_PROVEDOR,
+        encaixeId: ID_ENCAIXE_PENDENCIAS_PROVEDOR,
+        bloco: 'dinheiro',
+        prioridade: 14,
+        titulo,
+        conteudo: {
+          tipo: 'lista',
+          itens: linhas.map((item) => ({
+            id: item.id,
+            titulo:
+              item.pendenciaProvedor !== null
+                ? ROTULOS_PENDENCIA_PROVEDOR_COBRANCA[item.pendenciaProvedor]
+                : 'Aviso do provedor para conferir',
+            detalhe: `${formatarMoedaCentavos(item.valorTotalCentavos)} · vencimento ${formatarDataIsoBr(item.vencimento)}`,
+          })),
+        },
+        acao: {
+          rotulo: `Ver ${rotuloCobrancas}`,
+          destino: '/cobrancas',
+        },
+      },
+    ]
+  },
+}
+
+export const ENCAIXES_DINHEIRO: readonly Encaixe[] = [
+  encaixePendenciasProvedor,
+  encaixeContasAmanha,
+]

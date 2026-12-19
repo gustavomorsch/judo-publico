@@ -24,6 +24,13 @@ describe('cobertura de autorização das rotas montadas', () => {
     })
   })
 
+  it('INT.3 exige dono e bloco dinheiro para conferir pendência do provedor', () => {
+    expect(CLASSIFICACAO_ROTAS['POST /api/cobrancas/:id/conferir-pendencia']).toEqual({
+      bloco: 'dinheiro',
+      papelMinimo: 'dono',
+    })
+  })
+
   it('COM.1 exige dono em todas as rotas de modelos de mensagem', () => {
     for (const rota of [
       'GET /api/comunicacao/modelos',

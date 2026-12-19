@@ -3,6 +3,7 @@ import type {
   ContextoProcessamentoWebhook,
   DefinicaoOrigemWebhook,
 } from '../../../servidor/webhooks.ts'
+import { processarAvisoPagamentoProvedorNoBanco } from '../../dinheiro/index.ts'
 import { ErroTarefaCodigo } from '../../nucleo/index.ts'
 import { PROVEDOR_PAGAMENTO_FALSO } from './falso.ts'
 import type { AvisoPagamentoTraduzido, ProvedorPagamento } from './porta.ts'
@@ -20,8 +21,32 @@ export interface OpcoesOrigemWebhookPagamento {
   provedor: ProvedorPagamento
   ativaNoAmbiente?: (ambiente: string | undefined) => boolean
   obterSegredo: (env: Bindings | undefined) => string | undefined
-  // Na INT.1 o aviso é validado e traduzido sem baixar cobrança; a INT.3 liga o processamento financeiro aqui.
+  // Por padrão aplica a baixa automática no bloco dinheiro (INT.3).
+  // Adaptadores reais na INT.2 só precisam fornecer provedor.conferirAviso e provedor.traduzirAviso.
   aoTraduzirAviso?: (ctx: ContextoAvisoPagamentoRecebido) => Promise<void> | void
+}
+
+export async function processarAvisoPagamentoPadrao(
+  ctx: ContextoAvisoPagamentoRecebido,
+): Promise<void> {
+  if (ctx.traduzido.espacoId !== ctx.webhook.espacoId) {
+    throw new ErroTarefaCodigo('AVISO_CORPO_INVALIDO')
+  }
+  await processarAvisoPagamentoProvedorNoBanco(
+    ctx.webhook.tx,
+    {
+      espacoId: ctx.webhook.espacoId,
+      idEventoExterno: ctx.traduzido.idEventoExterno,
+      idExterno: ctx.traduzido.idExterno,
+      idPagamentoExterno: ctx.traduzido.idPagamentoExterno,
+      estado: ctx.traduzido.estado,
+      valorRecebidoCentavos: ctx.traduzido.valorRecebidoCentavos,
+      taxaCentavos: ctx.traduzido.taxaCentavos,
+      data: ctx.traduzido.data,
+      forma: ctx.traduzido.forma,
+    },
+    { agora: ctx.webhook.agora },
+  )
 }
 
 function ehAmbienteDesenvolvimentoOuTeste(ambiente: string | undefined): boolean {
@@ -31,6 +56,7 @@ function ehAmbienteDesenvolvimentoOuTeste(ambiente: string | undefined): boolean
 export function criarOrigemWebhookPagamento(
   opcoes: OpcoesOrigemWebhookPagamento,
 ): DefinicaoOrigemWebhook {
+  const aoTraduzirAviso = opcoes.aoTraduzirAviso ?? processarAvisoPagamentoPadrao
   return {
     nome: opcoes.nomeOrigem,
     ativaNoAmbiente: opcoes.ativaNoAmbiente,
@@ -47,9 +73,7 @@ export function criarOrigemWebhookPagamento(
       if (!traduzido) {
         throw new ErroTarefaCodigo('AVISO_CORPO_INVALIDO')
       }
-      if (opcoes.aoTraduzirAviso) {
-        await opcoes.aoTraduzirAviso({ webhook: ctx, traduzido })
-      }
+      await aoTraduzirAviso({ webhook: ctx, traduzido })
     },
   }
 }

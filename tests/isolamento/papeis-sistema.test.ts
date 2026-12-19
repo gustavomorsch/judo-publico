@@ -102,7 +102,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
           and c.relkind in ('r', 'p')
-          and c.relname not in ('conexoes', 'contas_pagar', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'regras_periodo', 'pausas', 'mensagens', 'modelos_mensagem')
+          and c.relname not in ('conexoes', 'contas_pagar', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos', 'regras_periodo', 'pausas', 'mensagens', 'modelos_mensagem')
       `,
     )
     expect(permissoesOutrasPublic.rows.map((r) => r.tabela).sort()).toEqual([
@@ -129,7 +129,6 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       'presencas',
       'presencas_ligacoes',
       'progressoes',
-      'recebimentos',
       'relacoes',
       'termo_versoes',
       'termos',
@@ -160,7 +159,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         from pg_catalog.pg_class c
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
-          and c.relname in ('conexoes', 'contas_pagar', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'regras_periodo')
+          and c.relname in ('conexoes', 'contas_pagar', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'recebimentos', 'regras_periodo')
         order by c.relname
       `,
     )
@@ -178,6 +177,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       { tabela: 'modelos_mensagem', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'ofertas', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'pausas', sel: true, ins: false, upd: false, del: false, trunc: false },
+      { tabela: 'recebimentos', sel: true, ins: true, upd: false, del: false, trunc: false },
       { tabela: 'regras_periodo', sel: true, ins: false, upd: false, del: false, trunc: false },
     ])
 
@@ -237,15 +237,19 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
     )
     expect(assinaturasSemContexto).toEqual([])
 
-    // DIN.7: app_sistema tem zero privilégios em recebimentos, não edita cobranca_itens nem ofertas,
-    // não apaga/trunca nada e recebe zero linhas sem espaço ativo.
+    // INT.3: app_sistema tem SELECT e INSERT em recebimentos (sob RLS por espaço), sem UPDATE/DELETE/TRUNCATE.
     await esperarErroPg(
       () =>
         comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
-          tx.select({ id: recebimentos.id }).from(recebimentos),
+          tx.update(recebimentos).set({ valorCentavos: 1 }).where(eq(recebimentos.id, DEMO_IDS.recebimentoPagaA)),
         ),
       '42501',
     )
+    const recebimentosSistemaA = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx.select({ id: recebimentos.id, espacoId: recebimentos.espacoId }).from(recebimentos),
+    )
+    expect(recebimentosSistemaA.every((r) => r.espacoId === DEMO_IDS.espacoA)).toBe(true)
+    expect(recebimentosSistemaA.length).toBeGreaterThan(0)
     await esperarErroPg(
       () =>
         comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
@@ -260,7 +264,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         ),
       '42501',
     )
-    for (const tabela of ['ofertas', 'cobrancas', 'cobranca_itens', 'regras_periodo', 'pausas', 'conexoes'] as const) {
+    for (const tabela of ['ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos', 'regras_periodo', 'pausas', 'conexoes'] as const) {
       await esperarErroPg(
         () =>
           comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>

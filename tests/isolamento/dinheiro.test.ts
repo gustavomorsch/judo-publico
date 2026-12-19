@@ -118,7 +118,7 @@ describe('isolamento e acesso a dinheiro por privado.pode_ver_dinheiro() (DIN.1)
     const deUsuario = politicas.rows.filter((p) => p.roles.includes('app_usuario'))
     const deSistema = politicas.rows.filter((p) => p.roles.includes('app_sistema'))
     expect(deUsuario).toHaveLength(22)
-    expect(deSistema).toHaveLength(9)
+    expect(deSistema).toHaveLength(11)
     for (const politica of deUsuario) {
       const expressoes = [politica.qual, politica.with_check].filter((v): v is string => v !== null)
       expect(expressoes.length).toBeGreaterThan(0)
@@ -127,7 +127,7 @@ describe('isolamento e acesso a dinheiro por privado.pode_ver_dinheiro() (DIN.1)
         expect(expr).not.toContain('papel_atual()')
       }
     }
-    const tabelasSistemaEsperadas = new Set(['assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens'])
+    const tabelasSistemaEsperadas = new Set(['assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos'])
     for (const politica of deSistema) {
       expect(tabelasSistemaEsperadas.has(politica.tablename)).toBe(true)
       const expressoes = [politica.qual, politica.with_check].filter((v): v is string => v !== null)
@@ -593,7 +593,7 @@ describe('isolamento e acesso a dinheiro por privado.pode_ver_dinheiro() (DIN.1)
     for (const [tabela, updUsuario, privSistema] of [
       ['cobrancas', true, { sel: true, ins: true, upd: true }],
       ['cobranca_itens', false, { sel: true, ins: true, upd: false }],
-      ['recebimentos', false, { sel: false, ins: false, upd: false }],
+      ['recebimentos', false, { sel: true, ins: true, upd: false }],
     ] as const) {
       const privs = await banco.db.execute<{
         papel: string
@@ -1319,4 +1319,85 @@ describe('isolamento e acesso a dinheiro por privado.pode_ver_dinheiro() (DIN.1)
     await esperarErroPg(() => comTransacaoNoBanco(banco.db, CENARIO_DEMO.donoA, (tx) => tx.update(pagamentos).set({ valorCentavos: 2 })), '42501')
   })
 
+  it('INT.3: equipe recebe zero linhas nos eventos de baixa automática e pendência do provedor, dono de B não vê eventos de A, e app_sistema só lê/insere recebimentos no espaço ativo', async () => {
+    const alvoId = gerarId()
+    const tiposInt3 = [
+      'dinheiro.pagamento_recebido',
+      'dinheiro.estorno_pendente',
+      'dinheiro.pagamento_divergente',
+      'dinheiro.pendencia_provedor_conferida',
+    ]
+    await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, async (tx) => {
+      for (const tipo of tiposInt3) {
+        await registrarEvento(
+          tx as unknown as import('../../src/servidor/transacao.ts').TransacaoNodePg,
+          { espacoId: DEMO_IDS.espacoA },
+          { tipo, alvoTipo: 'cobranca', alvoId, dados: { cobrancaId: alvoId } },
+        )
+      }
+    })
+
+    const eventosDonoA = await comTransacaoNoBanco(banco.db, CENARIO_DEMO.donoA, (tx) =>
+      tx.select().from(eventos).where(eq(eventos.alvoId, alvoId)),
+    )
+    expect(eventosDonoA).toHaveLength(4)
+
+    const eventosEquipeA = await comTransacaoNoBanco(banco.db, CENARIO_DEMO.equipeA, (tx) =>
+      tx.select().from(eventos).where(eq(eventos.alvoId, alvoId)),
+    )
+    expect(eventosEquipeA).toEqual([])
+
+    const eventosDonoB = await comTransacaoNoBanco(banco.db, CENARIO_DEMO.donoB, (tx) =>
+      tx.select().from(eventos).where(eq(eventos.alvoId, alvoId)),
+    )
+    expect(eventosDonoB).toEqual([])
+
+    const eventosAmbosEmA = await comTransacaoNoBanco(banco.db, CENARIO_DEMO.membroAmbosAtivoA, (tx) =>
+      tx.select().from(eventos).where(eq(eventos.alvoId, alvoId)),
+    )
+    expect(eventosAmbosEmA).toHaveLength(4)
+
+    const eventosAmbosEmB = await comTransacaoNoBanco(banco.db, CENARIO_DEMO.membroAmbosAtivoB, (tx) =>
+      tx.select().from(eventos).where(eq(eventos.alvoId, alvoId)),
+    )
+    expect(eventosAmbosEmB).toEqual([])
+
+    // app_sistema não insere recebimento em espaço B enquanto a sessão está no espaço A (42501).
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+          tx.insert(recebimentos).values({
+            id: gerarId(),
+            espacoId: DEMO_IDS.espacoB,
+            cobrancaId: DEMO_IDS.cobrancaPagaB,
+            recebidoEm: new Date(),
+            valorCentavos: 100,
+            taxaCentavos: 0,
+            forma: 'pix',
+            origem: 'provedor',
+            idExterno: `int3-cruzado-${gerarId()}`,
+            registradoPor: null,
+          }),
+        ),
+      '42501',
+    )
+
+    // CHECK recusa id_externo em recebimento manual (23514).
+    await esperarErroPg(
+      () =>
+        banco.db.insert(recebimentos).values({
+          id: gerarId(),
+          espacoId: DEMO_IDS.espacoA,
+          cobrancaId: DEMO_IDS.cobrancaAtrasoA,
+          recebidoEm: new Date(),
+          valorCentavos: 100,
+          taxaCentavos: 0,
+          forma: 'pix',
+          origem: 'manual',
+          idExterno: 'nao-pode-manual',
+          registradoPor: DEMO_IDS.donoA,
+        }),
+      '23514',
+    )
+  })
 })

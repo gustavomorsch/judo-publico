@@ -30,8 +30,13 @@ const esquemaPagarCobrancaTeste = z.object({
   valorRecebidoCentavos: z.number().int().min(1).max(1_000_000_000).default(18_000),
   taxaCentavos: z.number().int().min(0).max(100_000_000).default(0),
   forma: z.enum(FORMAS_PAGAMENTO_PROVEDOR).default('pix'),
-  estado: z.enum(['confirmada', 'recebida']).default('recebida'),
+  estado: z.enum(['confirmada', 'recebida', 'estornada']).default('recebida'),
   idEvento: z.string().trim().regex(PADRAO_ID_EXTERNO, 'Identificador de evento inválido.').optional(),
+  idPagamentoExterno: z
+    .string()
+    .trim()
+    .regex(PADRAO_ID_EXTERNO, 'Identificador externo de pagamento inválido.')
+    .optional(),
   data: z.iso.datetime({ offset: true }).optional(),
 }).strict()
 
@@ -166,6 +171,9 @@ export function criarRotasRahzTesteIntegracoes(dependencias: {
     const aviso = montarAvisoPagamentoFalso({
       idEvento: idEventoExterno,
       idExterno,
+      ...(validado.data.idPagamentoExterno !== undefined
+        ? { idPagamentoExterno: validado.data.idPagamentoExterno }
+        : {}),
       espacoId: validado.data.espacoId,
       estado: validado.data.estado,
       valorRecebidoCentavos: validado.data.valorRecebidoCentavos,
