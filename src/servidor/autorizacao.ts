@@ -171,6 +171,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'POST /api/cobrancas/:id/acordos': { bloco: 'dinheiro', papelMinimo: 'dono' },
   'POST /api/cobrancas/:id/recebimentos': { bloco: 'dinheiro', papelMinimo: 'dono' },
   'POST /api/cobrancas/:id/recebimentos/:recebimentoId/desfazer': { bloco: 'dinheiro', papelMinimo: 'dono' },
+  'POST /api/cobrancas/:id/conferir-pendencia': { bloco: 'dinheiro', papelMinimo: 'dono' },
   'POST /api/demo/assinaturas': { bloco: 'dinheiro', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'POST /api/demo/assinaturas/trocar': { bloco: 'dinheiro', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'POST /api/demo/assinaturas/sincronizar': { bloco: 'dinheiro', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },

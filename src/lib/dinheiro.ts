@@ -100,6 +100,41 @@ export const ROTULOS_ESTADO_PROVEDOR_COBRANCA: Readonly<Record<EstadoProvedorCob
   recebida: 'Recebida',
 }
 
+export const PENDENCIAS_PROVEDOR_COBRANCA = ['estorno', 'pagamento_divergente'] as const
+export type PendenciaProvedorCobranca = (typeof PENDENCIAS_PROVEDOR_COBRANCA)[number]
+
+export const ROTULOS_PENDENCIA_PROVEDOR_COBRANCA: Readonly<Record<PendenciaProvedorCobranca, string>> = {
+  estorno: 'Estorno do provedor para conferir',
+  pagamento_divergente: 'Pagamento divergente para conferir',
+}
+
+const ORDEM_ESTADO_PROVEDOR: Readonly<Record<EstadoProvedorCobranca, number>> = {
+  criada: 1,
+  confirmada: 2,
+  recebida: 3,
+}
+
+export function obterOrdemEstadoProvedor(estado: EstadoProvedorCobranca | null): number {
+  return estado === null ? 0 : ORDEM_ESTADO_PROVEDOR[estado]
+}
+
+// O estado do provedor só avança (null -> criada -> confirmada -> recebida), nunca recua.
+export function avancarEstadoProvedor(
+  atual: EstadoProvedorCobranca | null,
+  novo: EstadoProvedorCobranca,
+): EstadoProvedorCobranca {
+  return obterOrdemEstadoProvedor(novo) > obterOrdemEstadoProvedor(atual) ? novo : (atual ?? novo)
+}
+
+export function mapearFormaPagamentoProvedor(
+  forma: 'pix' | 'boleto' | 'cartao' | 'outro' | undefined,
+): FormaRecebimento {
+  if (forma === 'pix' || forma === 'boleto' || forma === 'cartao') {
+    return forma
+  }
+  return 'transferencia'
+}
+
 export const MOTIVOS_CANCELAMENTO_COBRANCA = [
   'erro_lancamento',
   'duplicada',
@@ -203,6 +238,7 @@ export const ROTULOS_MOTIVO_PAUSA: Readonly<Record<MotivoPausa, string>> = {
 
 export const LIMITE_DESCRICAO_ITEM_COBRANCA = 200
 export const LIMITE_ID_EXTERNO_COBRANCA = 120
+export const LIMITE_ID_EXTERNO_RECEBIMENTO = 200
 export const LIMITE_LINK_PAGAMENTO_COBRANCA = 500
 export const LIMITE_MIN_VALOR_ITEM_CENTAVOS = 1
 export const LIMITE_MAX_VALOR_TOTAL_COBRANCA_CENTAVOS = 1_000_000_000
@@ -1055,6 +1091,7 @@ export interface RecebimentoDto {
   taxaCentavos: number
   forma: FormaRecebimento
   origem: OrigemRecebimento
+  idExterno?: string | null
   registradoPor: string | null
   desfeitoEm: string | null
   desfeitoPor: string | null
@@ -1073,6 +1110,8 @@ export interface CobrancaDto {
   estadoProvedor: EstadoProvedorCobranca | null
   idExterno: string | null
   linkPagamento: string | null
+  pendenciaProvedor?: PendenciaProvedorCobranca | null
+  pendenciaProvedorEm?: string | null
   motivoCancelamento: MotivoCancelamentoCobranca | null
   valorRecebidoCentavos: number
   saldoCentavos: number

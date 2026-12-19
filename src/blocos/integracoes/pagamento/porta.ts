@@ -83,6 +83,8 @@ export interface AvisoPagamentoTraduzido {
   idEventoExterno: string
   // Identificador externo da cobrança no provedor.
   idExterno: string
+  // Identificador externo do pagamento no provedor (chave de idempotência em recebimentos; padrão: idExterno).
+  idPagamentoExterno?: string
   espacoId: string
   estado: EstadoCobrancaProvedor
   valorRecebidoCentavos: number | null

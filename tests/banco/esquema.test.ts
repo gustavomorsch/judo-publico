@@ -9,8 +9,15 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0118_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0120_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
+  expect(atual.tables['public.cobrancas']?.columns.pendencia_provedor).toBeDefined()
+  expect(atual.tables['public.cobrancas']?.columns.pendencia_provedor_em).toBeDefined()
+  expect(atual.tables['public.cobrancas']?.indexes.cobrancas_espaco_pendencia_provedor_idx).toBeDefined()
+  expect(atual.tables['public.cobrancas']?.checkConstraints.cobrancas_pendencia_provedor_valida).toBeDefined()
+  expect(atual.tables['public.recebimentos']?.columns.id_externo).toBeDefined()
+  expect(atual.tables['public.recebimentos']?.indexes.recebimentos_espaco_id_externo_uidx).toBeDefined()
+  expect(atual.tables['public.recebimentos']?.checkConstraints.recebimentos_id_externo_valido).toBeDefined()
   expect(atual.tables['public.conexoes']).toBeDefined()
   expect(atual.tables['public.conexoes']?.uniqueConstraints.conexoes_espaco_id_id_unique).toBeDefined()
   expect(atual.tables['public.conexoes']?.foreignKeys.conexoes_espaco_id_espacos_id_fk).toBeDefined()

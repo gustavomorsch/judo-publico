@@ -1,0 +1,7 @@
+ALTER TABLE "cobrancas" ADD COLUMN "pendencia_provedor" text;--> statement-breakpoint
+ALTER TABLE "cobrancas" ADD COLUMN "pendencia_provedor_em" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "recebimentos" ADD COLUMN "id_externo" text;--> statement-breakpoint
+CREATE INDEX "cobrancas_espaco_pendencia_provedor_idx" ON "cobrancas" USING btree ("espaco_id","pendencia_provedor_em" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "cobrancas"."pendencia_provedor" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "recebimentos_espaco_id_externo_uidx" ON "recebimentos" USING btree ("espaco_id","id_externo") WHERE "recebimentos"."id_externo" is not null;--> statement-breakpoint
+ALTER TABLE "cobrancas" ADD CONSTRAINT "cobrancas_pendencia_provedor_valida" CHECK (("cobrancas"."pendencia_provedor" is null and "cobrancas"."pendencia_provedor_em" is null) or ("cobrancas"."pendencia_provedor" is not null and "cobrancas"."pendencia_provedor" in ('estorno', 'pagamento_divergente') and "cobrancas"."pendencia_provedor_em" is not null));--> statement-breakpoint
+ALTER TABLE "recebimentos" ADD CONSTRAINT "recebimentos_id_externo_valido" CHECK ("recebimentos"."id_externo" is null or ("recebimentos"."origem" = 'provedor' and btrim("recebimentos"."id_externo") = "recebimentos"."id_externo" and char_length("recebimentos"."id_externo") between 1 and 200));

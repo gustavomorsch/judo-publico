@@ -21,6 +21,7 @@ import {
   FORMAS_RECEBIMENTO,
   LIMITE_DESCRICAO_ITEM_COBRANCA,
   LIMITE_ID_EXTERNO_COBRANCA,
+  LIMITE_ID_EXTERNO_RECEBIMENTO,
   LIMITE_LINK_PAGAMENTO_COBRANCA,
   LIMITE_MAX_CREDITOS_OFERTA,
   LIMITE_MAX_DIA_VENCIMENTO,
@@ -49,6 +50,7 @@ import {
   MOTIVOS_PAUSA,
   ORIGENS_CRIACAO_ASSINATURA,
   ORIGENS_RECEBIMENTO,
+  PENDENCIAS_PROVEDOR_COBRANCA,
   PERIODICIDADES_OFERTA,
   RECEBEDORES_ASSINATURA,
   SITUACOES_COBRANCA,
@@ -67,6 +69,7 @@ import {
   type MotivoPausa,
   type OrigemCriacaoAssinatura,
   type OrigemRecebimento,
+  type PendenciaProvedorCobranca,
   type PeriodicidadeOferta,
   type RecebedorAssinatura,
   type SituacaoCobranca,
@@ -89,6 +92,7 @@ export {
   MOTIVOS_PAUSA,
   ORIGENS_CRIACAO_ASSINATURA,
   ORIGENS_RECEBIMENTO,
+  PENDENCIAS_PROVEDOR_COBRANCA,
   PERIODICIDADES_OFERTA,
   RECEBEDORES_ASSINATURA,
   SITUACOES_COBRANCA,
@@ -107,6 +111,7 @@ export {
   type MotivoPausa,
   type OrigemCriacaoAssinatura,
   type OrigemRecebimento,
+  type PendenciaProvedorCobranca,
   type PeriodicidadeOferta,
   type RecebedorAssinatura,
   type SituacaoCobranca,
@@ -445,6 +450,8 @@ export const criarTabelaCobrancas = (refs?: {
       estadoProvedor: text('estado_provedor').$type<EstadoProvedorCobranca>(),
       idExterno: text('id_externo'),
       linkPagamento: text('link_pagamento'),
+      pendenciaProvedor: text('pendencia_provedor').$type<PendenciaProvedorCobranca>(),
+      pendenciaProvedorEm: timestamp('pendencia_provedor_em', { withTimezone: true }),
       motivoCancelamento: text('motivo_cancelamento').$type<MotivoCancelamentoCobranca>(),
       criadoEm: momento('criado_em'),
       atualizadoEm: momento('atualizado_em'),
@@ -471,6 +478,9 @@ export const criarTabelaCobrancas = (refs?: {
       index('cobrancas_espaco_situacao_vencimento_idx').on(t.espacoId, t.situacao, t.vencimento, t.id),
       index('cobrancas_espaco_pagador_vencimento_idx').on(t.espacoId, t.pagadorId, t.vencimento.desc(), t.id.desc()),
       index('cobrancas_espaco_vencimento_idx').on(t.espacoId, t.vencimento.desc(), t.id.desc()),
+      index('cobrancas_espaco_pendencia_provedor_idx')
+        .on(t.espacoId, t.pendenciaProvedorEm.desc(), t.id.desc())
+        .where(sql`${t.pendenciaProvedor} is not null`),
       check(
         'cobrancas_valor_total_valido',
         sql`${t.valorTotalCentavos} is not null and ${t.valorTotalCentavos} between 1 and ${sql.raw(String(LIMITE_MAX_VALOR_TOTAL_COBRANCA_CENTAVOS))}`,
@@ -498,6 +508,10 @@ export const criarTabelaCobrancas = (refs?: {
       check(
         'cobrancas_link_pagamento_valido',
         sql`${t.linkPagamento} is null or (btrim(${t.linkPagamento}) = ${t.linkPagamento} and char_length(${t.linkPagamento}) between 1 and ${sql.raw(String(LIMITE_LINK_PAGAMENTO_COBRANCA))})`,
+      ),
+      check(
+        'cobrancas_pendencia_provedor_valida',
+        sql`(${t.pendenciaProvedor} is null and ${t.pendenciaProvedorEm} is null) or (${t.pendenciaProvedor} is not null and ${t.pendenciaProvedor} in ('estorno', 'pagamento_divergente') and ${t.pendenciaProvedorEm} is not null)`,
       ),
     ],
   )
@@ -610,6 +624,7 @@ export const criarTabelaRecebimentos = (refs?: {
       taxaCentavos: integer('taxa_centavos').notNull().default(0),
       forma: text('forma').$type<FormaRecebimento>().notNull(),
       origem: text('origem').$type<OrigemRecebimento>().notNull(),
+      idExterno: text('id_externo'),
       registradoPor: uuid('registrado_por'),
       desfeitoEm: timestamp('desfeito_em', { withTimezone: true }),
       desfeitoPor: uuid('desfeito_por'),
@@ -640,6 +655,9 @@ export const criarTabelaRecebimentos = (refs?: {
       }).onDelete('restrict'),
       index('recebimentos_espaco_cobranca_idx').on(t.espacoId, t.cobrancaId, t.recebidoEm, t.id),
       index('recebimentos_espaco_recebido_em_idx').on(t.espacoId, t.recebidoEm.desc(), t.id.desc()),
+      uniqueIndex('recebimentos_espaco_id_externo_uidx')
+        .on(t.espacoId, t.idExterno)
+        .where(sql`${t.idExterno} is not null`),
       check(
         'recebimentos_valor_valido',
         sql`${t.valorCentavos} is not null and ${t.valorCentavos} between ${sql.raw(String(LIMITE_MIN_VALOR_RECEBIMENTO_CENTAVOS))} and ${sql.raw(String(LIMITE_MAX_VALOR_TOTAL_COBRANCA_CENTAVOS))}`,
@@ -663,6 +681,10 @@ export const criarTabelaRecebimentos = (refs?: {
       check(
         'recebimentos_desfeito_consistente',
         sql`(${t.desfeitoEm} is null and ${t.desfeitoPor} is null) or (${t.desfeitoEm} is not null and ${t.desfeitoPor} is not null and ${t.origem} = 'manual')`,
+      ),
+      check(
+        'recebimentos_id_externo_valido',
+        sql`${t.idExterno} is null or (${t.origem} = 'provedor' and btrim(${t.idExterno}) = ${t.idExterno} and char_length(${t.idExterno}) between 1 and ${sql.raw(String(LIMITE_ID_EXTERNO_RECEBIMENTO))})`,
       ),
     ],
   )

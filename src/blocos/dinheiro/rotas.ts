@@ -17,6 +17,7 @@ import {
   obterHistoricoAcordosCobranca,
   registrarAcordo,
 } from './acordos.ts'
+import { conferirPendenciaProvedor } from './aviso-provedor.ts'
 import {
   cancelarCobranca,
   criarCobranca,
@@ -1591,6 +1592,53 @@ export function criarRotasCobrancas(dependencias: {
         registrarErroSemDadoPessoal('/api/cobrancas/:id/recebimentos/:recebimentoId/desfazer', erro, contexto, id)
         return c.json(
           { error: { code: 'INTERNAL', message: 'Não foi possível desfazer o recebimento no momento.' } },
+          500,
+        )
+      }
+    },
+  )
+
+  // Papel mínimo: dono. Marca a pendência do provedor (ex.: estorno) como conferida pelo dono.
+  rotas.post(
+    '/:id/conferir-pendencia',
+    exigirPapel('dono'),
+    zValidator('param', esquemaParametroIdCobranca, (resultado, c) => {
+      if (!resultado.success) {
+        return c.json(
+          {
+            error: {
+              code: 'VALIDATION_FAILED',
+              message: resultado.error.issues[0]?.message || 'Identificador de cobrança inválido.',
+              details: formatarDetalhes(resultado.error.issues),
+            },
+          },
+          400,
+        )
+      }
+      return undefined
+    }),
+    async (c) => {
+      c.header('Cache-Control', 'no-store')
+      const contexto = c.get('contexto')
+      const { id } = c.req.valid('param')
+      const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
+        dependencias.executarTransacao(c.env, ctx, fn)
+
+      try {
+        const resultado = await conferirPendenciaProvedor(executar, contexto, id, {
+          agora: obterAgora(),
+        })
+        if (!resultado.ok) {
+          return c.json(
+            { error: { code: resultado.code, message: resultado.message, details: resultado.details } },
+            resultado.status,
+          )
+        }
+        return c.json({ cobranca: resultado.dados }, 200)
+      } catch (erro) {
+        registrarErroSemDadoPessoal('/api/cobrancas/:id/conferir-pendencia', erro, contexto, id)
+        return c.json(
+          { error: { code: 'INTERNAL', message: 'Não foi possível conferir a pendência no momento.' } },
           500,
         )
       }

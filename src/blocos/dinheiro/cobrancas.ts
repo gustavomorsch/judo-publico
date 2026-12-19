@@ -78,6 +78,10 @@ export const TIPOS_EVENTO_COBRANCA = {
   criada: 'dinheiro.cobranca_criada',
   gerada: 'dinheiro.cobranca_gerada',
   recebimentoRegistrado: 'dinheiro.recebimento_registrado',
+  pagamentoRecebido: 'dinheiro.pagamento_recebido',
+  estornoPendente: 'dinheiro.estorno_pendente',
+  pagamentoDivergente: 'dinheiro.pagamento_divergente',
+  pendenciaProvedorConferida: 'dinheiro.pendencia_provedor_conferida',
   recebimentoDesfeito: 'dinheiro.recebimento_desfeito',
   cancelada: 'dinheiro.cobranca_cancelada',
 } as const
@@ -100,7 +104,7 @@ export interface ResultadoListarCobrancas {
   resumoEmAberto: ResumoEmAbertoCobrancasDto
 }
 
-const COLUNAS_COBRANCA = {
+export const COLUNAS_COBRANCA = {
   id: cobrancas.id,
   espacoId: cobrancas.espacoId,
   pagadorId: cobrancas.pagadorId,
@@ -110,12 +114,14 @@ const COLUNAS_COBRANCA = {
   estadoProvedor: cobrancas.estadoProvedor,
   idExterno: cobrancas.idExterno,
   linkPagamento: cobrancas.linkPagamento,
+  pendenciaProvedor: cobrancas.pendenciaProvedor,
+  pendenciaProvedorEm: cobrancas.pendenciaProvedorEm,
   motivoCancelamento: cobrancas.motivoCancelamento,
   criadoEm: cobrancas.criadoEm,
   atualizadoEm: cobrancas.atualizadoEm,
 } as const
 
-const COLUNAS_ITEM_COBRANCA = {
+export const COLUNAS_ITEM_COBRANCA = {
   id: cobrancaItens.id,
   espacoId: cobrancaItens.espacoId,
   cobrancaId: cobrancaItens.cobrancaId,
@@ -132,7 +138,7 @@ const COLUNAS_ITEM_COBRANCA = {
   atualizadoEm: cobrancaItens.atualizadoEm,
 } as const
 
-const COLUNAS_RECEBIMENTO = {
+export const COLUNAS_RECEBIMENTO = {
   id: recebimentos.id,
   espacoId: recebimentos.espacoId,
   cobrancaId: recebimentos.cobrancaId,
@@ -141,6 +147,7 @@ const COLUNAS_RECEBIMENTO = {
   taxaCentavos: recebimentos.taxaCentavos,
   forma: recebimentos.forma,
   origem: recebimentos.origem,
+  idExterno: recebimentos.idExterno,
   registradoPor: recebimentos.registradoPor,
   desfeitoEm: recebimentos.desfeitoEm,
   desfeitoPor: recebimentos.desfeitoPor,
@@ -199,6 +206,7 @@ function serializarRecebimento(
     taxaCentavos: recebimento.taxaCentavos,
     forma: recebimento.forma,
     origem: recebimento.origem,
+    idExterno: recebimento.idExterno,
     registradoPor: recebimento.registradoPor,
     desfeitoEm: recebimento.desfeitoEm ? recebimento.desfeitoEm.toISOString() : null,
     desfeitoPor: recebimento.desfeitoPor,
@@ -215,7 +223,7 @@ function somarRecebimentosAtivos(listaRecebimentos: readonly Recebimento[]): num
   )
 }
 
-function montarCobrancaDetalhada(
+export function montarCobrancaDetalhada(
   cobranca: Cobranca,
   itens: readonly CobrancaItem[],
   listaRecebimentos: readonly Recebimento[],
@@ -244,6 +252,8 @@ function montarCobrancaDetalhada(
     estadoProvedor: cobranca.estadoProvedor,
     idExterno: cobranca.idExterno,
     linkPagamento: cobranca.linkPagamento,
+    pendenciaProvedor: cobranca.pendenciaProvedor,
+    pendenciaProvedorEm: cobranca.pendenciaProvedorEm ? cobranca.pendenciaProvedorEm.toISOString() : null,
     motivoCancelamento: cobranca.motivoCancelamento,
     valorRecebidoCentavos,
     saldoCentavos,

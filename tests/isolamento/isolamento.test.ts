@@ -139,6 +139,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'modelos_mensagem',
       'ofertas',
       'pausas',
+      'recebimentos',
       'regras_periodo',
       'tarefas',
     ])
@@ -151,6 +152,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'contas_pagar',
       'eventos',
       'mensagens',
+      'recebimentos',
       'tarefas',
     ])
     // DOC.2: o link de aceite lê termos e versões e lê e grava aceites, sempre presos ao espaço do link.

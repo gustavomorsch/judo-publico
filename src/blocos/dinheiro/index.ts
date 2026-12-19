@@ -19,6 +19,7 @@ export {
   ofertas,
   ORIGENS_CRIACAO_ASSINATURA,
   ORIGENS_RECEBIMENTO,
+  PENDENCIAS_PROVEDOR_COBRANCA,
   pausas,
   PERIODICIDADES_OFERTA,
   precosOferta,
@@ -57,6 +58,7 @@ export {
   type Oferta,
   type OrigemCriacaoAssinatura,
   type OrigemRecebimento,
+  type PendenciaProvedorCobranca,
   type Pausa,
   type PeriodicidadeOferta,
   type PrecoOferta,
@@ -129,6 +131,15 @@ export {
   type ResultadoPersistenciaGrupoCobranca,
   type ResultadoRegistrarRecebimento,
 } from './cobrancas.ts'
+export {
+  conferirPendenciaProvedor,
+  conferirPendenciaProvedorNoBanco,
+  processarAvisoPagamentoProvedorNoBanco,
+  type EntradaAvisoPagamentoProvedor,
+  type EstadoAvisoPagamentoProvedor,
+  type FormaAvisoPagamentoProvedor,
+  type ResultadoProcessarAvisoPagamento,
+} from './aviso-provedor.ts'
 export {
   gerarCobrancasDoEspacoNoBanco,
   LIMITE_ITENS_GERACAO_POR_EXECUCAO,
@@ -298,6 +309,7 @@ export {
   adicionarMesesIso,
   ANTECEDENCIA_COBRANCA_PADRAO_DIAS,
   aplicarDesconto,
+  avancarEstadoProvedor,
   calcularCompetenciasElegiveisNoDia,
   calcularDiaMaximoVencimentoProximoMes,
   calcularDiasAtrasoCobranca,
@@ -334,6 +346,7 @@ export {
   LIMITE_DESCRICAO_COBRANCA_AVULSA,
   LIMITE_DESCRICAO_ITEM_COBRANCA,
   LIMITE_ID_EXTERNO_COBRANCA,
+  LIMITE_ID_EXTERNO_RECEBIMENTO,
   LIMITE_LINK_PAGAMENTO_COBRANCA,
   LIMITE_MAX_ANTECEDENCIA_COBRANCA_DIAS,
   LIMITE_MAX_CREDITOS_OFERTA,
@@ -362,11 +375,13 @@ export {
   LIMITE_NOME_OFERTA,
   LIMITE_NOME_REGRA_PERIODO,
   MENSAGEM_VALOR_OBRIGATORIO_AVULSA,
+  mapearFormaPagamentoProvedor,
   montarDescricaoItemCobranca,
   montarDescricaoItemCobrancaComRegra,
   obterCompetenciaIso,
   obterDiaIsoNoFuso,
   obterMesIso,
+  obterOrdemEstadoProvedor,
   obterPassoMesesPeriodicidade,
   periodosSeSobrepoem,
   resolverExcecaoCompetencia,
@@ -381,6 +396,7 @@ export {
   ROTULOS_MOTIVO_DESCONTO,
   ROTULOS_MOTIVO_PAUSA,
   ROTULOS_ORIGEM_RECEBIMENTO,
+  ROTULOS_PENDENCIA_PROVEDOR_COBRANCA,
   ROTULOS_PERIODICIDADE_OFERTA,
   ROTULOS_RECEBEDOR_ASSINATURA,
   ROTULOS_RESUMO_MOTIVO_DESCONTO,
@@ -444,7 +460,13 @@ export { criarRotasCategorias, criarRotasLancamentos } from './rotas-lancamentos
 
 export { contasPagar, pagamentos, criarTabelaContasPagar, criarTabelaPagamentos } from './esquema.ts'
 export { criarRotasContasPagar, criarRotasDemoContasPagar } from './rotas-contas-pagar.ts'
-export { ENCAIXES_DINHEIRO, encaixeContasAmanha, ID_ENCAIXE_CONTAS_AMANHA } from './encaixes.ts'
+export {
+  ENCAIXES_DINHEIRO,
+  encaixeContasAmanha,
+  encaixePendenciasProvedor,
+  ID_ENCAIXE_CONTAS_AMANHA,
+  ID_ENCAIXE_PENDENCIAS_PROVEDOR,
+} from './encaixes.ts'
 export {
   obterPainelFinanceiroNoBanco,
   type JanelaMesPainel,
