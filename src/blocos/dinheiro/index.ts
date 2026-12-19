@@ -189,6 +189,7 @@ export {
   rotinaPrepararLembretesPagamento,
   rotinaSincronizarAssinaturasVinculos,
   TIPO_TAREFA_GERAR_COBRANCAS,
+  TIPO_TAREFA_GERAR_CONTAS_PAGAR,
   TIPO_TAREFA_PREPARAR_LEMBRETES_PAGAMENTO,
   TIPO_TAREFA_SINCRONIZAR_ASSINATURAS_VINCULOS,
 } from './rotinas.ts'

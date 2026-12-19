@@ -104,8 +104,11 @@ describe('cobertura de autorização das rotas montadas', () => {
     expect(operador.map(([chave]) => chave).sort()).toEqual([
       'GET /api/rahz/acesso',
       'GET /api/rahz/espacos',
+      'GET /api/rahz/rotinas',
       'POST /api/rahz/espacos',
       'POST /api/rahz/espacos/:id/suporte',
+      'POST /api/rahz/rotinas/resumo-diario',
+      'POST /api/rahz/rotinas/tarefas/:id/tentar-novamente',
     ].sort())
     for (const [, rota] of [...publicas, ...semEspaco, ...operador]) expect('motivo' in rota && rota.motivo).toBeTruthy()
   })
@@ -228,5 +231,12 @@ it('GES.1: rota de indicadores exige bloco nucleo e papel mínimo equipe (com fi
   expect(CLASSIFICACAO_ROTAS['GET /api/indicadores']).toEqual({
     bloco: 'nucleo',
     papelMinimo: 'equipe',
+  })
+})
+
+it('AUT.1: rota de automações do espaço exige bloco nucleo e papel mínimo dono', () => {
+  expect(CLASSIFICACAO_ROTAS['GET /api/automacoes/rotinas']).toEqual({
+    bloco: 'nucleo',
+    papelMinimo: 'dono',
   })
 })

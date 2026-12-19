@@ -19,6 +19,8 @@ import {
   executarMonitoramentoConsumoNoBanco,
   type ResumoMonitoramentoConsumo,
 } from './monitoramento-consumo.ts'
+import { executarResumoFalhasRotinasNoBanco } from './resumo-falhas-rotinas.ts'
+import type { ResumoEnvioFalhasRotinasDto } from '../lib/automacoes.ts'
 import type { ContextoErroWorker } from './sentry-worker.ts'
 import {
   comTransacaoSistemaNoBanco,
@@ -61,6 +63,7 @@ export interface ResumoRodadaAgendador {
   desistiram: number
   avisosLimpos: number
   monitoramentoConsumo?: ResumoMonitoramentoConsumo
+  resumoFalhasRotinas?: ResumoEnvioFalhasRotinasDto
 }
 
 export interface ResultadoProcessarTarefaAgora {
@@ -451,6 +454,27 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
         tarefaId: item.id,
         gatilho: opcoes.gatilho,
       })
+    }
+  }
+
+  // 5. Envia o resumo diário de tarefas que chegaram a "desistiu" para a Rahz (AUT.1), uma vez por dia.
+  if (
+    opcoes.env?.RESEND_API_KEY?.trim() &&
+    opcoes.env?.EMAIL_REMETENTE?.trim() &&
+    opcoes.env?.EMAIL_ALERTAS_OPERACAO?.trim()
+  ) {
+    try {
+      resumo.resumoFalhasRotinas = await executarResumoFalhasRotinasNoBanco(db, {
+        env: opcoes.env,
+        agora,
+        fetchEmail: opcoes.fetchEmail,
+        simulacao: opcoes.env.AMBIENTE !== 'producao',
+        reportarErro: opcoes.reportarErro,
+      })
+    } catch (erro) {
+      const codigo = sanitizarCodigoErroTarefa(erro)
+      registrarErroAgendador(codigo, {})
+      opcoes.reportarErro?.(erro, { origem: 'agendador', codigo, gatilho: opcoes.gatilho })
     }
   }
 

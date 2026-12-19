@@ -4,7 +4,16 @@ import { DEMO_IDS, semearEspacosDemo } from '../../scripts/seed-demo.ts'
 import { compromissos, grupos } from '../../src/blocos/agenda'
 import { mensagens, modelosMensagem } from '../../src/blocos/comunicacao'
 import { assinaturas, cobrancaItens, cobrancas, ofertas, pausas, recebimentos, regrasPeriodo } from '../../src/blocos/dinheiro'
-import { alertasOperacao, avisosRecebidos, espacos, gerarId, tarefas, TIPO_TAREFA_BATIMENTO } from '../../src/blocos/nucleo'
+import {
+  alertasOperacao,
+  authUsers,
+  avisosRecebidos,
+  espacos,
+  gerarId,
+  membros,
+  tarefas,
+  TIPO_TAREFA_BATIMENTO,
+} from '../../src/blocos/nucleo'
 import { extrairCodigoErroBanco } from '../../src/servidor/banco'
 import {
   comTransacaoNoBanco,
@@ -1006,5 +1015,206 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         '42501',
       )
     }
+  })
+
+  it('restringe funções de automacoes (AUT.1) com SECURITY DEFINER, search_path="" e privilégios mínimos por papel', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+
+    // Funções de operador da Rahz: EXECUTE apenas para app_usuario.
+    const metaOperador = await banco.db.execute<{
+      nome: string
+      secdef: boolean
+      proconfig: string[] | null
+      exec_usuario: boolean
+      exec_auth: boolean
+      exec_sistema: boolean
+      exec_publico: boolean
+    }>(sql`
+      select
+        p.proname as nome,
+        p.prosecdef as secdef,
+        p.proconfig,
+        pg_catalog.has_function_privilege('app_usuario', p.oid, 'EXECUTE') as exec_usuario,
+        pg_catalog.has_function_privilege('app_auth', p.oid, 'EXECUTE') as exec_auth,
+        pg_catalog.has_function_privilege('app_sistema', p.oid, 'EXECUTE') as exec_sistema,
+        pg_catalog.has_function_privilege('app_publico', p.oid, 'EXECUTE') as exec_publico
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'privado'
+        and p.proname in (
+          'listar_espacos_rotinas_operador',
+          'resumo_tarefas_operador',
+          'listar_tarefas_falhas_operador',
+          'reenfileirar_tarefa_operador'
+        )
+      order by p.proname
+    `)
+    expect(metaOperador.rows).toHaveLength(4)
+    for (const fn of metaOperador.rows) {
+      expect(fn.secdef).toBe(true)
+      expect(fn.proconfig).toContain('search_path=""')
+      expect(fn.exec_usuario).toBe(true)
+      expect(fn.exec_auth).toBe(false)
+      expect(fn.exec_sistema).toBe(false)
+      expect(fn.exec_publico).toBe(false)
+    }
+
+    // Funções de sistema (AUT.1): EXECUTE apenas para app_sistema.
+    const metaSistema = await banco.db.execute<{
+      nome: string
+      secdef: boolean
+      proconfig: string[] | null
+      exec_usuario: boolean
+      exec_auth: boolean
+      exec_sistema: boolean
+      exec_publico: boolean
+    }>(sql`
+      select
+        p.proname as nome,
+        p.prosecdef as secdef,
+        p.proconfig,
+        pg_catalog.has_function_privilege('app_usuario', p.oid, 'EXECUTE') as exec_usuario,
+        pg_catalog.has_function_privilege('app_auth', p.oid, 'EXECUTE') as exec_auth,
+        pg_catalog.has_function_privilege('app_sistema', p.oid, 'EXECUTE') as exec_sistema,
+        pg_catalog.has_function_privilege('app_publico', p.oid, 'EXECUTE') as exec_publico
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'privado'
+        and p.proname in (
+          'listar_tarefas_desistiram_sistema',
+          'reservar_alertas_operacao_por_medida',
+          'reservar_alertas_operacao_pendentes'
+        )
+      order by p.proname
+    `)
+    expect(metaSistema.rows).toHaveLength(3)
+    for (const fn of metaSistema.rows) {
+      expect(fn.secdef).toBe(true)
+      expect(fn.proconfig).toContain('search_path=""')
+      expect(fn.exec_usuario).toBe(false)
+      expect(fn.exec_auth).toBe(false)
+      expect(fn.exec_sistema).toBe(true)
+      expect(fn.exec_publico).toBe(false)
+    }
+
+    // Cria usuário membro dos dois espaços (A e B) que não está em privado.operadores_rahz.
+    const membroAmbosNaoOperadorId = gerarId()
+    await banco.db.insert(authUsers).values({
+      id: membroAmbosNaoOperadorId,
+      name: 'Membro Ambos Sem Operador',
+      email: 'membro-ambos-nao-operador@demo.example',
+      emailVerified: true,
+    })
+    await banco.db.insert(membros).values([
+      {
+        espacoId: DEMO_IDS.espacoA,
+        usuarioId: membroAmbosNaoOperadorId,
+        nome: 'Membro Ambos Sem Operador',
+        papel: 'rahz',
+      },
+      {
+        espacoId: DEMO_IDS.espacoB,
+        usuarioId: membroAmbosNaoOperadorId,
+        nome: 'Membro Ambos Sem Operador',
+        papel: 'rahz',
+      },
+    ])
+
+    const [tarefaAntes] = await banco.db
+      .select({
+        situacao: tarefas.situacao,
+        tentativas: tarefas.tentativas,
+        ultimoErro: tarefas.ultimoErro,
+      })
+      .from(tarefas)
+      .where(eq(tarefas.id, DEMO_IDS.tarefaDesistiuA))
+    expect(tarefaAntes).toEqual({
+      situacao: 'desistiu',
+      tentativas: 4,
+      ultimoErro: 'CONEXAO_BANCO_ERRO',
+    })
+
+    // Dono A, equipe A, dono B e membro dos dois espaços (não operador) recebem 42501 nas funções de operador e de sistema.
+    const contextosNaoOperadores = [
+      CENARIO_DEMO.donoA,
+      CENARIO_DEMO.equipeA,
+      CENARIO_DEMO.donoB,
+      { usuarioId: membroAmbosNaoOperadorId, espacoId: DEMO_IDS.espacoA, papel: 'rahz' as const },
+      { usuarioId: membroAmbosNaoOperadorId, espacoId: DEMO_IDS.espacoB, papel: 'rahz' as const },
+    ]
+    for (const contexto of contextosNaoOperadores) {
+      await esperarErroPg(
+        () =>
+          comTransacaoNoBanco(banco!.db, contexto, (tx) =>
+            tx.execute(sql`select * from privado.listar_espacos_rotinas_operador()`),
+          ),
+        '42501',
+      )
+      await esperarErroPg(
+        () =>
+          comTransacaoNoBanco(banco!.db, contexto, (tx) =>
+            tx.execute(sql`select * from privado.resumo_tarefas_operador(now())`),
+          ),
+        '42501',
+      )
+      await esperarErroPg(
+        () =>
+          comTransacaoNoBanco(banco!.db, contexto, (tx) =>
+            tx.execute(sql`select * from privado.listar_tarefas_falhas_operador(10)`),
+          ),
+        '42501',
+      )
+      await esperarErroPg(
+        () =>
+          comTransacaoNoBanco(banco!.db, contexto, (tx) =>
+            tx.execute(
+              sql`select * from privado.reenfileirar_tarefa_operador(${DEMO_IDS.tarefaDesistiuA}::uuid, ${gerarId()}::uuid, now())`,
+            ),
+          ),
+        '42501',
+      )
+      await esperarErroPg(
+        () =>
+          comTransacaoNoBanco(banco!.db, contexto, (tx) =>
+            tx.execute(sql`select * from privado.listar_tarefas_desistiram_sistema(10)`),
+          ),
+        '42501',
+      )
+    }
+
+    // A tarefa não mudou de situação após todas as tentativas não autorizadas de reenvio.
+    const [tarefaDepois] = await banco.db
+      .select({
+        situacao: tarefas.situacao,
+        tentativas: tarefas.tentativas,
+        ultimoErro: tarefas.ultimoErro,
+      })
+      .from(tarefas)
+      .where(eq(tarefas.id, DEMO_IDS.tarefaDesistiuA))
+    expect(tarefaDepois).toEqual(tarefaAntes)
+
+    // app_sistema, app_auth e app_publico recebem 42501 nas funções de operador.
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaSemEspacoNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.listar_espacos_rotinas_operador()`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comBancoAuthNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.listar_tarefas_desistiram_sistema(10)`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoPublicaSemLinkNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.listar_tarefas_desistiram_sistema(10)`),
+        ),
+      '42501',
+    )
   })
 })

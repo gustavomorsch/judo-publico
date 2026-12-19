@@ -1,0 +1,277 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { extname, resolve } from 'node:path'
+import { eq } from 'drizzle-orm'
+import { expect, test, type Page } from '@playwright/test'
+import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../scripts/seed-demo.ts'
+import { tarefas } from '../src/blocos/nucleo/index.ts'
+import { MENSAGEM_ENVIO_CODIGO } from '../src/lib/validacao-auth.ts'
+import { criarApp } from '../src/servidor/app.ts'
+import { comBancoAuthNoBanco, type TransacaoAuth } from '../src/servidor/autenticacao.ts'
+import type { Bindings } from '../src/servidor/bindings.ts'
+import { executarResumoFalhasRotinasNoBanco } from '../src/servidor/resumo-falhas-rotinas.ts'
+import {
+  comTransacaoNoBanco,
+  comTransacaoUsuarioNoBanco,
+  type TransacaoNodePg,
+} from '../src/servidor/transacao.ts'
+import { prepararBanco, type BancoTeste } from '../tests/banco/preparar.ts'
+import { clicarEntrarEConcluirSegundoFatorNavegador } from '../tests/banco/segundo-fator-teste.ts'
+
+const PASTA_WEB = resolve(process.cwd(), 'dist/web')
+const SEGREDO_E2E = 'x'.repeat(40)
+const AGORA_FIXO_E2E = new Date('2026-12-18T14:00:00.000Z') // 11:00 America/Sao_Paulo
+
+const TIPOS_MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+}
+
+async function lerCorpo(req: IncomingMessage): Promise<Buffer | undefined> {
+  if (req.method === 'GET' || req.method === 'HEAD') return undefined
+  const partes: Buffer[] = []
+  for await (const parte of req) {
+    partes.push(typeof parte === 'string' ? Buffer.from(parte) : parte)
+  }
+  return Buffer.concat(partes)
+}
+
+async function servirArquivoEstatico(caminhoUrl: string, res: ServerResponse): Promise<void> {
+  const limpo = caminhoUrl.split('?')[0] ?? '/'
+  const relativo = limpo === '/' ? 'index.html' : limpo.replace(/^\/+/, '')
+  const candidato = resolve(PASTA_WEB, relativo)
+  if (!candidato.startsWith(PASTA_WEB)) {
+    res.writeHead(403).end()
+    return
+  }
+  try {
+    const conteudo = await readFile(candidato)
+    const tipo = TIPOS_MIME[extname(candidato)] ?? 'application/octet-stream'
+    res.writeHead(200, { 'Content-Type': tipo })
+    res.end(conteudo)
+  } catch {
+    const html = await readFile(resolve(PASTA_WEB, 'index.html'))
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(html)
+  }
+}
+
+async function subirServidorAutomacoesE2e() {
+  const banco: BancoTeste = await prepararBanco()
+  await semearEspacosDemo(banco.db, { ambiente: 'teste', agora: AGORA_FIXO_E2E })
+
+  const codigosEnviados: Array<{ email: string; codigo: string }> = []
+  const emailsResumo: Array<{ subject: string; text: string }> = []
+  const pendencias: Promise<unknown>[] = []
+
+  const env: Bindings = {
+    AMBIENTE: 'teste',
+    BETTER_AUTH_SECRET: SEGREDO_E2E,
+    RESEND_API_KEY: ['re', 'e2e', 'aut1', 'sintetico'].join('_'),
+    EMAIL_REMETENTE: 'Acesso <acesso@envio.mtd.management>',
+    EMAIL_ALERTAS_OPERACAO: 'alertas-e2e@demo.example',
+    LIMITE_SAUDE: { limit: async () => ({ success: true }) },
+  }
+
+  const fetchEmail = async (_url: string, init?: RequestInit) => {
+    const corpo = JSON.parse(String(init?.body ?? '{}')) as {
+      to?: string[]
+      subject?: string
+      text?: string
+    }
+    const match = corpo.text?.match(/\b(\d{6})\b/)
+    if (corpo.subject === 'Seu código de acesso' && corpo.to?.[0] && match?.[1]) {
+      codigosEnviados.push({ email: corpo.to[0], codigo: match[1] })
+    } else {
+      emailsResumo.push({ subject: corpo.subject ?? '', text: corpo.text ?? '' })
+    }
+    return new Response(JSON.stringify({ id: 'email_e2e_aut1' }), { status: 200 })
+  }
+
+  const app = criarApp({
+    agora: () => AGORA_FIXO_E2E,
+    executarBancoAuth: (_env, fn) =>
+      comBancoAuthNoBanco(banco.db, (tx) => fn(tx as unknown as TransacaoAuth)),
+    executarTransacaoUsuario: (_env, usuarioId, fn) =>
+      comTransacaoUsuarioNoBanco(banco.db, usuarioId, (tx) => fn(tx as unknown as TransacaoNodePg)),
+    executarTransacao: (_env, contexto, fn) =>
+      comTransacaoNoBanco(banco.db, contexto, (tx) => fn(tx as unknown as TransacaoNodePg)),
+    executarResumoFalhasRotinas: (e, opts) =>
+      executarResumoFalhasRotinasNoBanco(banco.db, {
+        env: e,
+        agora: opts.agora,
+        simulacao: opts.simulacao,
+        fetchEmail,
+      }),
+    fetchEmail,
+    agendarSegundoPlano: (promessa) => {
+      pendencias.push(promessa)
+    },
+  })
+
+  const servidor = createServer(async (req, res) => {
+    const urlPath = req.url ?? '/'
+    if (urlPath.startsWith('/api/')) {
+      const corpo = await lerCorpo(req)
+      const headers = new Headers()
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (typeof v === 'string') headers.set(k, v)
+        else if (Array.isArray(v)) headers.set(k, v.join(', '))
+      }
+      headers.set('CF-Connecting-IP', '198.51.100.88')
+      const resposta = await app.fetch(
+        new Request(`http://127.0.0.1${urlPath}`, {
+          method: req.method,
+          headers,
+          body: corpo ? new Uint8Array(corpo) : undefined,
+        }),
+        env,
+      )
+      const setCookies =
+        typeof resposta.headers.getSetCookie === 'function'
+          ? resposta.headers.getSetCookie()
+          : []
+      const cabecalhosSaida: Record<string, string | string[]> = {}
+      resposta.headers.forEach((valor, chave) => {
+        if (chave.toLowerCase() !== 'set-cookie') {
+          cabecalhosSaida[chave] = valor
+        }
+      })
+      if (setCookies.length > 0) {
+        cabecalhosSaida['set-cookie'] = setCookies
+      }
+      res.writeHead(resposta.status, cabecalhosSaida)
+      const bytes = Buffer.from(await resposta.arrayBuffer())
+      res.end(bytes)
+      return
+    }
+    await servirArquivoEstatico(urlPath, res)
+  })
+
+  await new Promise<void>((resolver) => servidor.listen(0, '127.0.0.1', () => resolver()))
+  const endereco = servidor.address()
+  if (!endereco || typeof endereco === 'string') {
+    throw new Error('Porta do servidor E2E indisponível.')
+  }
+
+  return {
+    banco,
+    emailsResumo,
+    urlBase: `http://127.0.0.1:${endereco.port}`,
+    aguardarCodigo: async (email: string) => {
+      await Promise.all(pendencias.splice(0))
+      const item = [...codigosEnviados].reverse().find((c) => c.email === email.toLowerCase())
+      if (!item) throw new Error(`Código não encontrado para ${email}`)
+      return item.codigo
+    },
+    fechar: async () => {
+      await new Promise<void>((resolver) => servidor.close(() => resolver()))
+      await banco.fechar()
+    },
+  }
+}
+
+async function entrarComCodigo(
+  page: Page,
+  urlBase: string,
+  email: string,
+  aguardarCodigo: (email: string) => Promise<string>,
+  banco: BancoTeste,
+) {
+  await page.goto(`${urlBase}/entrar`)
+  await page.getByLabel('E-mail').fill(email)
+  await page.getByRole('button', { name: 'Enviar código' }).click()
+  await expect(page.getByText(MENSAGEM_ENVIO_CODIGO)).toBeVisible()
+  const codigo = await aguardarCodigo(email)
+  await page.getByLabel('Código de 6 dígitos').fill(codigo)
+  await clicarEntrarEConcluirSegundoFatorNavegador({
+    page,
+    banco,
+    segredoAuth: SEGREDO_E2E,
+    email,
+  })
+}
+
+test('AUT.1: operador vê /rahz/rotinas, dispara resumo e usa Tentar de novo; dono vê Configurações > Automações; equipe e não operador são bloqueados em 375 px', async ({
+  browser,
+}) => {
+  const srv = await subirServidorAutomacoesE2e()
+  const ctxOp = await browser.newContext({ viewport: { width: 375, height: 812 } })
+  const ctxDono = await browser.newContext({ viewport: { width: 375, height: 812 } })
+  const ctxEquipe = await browser.newContext({ viewport: { width: 375, height: 812 } })
+
+  try {
+    // 1. Operador da Rahz em /rahz/rotinas (CA1, CA2, CA3)
+    const pageOp = await ctxOp.newPage()
+    await entrarComCodigo(pageOp, srv.urlBase, DEMO_EMAILS.membroAmbos, srv.aguardarCodigo, srv.banco)
+    await pageOp.goto(`${srv.urlBase}/rahz/rotinas`)
+    await expect(pageOp.getByRole('heading', { name: 'Rotinas da Rahz' })).toBeVisible()
+    await expect(pageOp.getByRole('heading', { name: 'Judô Exemplo' })).toBeVisible()
+    await expect(pageOp.getByRole('heading', { name: 'Judô Filial Demo' })).toBeVisible()
+    await expect(pageOp.getByText('1 falha em aberto na semana')).toBeVisible()
+    await expect(pageOp.getByText('Erro: CONEXAO_BANCO_ERRO')).toBeVisible()
+
+    // Sem rolagem horizontal em 375 px.
+    const overflowRahz = await pageOp.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    )
+    expect(overflowRahz).toBe(false)
+
+    // Dispara resumo diário à mão antes de reenfileirar e confere o e-mail enviado.
+    await pageOp.getByRole('button', { name: 'Enviar resumo diário' }).click()
+    await expect(pageOp.getByText('Resumo diário enviado (1 tarefa desistiu).')).toBeVisible()
+    await expect
+      .poll(() => srv.emailsResumo.length, { timeout: 5_000 })
+      .toBe(1)
+    expect(srv.emailsResumo[0]?.text).toContain('Judô Exemplo')
+    expect(srv.emailsResumo[0]?.text).toContain('Gerar contas a pagar')
+    expect(srv.emailsResumo[0]?.text).toContain('CONEXAO_BANCO_ERRO')
+
+    // Toca em "Tentar de novo" e confirma transição no banco com expect.poll.
+    await pageOp.getByRole('button', { name: 'Tentar de novo' }).click()
+    await expect(pageOp.getByText('Tarefa reenfileirada como pendente.')).toBeVisible()
+    await expect
+      .poll(
+        async () => {
+          const [linha] = await srv.banco.db
+            .select({ situacao: tarefas.situacao, tentativas: tarefas.tentativas })
+            .from(tarefas)
+            .where(eq(tarefas.id, DEMO_IDS.tarefaDesistiuA))
+          return linha
+        },
+        { timeout: 5_000 },
+      )
+      .toEqual({ situacao: 'pendente', tentativas: 0 })
+
+    // 2. Dono em Configurações > Automações (CA4) e bloqueado em /rahz/rotinas.
+    const pageDono = await ctxDono.newPage()
+    await entrarComCodigo(pageDono, srv.urlBase, DEMO_EMAILS.donoA, srv.aguardarCodigo, srv.banco)
+    await pageDono.goto(`${srv.urlBase}/configuracoes/automacoes`)
+    await expect(pageDono.getByRole('heading', { name: 'Automações' })).toBeVisible()
+    await expect(pageDono.getByText('Gerar mensalidades: rodou hoje às 06:00')).toBeVisible()
+
+    const overflowDono = await pageDono.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    )
+    expect(overflowDono).toBe(false)
+
+    await pageDono.goto(`${srv.urlBase}/rahz/rotinas`)
+    await expect(pageDono.getByText('Você não tem acesso a esta tela')).toBeVisible()
+
+    // 3. Equipe bloqueada em Configurações > Automações.
+    const pageEquipe = await ctxEquipe.newPage()
+    await entrarComCodigo(pageEquipe, srv.urlBase, DEMO_EMAILS.equipeA, srv.aguardarCodigo, srv.banco)
+    await pageEquipe.goto(`${srv.urlBase}/configuracoes/automacoes`)
+    await expect(pageEquipe.getByText('Você não tem acesso a esta tela')).toBeVisible()
+  } finally {
+    await ctxOp.close()
+    await ctxDono.close()
+    await ctxEquipe.close()
+    await srv.fechar()
+  }
+})

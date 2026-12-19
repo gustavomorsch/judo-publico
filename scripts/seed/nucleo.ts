@@ -13,6 +13,12 @@ import {
   tarefas,
   TIPO_TAREFA_BATIMENTO,
 } from '../../src/blocos/nucleo/index.ts'
+import { TIPO_TAREFA_GERAR_COMPROMISSOS } from '../../src/blocos/agenda/index.ts'
+import {
+  TIPO_TAREFA_GERAR_COBRANCAS,
+  TIPO_TAREFA_GERAR_CONTAS_PAGAR,
+} from '../../src/blocos/dinheiro/index.ts'
+import { formatarDiaLocalIso } from '../../src/lib/automacoes.ts'
 import { TIPOS_EVENTO_PESSOA } from '../../src/blocos/pessoas/index.ts'
 import { PACOTE_ARTES_MARCIAIS } from '../../src/pacotes/artes-marciais/index.ts'
 import { DEMO_EMAILS, DEMO_IDS, type SeedBloco } from './tipos.ts'
@@ -20,7 +26,7 @@ import { DEMO_EMAILS, DEMO_IDS, type SeedBloco } from './tipos.ts'
 export const seedNucleo: SeedBloco = {
   nome: 'nucleo',
 
-  async semear(db, { emailOperador, momentoSeed }) {
+  async semear(db, { emailOperador, agora, momentoSeed }) {
     await db
       .insert(authUsers)
       .values([
@@ -107,6 +113,11 @@ export const seedNucleo: SeedBloco = {
       ])
       .onConflictDoNothing()
 
+    const diaLocalSeed = formatarDiaLocalIso(agora, 'America/Sao_Paulo')
+    const seisHorasLocalSeed = new Date(`${diaLocalSeed}T06:00:00.000-03:00`)
+    const momentoRotinaDiariaSeed =
+      seisHorasLocalSeed.getTime() <= agora.getTime() ? seisHorasLocalSeed : agora
+
     await db
       .insert(tarefas)
       .values([
@@ -124,6 +135,46 @@ export const seedNucleo: SeedBloco = {
           concluidaEm: momentoSeed,
         },
         {
+          id: DEMO_IDS.tarefaGerarCobrancasA,
+          espacoId: DEMO_IDS.espacoA,
+          tipo: TIPO_TAREFA_GERAR_COBRANCAS,
+          chaveIdempotencia: `${TIPO_TAREFA_GERAR_COBRANCAS}:seed-demo`,
+          dados: { origem: 'seed', dataLocal: diaLocalSeed },
+          situacao: 'feita',
+          tentativas: 0,
+          proximaTentativaEm: momentoRotinaDiariaSeed,
+          criadoEm: momentoRotinaDiariaSeed,
+          atualizadoEm: momentoRotinaDiariaSeed,
+          concluidaEm: momentoRotinaDiariaSeed,
+        },
+        {
+          id: DEMO_IDS.tarefaGerarCompromissosA,
+          espacoId: DEMO_IDS.espacoA,
+          tipo: TIPO_TAREFA_GERAR_COMPROMISSOS,
+          chaveIdempotencia: `${TIPO_TAREFA_GERAR_COMPROMISSOS}:seed-demo`,
+          dados: { origem: 'seed', dataLocal: diaLocalSeed },
+          situacao: 'feita',
+          tentativas: 0,
+          proximaTentativaEm: momentoRotinaDiariaSeed,
+          criadoEm: momentoRotinaDiariaSeed,
+          atualizadoEm: momentoRotinaDiariaSeed,
+          concluidaEm: momentoRotinaDiariaSeed,
+        },
+        {
+          id: DEMO_IDS.tarefaDesistiuA,
+          espacoId: DEMO_IDS.espacoA,
+          tipo: TIPO_TAREFA_GERAR_CONTAS_PAGAR,
+          chaveIdempotencia: `${TIPO_TAREFA_GERAR_CONTAS_PAGAR}:seed-demo-falha`,
+          dados: { origem: 'seed', dataLocal: diaLocalSeed },
+          situacao: 'desistiu',
+          tentativas: 4,
+          ultimoErro: 'CONEXAO_BANCO_ERRO',
+          proximaTentativaEm: agora,
+          criadoEm: agora,
+          atualizadoEm: agora,
+          concluidaEm: agora,
+        },
+        {
           id: DEMO_IDS.tarefaB,
           espacoId: DEMO_IDS.espacoB,
           tipo: TIPO_TAREFA_BATIMENTO,
@@ -135,6 +186,19 @@ export const seedNucleo: SeedBloco = {
           criadoEm: momentoSeed,
           atualizadoEm: momentoSeed,
           concluidaEm: momentoSeed,
+        },
+        {
+          id: DEMO_IDS.tarefaGerarCobrancasB,
+          espacoId: DEMO_IDS.espacoB,
+          tipo: TIPO_TAREFA_GERAR_COBRANCAS,
+          chaveIdempotencia: `${TIPO_TAREFA_GERAR_COBRANCAS}:seed-demo`,
+          dados: { origem: 'seed', dataLocal: diaLocalSeed },
+          situacao: 'feita',
+          tentativas: 0,
+          proximaTentativaEm: momentoRotinaDiariaSeed,
+          criadoEm: momentoRotinaDiariaSeed,
+          atualizadoEm: momentoRotinaDiariaSeed,
+          concluidaEm: momentoRotinaDiariaSeed,
         },
       ])
       .onConflictDoNothing()

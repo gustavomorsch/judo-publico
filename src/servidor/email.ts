@@ -147,3 +147,105 @@ export async function enviarAlertaConsumoEmail(opcoes: {
     throw new ErroEnvioEmail('RESEND_ERRO', 'Não foi possível enviar o alerta de operação.', resposta.status)
   }
 }
+
+export interface ItemEmailFalhaRotina {
+  id: string
+  espacoId: string
+  espacoNome: string
+  rotinaNome: string
+  tipo: string
+  ultimoErro: string
+  tentativas: number
+  momentoFormatado: string
+}
+
+function formatarDiaIsoParaBr(diaIso: string): string {
+  const match = diaIso.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return diaIso
+  return `${match[3]}/${match[2]}/${match[1]}`
+}
+
+export function montarConteudoEmailFalhasRotinas(opcoes: {
+  diaReferencia: string
+  itens: ReadonlyArray<ItemEmailFalhaRotina>
+  simulacao?: boolean
+}): { assunto: string; texto: string } {
+  const diaBr = formatarDiaIsoParaBr(opcoes.diaReferencia)
+  const total = opcoes.itens.length
+  const prefixoAssunto = opcoes.simulacao ? '[SIMULAÇÃO DE TESTE] ' : ''
+  const assunto = `${prefixoAssunto}Tarefas em desistiu em ${diaBr}: ${total}`
+  const avisoSimulacao = opcoes.simulacao
+    ? 'AVISO: este e-mail foi gerado em ambiente de teste.\n\n'
+    : ''
+
+  const blocosItens = opcoes.itens.map((item) =>
+    [
+      `- Espaço: ${item.espacoNome} (ID: ${item.espacoId})`,
+      `  Rotina: ${item.rotinaNome} (${item.tipo})`,
+      `  Erro: ${item.ultimoErro}`,
+      `  Tarefa ID: ${item.id}`,
+      `  Tentativas: ${item.tentativas}`,
+      `  Momento: ${item.momentoFormatado}`,
+    ].join('\n'),
+  )
+
+  const texto = [
+    `${avisoSimulacao}Resumo diário das tarefas atualmente em "desistiu" em ${diaBr} (inclui pendências abertas de dias anteriores):`,
+    '',
+    ...blocosItens,
+    '',
+    'Abra /rahz/rotinas para conferir as falhas e usar "Tentar de novo".',
+  ].join('\n')
+
+  return { assunto, texto }
+}
+
+export async function enviarResumoFalhasRotinasEmail(opcoes: {
+  env?: AmbienteEmail & Pick<Bindings, 'EMAIL_ALERTAS_OPERACAO'>
+  destinatario?: string
+  chaveIdempotencia: string
+  diaReferencia: string
+  itens: ReadonlyArray<ItemEmailFalhaRotina>
+  simulacao?: boolean
+  fetchImpl?: FetchEmail
+}): Promise<void> {
+  const remetente = validarRemetente(opcoes.env?.EMAIL_REMETENTE)
+  const destinatario = validarDestinatarioOperacao(
+    opcoes.destinatario ?? opcoes.env?.EMAIL_ALERTAS_OPERACAO,
+  )
+  const chave = opcoes.env?.RESEND_API_KEY?.trim()
+  if (!chave) {
+    throw new ErroEnvioEmail('RESEND_CHAVE_AUSENTE', 'Chave do provedor de e-mail não configurada.')
+  }
+
+  const { assunto, texto } = montarConteudoEmailFalhasRotinas({
+    diaReferencia: opcoes.diaReferencia,
+    itens: opcoes.itens,
+    simulacao: opcoes.simulacao,
+  })
+
+  const fetchImpl = opcoes.fetchImpl ?? ((url: string, init?: RequestInit) => fetch(url, init))
+  const resposta = await fetchImpl(URL_RESEND_EMAILS, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${chave}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': opcoes.chaveIdempotencia,
+    },
+    body: JSON.stringify({
+      from: remetente,
+      to: [destinatario],
+      subject: assunto,
+      text: texto,
+    }),
+    signal: AbortSignal.timeout(8_000),
+  })
+
+  if (!resposta.ok) {
+    throw new ErroEnvioEmail(
+      'RESEND_ERRO',
+      'Não foi possível enviar o resumo diário de falhas das rotinas.',
+      resposta.status,
+    )
+  }
+}

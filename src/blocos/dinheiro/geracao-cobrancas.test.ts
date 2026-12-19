@@ -1764,7 +1764,12 @@ describe('geração de cobranças no banco e rotina diária (DIN.7)', () => {
     const tarefasGerar = await banco.db
       .select()
       .from(tarefas)
-      .where(eq(tarefas.tipo, TIPO_TAREFA_GERAR_COBRANCAS))
+      .where(
+        and(
+          eq(tarefas.tipo, TIPO_TAREFA_GERAR_COBRANCAS),
+          eq(tarefas.chaveIdempotencia, `${TIPO_TAREFA_GERAR_COBRANCAS}:2026-12-06`),
+        ),
+      )
       .orderBy(asc(tarefas.espacoId))
     expect(tarefasGerar).toHaveLength(2)
     expect(tarefasGerar.every((t) => t.situacao === 'feita')).toBe(true)
