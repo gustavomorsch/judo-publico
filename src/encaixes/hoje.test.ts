@@ -177,6 +177,7 @@ describe('motor de encaixes da tela Hoje com transação somente leitura e savep
       'nucleo.instalar_app',
       'agenda.grupos_alocados',
       'agenda.compromissos_hoje',
+      'dinheiro.contas_amanha',
       'documentos.aceites_pendentes',
       'presenca.pendentes',
       'presenca.completar_cadastro',
@@ -734,5 +735,100 @@ describe('rotas HTTP /api/hoje e /api/demo/hoje (NUC.6)', () => {
     expect(texto).not.toContain('inadimpl')
     expect(texto).not.toContain('acordo')
     expect(texto).not.toContain('cobranca')
+  })
+
+  it('DIN.14 CA3: na véspera do vencimento, Hoje do dono mostra "Conta a pagar amanhã: Aluguel da sede", ignora pagas e oculta da equipe', async () => {
+    banco = await prepararBanco()
+    const vespera = new Date('2026-06-04T15:00:00.000Z')
+    await semearEspacosDemo(banco.db, { ambiente: 'teste', agora: vespera })
+    const { app, env, autenticar } = await prepararAppHttp(banco, { agora: () => vespera })
+
+    // Dono vê o cartão da conta aberta que vence amanhã (05/06) e não vê a conta já paga no mesmo dia.
+    const cookieDono = await autenticar(DEMO_EMAILS.donoA, { espacoId: DEMO_IDS.espacoA })
+    const respDono = await app.request('http://localhost/api/hoje', { headers: { Cookie: cookieDono } }, env)
+    expect(respDono.status).toBe(200)
+    const hojeDono = (await respDono.json()) as RespostaHoje
+    const cartaoConta = hojeDono.cartoes.find((c) => c.encaixeId === 'dinheiro.contas_amanha')
+    expect(cartaoConta).toMatchObject({
+      id: 'dinheiro.contas_amanha',
+      bloco: 'dinheiro',
+      titulo: 'Conta a pagar amanhã: Aluguel da sede',
+      subtitulo: 'Locador da sede · Aluguel',
+      conteudo: {
+        tipo: 'texto',
+        mensagem: 'R$ 1.500,00 · vence em 05/06/2026',
+      },
+      acao: {
+        rotulo: 'Ver contas a pagar',
+        destino: '/contas',
+      },
+    })
+    expect(JSON.stringify(hojeDono.cartoes)).not.toContain('Conta paga de demonstração')
+
+    // Equipe não recebe o cartão nem qualquer texto da conta a pagar.
+    const cookieEquipe = await autenticar(DEMO_EMAILS.equipeA, { espacoId: DEMO_IDS.espacoA })
+    const respEquipe = await app.request('http://localhost/api/hoje', { headers: { Cookie: cookieEquipe } }, env)
+    expect(respEquipe.status).toBe(200)
+    const hojeEquipe = (await respEquipe.json()) as RespostaHoje
+    expect(hojeEquipe.cartoes.some((c) => c.bloco === 'dinheiro')).toBe(false)
+    expect(JSON.stringify(hojeEquipe.cartoes)).not.toContain('Aluguel da sede')
+  })
+
+  it('DIN.14 CA3: calcula a véspera na virada de mês e agrupa múltiplas contas sem misturar espaços', async () => {
+    banco = await prepararBanco()
+    const viradaMes = new Date('2026-06-30T15:00:00.000Z')
+    await semearEspacosDemo(banco.db, { ambiente: 'teste', agora: viradaMes })
+
+    const catA = (
+      await banco.pglite.query<{ id: string }>(
+        `select id from public.categorias where espaco_id = $1 and chave_pacote = 'federacao' limit 1`,
+        [DEMO_IDS.espacoA],
+      )
+    ).rows[0]!
+
+    await banco.pglite.query(
+      `insert into public.contas_pagar
+        (id, espaco_id, favorecido_organizacao_id, categoria_id, descricao, valor_centavos, vencimento, competencia, recorrente, situacao)
+       values
+        ('019a0000-0000-7000-8000-000000009911'::uuid, $1::uuid, $2::uuid, $3::uuid, 'Federação', 25000, date '2026-07-01', date '2026-07-01', false, 'aberta'),
+        ('019a0000-0000-7000-8000-000000009912'::uuid, $1::uuid, $2::uuid, $3::uuid, 'Taxa anual', 18000, date '2026-07-01', date '2026-07-01', false, 'aberta')`,
+      [DEMO_IDS.espacoA, DEMO_IDS.organizacaoFederacaoA, catA.id],
+    )
+
+    const { app, env, autenticar } = await prepararAppHttp(banco, { agora: () => viradaMes })
+    const cookieDonoA = await autenticar(DEMO_EMAILS.donoA, { espacoId: DEMO_IDS.espacoA })
+    const respA = await app.request('http://localhost/api/hoje', { headers: { Cookie: cookieDonoA } }, env)
+    expect(respA.status).toBe(200)
+    const hojeA = (await respA.json()) as RespostaHoje
+    const cartaoA = hojeA.cartoes.find((c) => c.encaixeId === 'dinheiro.contas_amanha')
+    expect(cartaoA).toMatchObject({
+      titulo: 'Contas a pagar amanhã (2)',
+      acao: { destino: '/contas' },
+    })
+    expect(cartaoA?.conteudo).toEqual({
+      tipo: 'lista',
+      itens: [
+        {
+          id: '019a0000-0000-7000-8000-000000009911',
+          titulo: 'Conta a pagar amanhã: Federação',
+          detalhe: 'R$ 250,00 · Federação de Judô do RJ',
+          etiqueta: '01/07/2026',
+        },
+        {
+          id: '019a0000-0000-7000-8000-000000009912',
+          titulo: 'Conta a pagar amanhã: Taxa anual',
+          detalhe: 'R$ 180,00 · Federação de Judô do RJ',
+          etiqueta: '01/07/2026',
+        },
+      ],
+    })
+
+    // Dono do espaço B não vê nenhuma das contas do espaço A na virada do mês.
+    const cookieDonoB = await autenticar(DEMO_EMAILS.donoB, { espacoId: DEMO_IDS.espacoB })
+    const respB = await app.request('http://localhost/api/hoje', { headers: { Cookie: cookieDonoB } }, env)
+    expect(respB.status).toBe(200)
+    const hojeB = (await respB.json()) as RespostaHoje
+    expect(hojeB.cartoes.some((c) => c.encaixeId === 'dinheiro.contas_amanha')).toBe(false)
+    expect(JSON.stringify(hojeB.cartoes)).not.toContain('Taxa anual')
   })
 })

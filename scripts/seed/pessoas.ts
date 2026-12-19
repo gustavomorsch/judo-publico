@@ -23,11 +23,25 @@ export const seedPessoas: SeedBloco = {
           observacao: 'Aulas no contraturno escolar.',
         },
         {
+          id: DEMO_IDS.organizacaoFederacaoA,
+          espacoId: DEMO_IDS.espacoA,
+          nome: 'Federação de Judô do RJ',
+          tipo: 'outra',
+          observacao: 'Entidade estadual de filiação e eventos.',
+        },
+        {
           id: DEMO_IDS.organizacaoB,
           espacoId: DEMO_IDS.espacoB,
           nome: 'Colégio Filial B',
           tipo: 'parceira',
           observacao: null,
+        },
+        {
+          id: DEMO_IDS.organizacaoFederacaoB,
+          espacoId: DEMO_IDS.espacoB,
+          nome: 'Federação de Judô do RJ',
+          tipo: 'outra',
+          observacao: 'Entidade estadual de filiação e eventos.',
         },
       ])
       .onConflictDoNothing()

@@ -1896,7 +1896,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/equipe', criarRotasEquipe({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/ofertas', criarRotasDinheiro({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/categorias', criarRotasCategorias({ executarTransacao, agora }))
-  app.route('/api/contas-pagar', criarRotasContasPagar({ executarTransacao }))
+  app.route('/api/contas-pagar', criarRotasContasPagar({ executarTransacao, agora }))
   app.route('/api/demo/contas-pagar', criarRotasDemoContasPagar({ executarTransacao, executarTransacaoSistema, agora }))
   app.route('/api/lancamentos', criarRotasLancamentos({ executarTransacao }))
   app.route('/api/descontos', criarRotasDescontos({ executarTransacao, executarTransacaoLeitura }))

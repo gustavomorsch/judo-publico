@@ -1,9 +1,18 @@
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { ehDataIsoValida, FORMAS_RECEBIMENTO, obterDiaIsoNoFuso, obterCompetenciaIso } from '../../lib/dinheiro.ts'
+import {
+  ESCOPOS_LISTA_CONTAS_PAGAR,
+  JANELA_DIAS_CONTAS_PAGAR,
+  type ContaPagarDto,
+  type EscopoListaContasPagar,
+  type ListaContasPagarDto,
+  type PagamentoContaPagarDto,
+} from '../../lib/contas-pagar.ts'
+import { ehDataIsoValida, FORMAS_RECEBIMENTO, obterDiaIsoNoFuso, obterCompetenciaIso, somarDiasIso } from '../../lib/dinheiro.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { gerarId, lerConfiguracaoEspacoNoBanco, registrarEvento, registrarEventosEmLote } from '../nucleo/index.ts'
+import { listarNomesPessoasNoBanco, listarOrganizacoesNoBanco } from '../pessoas/index.ts'
 import { categorias, contasPagar, pagamentos } from './esquema.ts'
 import type { ExecutorTransacaoDinheiro, ResultadoServicoDinheiro } from './servico.ts'
 
@@ -24,7 +33,10 @@ export const esquemaPagarConta = z.object({
 }).strict()
 export const esquemaIdConta = z.object({ id: z.uuid() })
 export const esquemaRecorrenciaConta = z.object({ recorrente: z.boolean() }).strict()
-export const esquemaListaContas = z.object({ pagina: z.coerce.number().int().min(0).max(100000).default(0) }).strict()
+export const esquemaListaContas = z.object({
+  pagina: z.coerce.number().int().min(0).max(100000).default(0),
+  escopo: z.enum(ESCOPOS_LISTA_CONTAS_PAGAR).default('todas'),
+}).strict()
 export const esquemaDemoContas = z.object({ data: z.string().refine(ehDataIsoValida).optional() }).strict()
 const falha = (status: 400 | 404 | 409, message: string): ResultadoServicoDinheiro<never> => ({
   ok: false, status, code: status === 404 ? 'NOT_FOUND' : status === 409 ? 'CONFLICT' : 'VALIDATION_FAILED', message,
@@ -50,12 +62,124 @@ export async function criarContaPagar(executar: ExecutorTransacaoDinheiro, conte
     throw erro
   }
 }
-export async function listarContasPagar(executar: ExecutorTransacaoDinheiro, contexto: ContextoSessao, pagina = 0) {
-  const r = esquemaListaContas.parse({ pagina })
+export interface OpcoesListarContasPagar {
+  pagina?: number
+  escopo?: EscopoListaContasPagar
+  agora?: Date
+}
+
+export async function listarContasPagar(
+  executar: ExecutorTransacaoDinheiro,
+  contexto: ContextoSessao,
+  opcoes: number | OpcoesListarContasPagar = 0,
+): Promise<ListaContasPagarDto> {
+  const normalizadas = typeof opcoes === 'number' ? { pagina: opcoes } : opcoes
+  const r = esquemaListaContas.parse({
+    pagina: normalizadas.pagina ?? 0,
+    escopo: normalizadas.escopo ?? 'todas',
+  })
+  const agora = normalizadas.agora ?? new Date()
+
   return executar(contexto, async (tx) => {
-    const contas = await tx.select().from(contasPagar).where(eq(contasPagar.espacoId, contexto.espacoId))
-      .orderBy(asc(contasPagar.vencimento), asc(contasPagar.id)).limit(101).offset(r.pagina * 100)
-    return { contas: contas.slice(0, 100), proximaPagina: contas.length > 100 ? r.pagina + 1 : null }
+    const { fuso } = await lerConfiguracaoEspacoNoBanco(tx, contexto.espacoId)
+    const hoje = obterDiaIsoNoFuso(agora, fuso)
+    const ate = somarDiasIso(hoje, JANELA_DIAS_CONTAS_PAGAR)
+
+    const filtroBase = eq(contasPagar.espacoId, contexto.espacoId)
+    const filtro =
+      r.escopo === 'proximos_30_dias'
+        ? and(filtroBase, eq(contasPagar.situacao, 'aberta'), lte(contasPagar.vencimento, ate))
+        : r.escopo === 'pagas'
+          ? and(filtroBase, eq(contasPagar.situacao, 'paga'))
+          : filtroBase
+
+    const ordem =
+      r.escopo === 'pagas'
+        ? [desc(contasPagar.vencimento), desc(contasPagar.id)]
+        : [asc(contasPagar.vencimento), asc(contasPagar.id)]
+
+    const linhas = await tx
+      .select({
+        conta: contasPagar,
+        categoriaNome: categorias.nome,
+      })
+      .from(contasPagar)
+      .innerJoin(
+        categorias,
+        and(eq(categorias.espacoId, contasPagar.espacoId), eq(categorias.id, contasPagar.categoriaId)),
+      )
+      .where(filtro)
+      .orderBy(...ordem)
+      .limit(101)
+      .offset(r.pagina * 100)
+
+    const visiveis = linhas.slice(0, 100)
+    const contasIds = visiveis.map((l) => l.conta.id)
+    const pessoasIds = visiveis
+      .map((l) => l.conta.favorecidoPessoaId)
+      .filter((id): id is string => id !== null)
+    const temOrganizacoes = visiveis.some((l) => l.conta.favorecidoOrganizacaoId !== null)
+
+    const [nomesPessoas, listaOrgs, listaPagamentos] = await Promise.all([
+      listarNomesPessoasNoBanco(tx, contexto.espacoId, pessoasIds),
+      temOrganizacoes ? listarOrganizacoesNoBanco(tx, contexto.espacoId) : Promise.resolve([]),
+      contasIds.length > 0
+        ? tx
+            .select()
+            .from(pagamentos)
+            .where(and(eq(pagamentos.espacoId, contexto.espacoId), inArray(pagamentos.contaId, contasIds)))
+        : Promise.resolve([]),
+    ])
+
+    const nomesOrgs = new Map(listaOrgs.map((org) => [org.id, org.nome]))
+    const pagamentosPorConta = new Map<string, PagamentoContaPagarDto>()
+    for (const p of listaPagamentos) {
+      pagamentosPorConta.set(p.contaId, {
+        id: p.id,
+        pagoEm: p.pagoEm instanceof Date ? p.pagoEm.toISOString() : String(p.pagoEm),
+        valorCentavos: p.valorCentavos,
+        forma: p.forma,
+      })
+    }
+
+    const contas: ContaPagarDto[] = visiveis.map(({ conta, categoriaNome }) => {
+      const favorecidoNome =
+        conta.favorecidoTexto ??
+        (conta.favorecidoPessoaId ? nomesPessoas.get(conta.favorecidoPessoaId) : undefined) ??
+        (conta.favorecidoOrganizacaoId ? nomesOrgs.get(conta.favorecidoOrganizacaoId) : undefined) ??
+        'Favorecido não identificado'
+
+      return {
+        id: conta.id,
+        espacoId: conta.espacoId,
+        favorecidoPessoaId: conta.favorecidoPessoaId,
+        favorecidoOrganizacaoId: conta.favorecidoOrganizacaoId,
+        favorecidoTexto: conta.favorecidoTexto,
+        favorecidoNome,
+        categoriaId: conta.categoriaId,
+        categoriaTipo: conta.categoriaTipo,
+        categoriaNome,
+        descricao: conta.descricao,
+        valorCentavos: conta.valorCentavos,
+        vencimento: conta.vencimento,
+        recorrente: conta.recorrente,
+        recorrenciaOrigemId: conta.recorrenciaOrigemId,
+        competencia: conta.competencia,
+        situacao: conta.situacao,
+        criadoEm: conta.criadoEm instanceof Date ? conta.criadoEm.toISOString() : String(conta.criadoEm),
+        atualizadoEm:
+          conta.atualizadoEm instanceof Date ? conta.atualizadoEm.toISOString() : String(conta.atualizadoEm),
+        pagamento: pagamentosPorConta.get(conta.id) ?? null,
+      }
+    })
+
+    return {
+      contas,
+      proximaPagina: linhas.length > 100 ? r.pagina + 1 : null,
+      hoje,
+      ate,
+      fuso,
+    }
   })
 }
 export async function alterarRecorrenciaConta(executar: ExecutorTransacaoDinheiro, contexto: ContextoSessao, id: string, recorrente: boolean): Promise<ResultadoServicoDinheiro<{ id: string }>> {

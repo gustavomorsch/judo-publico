@@ -1,5 +1,6 @@
 import { eq, sql } from 'drizzle-orm'
 import { ENCAIXES_AGENDA } from '../blocos/agenda/index.ts'
+import { ENCAIXES_DINHEIRO } from '../blocos/dinheiro/index.ts'
 import { ENCAIXES_DOCUMENTOS } from '../blocos/documentos/index.ts'
 import {
   blocoLigado,
@@ -39,6 +40,7 @@ export const ENCAIXES_PRODUCAO: readonly Encaixe[] = [
   criarEncaixeImplantacao(),
   ...ENCAIXES_NUCLEO,
   ...ENCAIXES_AGENDA,
+  ...ENCAIXES_DINHEIRO,
   ...ENCAIXES_DOCUMENTOS,
   ...ENCAIXES_PESSOAS,
   ...ENCAIXES_PRESENCA,
