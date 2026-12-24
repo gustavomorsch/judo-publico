@@ -20,6 +20,7 @@ export {
   organizacoes,
   pessoas,
   relacoes,
+  segmentos,
   vinculos,
   type NovaOrganizacao,
   type NovaPessoa,
@@ -209,3 +210,12 @@ export {
 } from './observacoes.ts'
 export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
 export { gravarPessoasImportacao } from './importacao.ts'
+export {
+  apagarSegmento,
+  criarSegmento,
+  listarSegmentos,
+  membrosDoSegmento,
+  type MembroSegmento,
+  type MembrosSegmento,
+  type OpcoesSegmentos,
+} from './segmentos.ts'

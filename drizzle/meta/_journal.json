@@ -883,6 +883,20 @@
       "when": 1798236882909,
       "tag": "0125_rls_receitas_e_execucoes",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1798240822290,
+      "tag": "0126_segmentos",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1798240823289,
+      "tag": "0127_rls_segmentos",
+      "breakpoints": true
     }
   ]
 }

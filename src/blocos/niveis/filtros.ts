@@ -14,6 +14,12 @@ export const filtroNivelListaPessoas: FiltroListaPessoas = {
     const limpo = bruto.trim().toLowerCase()
     return PADRAO_UUID.test(limpo) ? limpo : null
   },
+  valorDisponivelSql({ espacoId, valor }) {
+    return sql`exists (
+      select 1 from public.niveis n
+      where n.espaco_id = ${espacoId}::uuid and n.id = ${valor}::uuid and n.ativo
+    )`
+  },
   condicaoSql({ aliasPessoa, valor }) {
     const refEspaco = sql.raw(`${aliasPessoa}.espaco_id`)
     const refPessoa = sql.raw(`${aliasPessoa}.id`)

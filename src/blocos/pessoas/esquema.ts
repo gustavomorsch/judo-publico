@@ -15,7 +15,8 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 import type { MotivoSaidaVinculo, TipoRelacao, ValoresCamposExtras } from '../../pacotes/tipos.ts'
-import { espacos, gerarId } from '../nucleo/index.ts'
+import type { FiltrosSegmento } from '../../lib/segmentos.ts'
+import { espacos, gerarId, membros } from '../nucleo/index.ts'
 
 const momento = (nome: string) => timestamp(nome, { withTimezone: true }).notNull().defaultNow()
 
@@ -237,6 +238,39 @@ export const criarTabelaVinculos = (refs?: {
 
 export const vinculos = criarTabelaVinculos()
 
+// Lista salva (PES.10): guarda só os filtros, nunca as pessoas. Não tem edição, por isso não tem atualizado_em.
+export const segmentos = pgTable(
+  'segmentos',
+  {
+    id: uuid('id').primaryKey().$defaultFn(() => gerarId()),
+    espacoId: uuid('espaco_id').notNull(),
+    nome: text('nome').notNull(),
+    filtros: jsonb('filtros').$type<FiltrosSegmento>().notNull(),
+    criadoPor: uuid('criado_por').notNull(),
+    criadoEm: momento('criado_em'),
+  },
+  (t) => [
+    unique('segmentos_espaco_id_id_unique').on(t.espacoId, t.id),
+    foreignKey({
+      name: 'segmentos_espaco_id_espacos_id_fk',
+      columns: [t.espacoId],
+      foreignColumns: [espacos.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'segmentos_espaco_criado_por_fk',
+      columns: [t.espacoId, t.criadoPor],
+      foreignColumns: [membros.espacoId, membros.usuarioId],
+    }).onDelete('restrict'),
+    uniqueIndex('segmentos_espaco_nome_uidx').on(t.espacoId, sql`lower(${t.nome})`),
+    check('segmentos_nome_valido', sql`btrim(${t.nome}) = ${t.nome} and char_length(${t.nome}) between 1 and 80`),
+    check(
+      'segmentos_filtros_validos',
+      sql`jsonb_typeof(${t.filtros}) = 'object' and ${t.filtros} <> '{}'::jsonb and char_length(${t.filtros}::text) <= 2000`,
+    ),
+  ],
+)
+
+export type Segmento = typeof segmentos.$inferSelect
 export type Organizacao = typeof organizacoes.$inferSelect
 export type NovaOrganizacao = typeof organizacoes.$inferInsert
 export type Pessoa = typeof pessoas.$inferSelect

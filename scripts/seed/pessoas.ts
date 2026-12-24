@@ -1,4 +1,5 @@
-import { leiturasSaude, observacoes, organizacoes, pessoas, relacoes, vinculos } from '../../src/blocos/pessoas/index.ts'
+import { leiturasSaude, observacoes, organizacoes, pessoas, relacoes, segmentos, vinculos } from '../../src/blocos/pessoas/index.ts'
+import { idNivelDemo } from './niveis.ts'
 import { DEMO_EMAILS, DEMO_IDS, type SeedBloco } from './tipos.ts'
 
 export const seedPessoas: SeedBloco = {
@@ -260,6 +261,27 @@ export const seedPessoas: SeedBloco = {
           fimEm: null,
           motivoSaida: null,
           observacaoSaida: null,
+        },
+      ])
+      .onConflictDoNothing()
+
+    // Listas salvas (PES.10): guardam só filtros; o nível 6 é a faixa amarela na escala do pacote.
+    await db
+      .insert(segmentos)
+      .values([
+        {
+          id: DEMO_IDS.segmentoFaixasAmarelasA,
+          espacoId: DEMO_IDS.espacoA,
+          nome: 'Todos com faixa amarela',
+          filtros: { nivel: idNivelDemo(1, 6) },
+          criadoPor: DEMO_IDS.donoA,
+        },
+        {
+          id: DEMO_IDS.segmentoAtivosB,
+          espacoId: DEMO_IDS.espacoB,
+          nome: 'Ativos',
+          filtros: { situacao: 'ativos' },
+          criadoPor: DEMO_IDS.donoB,
         },
       ])
       .onConflictDoNothing()

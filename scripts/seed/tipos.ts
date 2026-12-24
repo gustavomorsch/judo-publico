@@ -186,6 +186,8 @@ export const DEMO_IDS = {
   receitaTesteB: '019a0000-0000-7000-8000-000000002402',
   execucaoTesteA: '019a0000-0000-7000-8000-000000002411',
   execucaoTesteB: '019a0000-0000-7000-8000-000000002412',
+  segmentoFaixasAmarelasA: '019a0000-0000-7000-8000-000000002101',
+  segmentoAtivosB: '019a0000-0000-7000-8000-000000002102',
 } as const
 
 // E-mails sintéticos (RFC 2606 .example) só para demonstração e testes locais.

@@ -160,6 +160,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'pessoas',
   'campos-extras',
   'lista',
+  'segmentos',
   'clientes',
   'cadastro-rapido',
   'responsavel-por-telefone',
