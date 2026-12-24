@@ -106,6 +106,18 @@ export const PACOTE_ARTES_MARCIAIS = {
     comunicacao: {
       modelos: MODELOS_MENSAGEM_ARTES_MARCIAIS,
     },
+    retencao: {
+      pesos: { quedaFrequencia: 4, faltasSeguidas: 4, faltasMesmoDia: 4, semPresenca: 3, atrasoPagamento: 2 },
+      limites: {
+        quedaPontosPercentuais: 20,
+        quedaAusenciasMinimas: 2,
+        faltasSeguidas: 3,
+        faltasMesmoDia: 3,
+        diasSemPresenca: 14,
+        diasAtrasoPagamento: 15,
+      },
+      pontosRiscoAlto: 4,
+    },
   },
   camposExtras: {
     pessoa: [

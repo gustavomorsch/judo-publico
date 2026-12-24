@@ -26,7 +26,7 @@ function appPara(contexto: ContextoSessao) {
 
 it('CA1: exporta todos os blocos ligados sem hashes e audita exportação e saúde, com data e dono confiáveis', async () => {
   const exportado = await executar(dono, (tx) => exportarTitular(tx, dono, DEMO_IDS.pessoaA1, todos))
-  expect(Object.keys(exportado.blocos).sort()).toEqual(['comunicacao', 'documentos', 'equipe', 'niveis', 'nucleo', 'pessoas', 'presenca'])
+  expect(Object.keys(exportado.blocos).sort()).toEqual(['comunicacao', 'documentos', 'equipe', 'niveis', 'nucleo', 'pessoas', 'presenca', 'retencao'])
   expect(exportado.blocos.pessoas!.cadastro![0]).toMatchObject({
     nome: 'Lucas Exemplo',
     telefone: '+5521999990001',
@@ -488,4 +488,27 @@ it('COM.2 (LGPD): mensagens entram na prévia e na exportação do titular e sã
 
   const pedido = await banco.db.select().from(pedidosTitular).where(eq(pedidosTitular.id, resultado.pedidoId))
   expect(pedido[0]!.resumo).toMatchObject({ mensagens: 1 })
+})
+
+it('RET.2 (LGPD): riscos entram na prévia e na exportação e somem na exclusão, sem afetar outra pessoa nem outro espaço', async () => {
+  const p = DEMO_IDS.filhoA1
+  const contar = async (filtro: string, valor: string) => {
+    const { rows } = await banco.pglite.query<{ frequencia: number; financeiros: number }>(
+      `select (select count(*)::int from public.riscos where ${filtro}) as frequencia,
+        (select count(*)::int from public.riscos_financeiros where ${filtro}) as financeiros`, [valor])
+    return rows[0]!
+  }
+  const espacoBAntes = await contar('espaco_id = $1', DEMO_IDS.espacoB)
+  expect(espacoBAntes.frequencia).toBeGreaterThan(0)
+  const previa = await executar(dono, (tx) => previaTitular(tx, dono, p))
+  expect(previa.contagens).toMatchObject({ riscos: 1, riscos_financeiros: 1 })
+  const exportado = await executar(dono, (tx) => exportarTitular(tx, dono, p, todos))
+  expect(exportado.blocos.retencao).toMatchObject({ riscos: [{ pessoaId: p }], riscos_financeiros: [{ pessoaId: p }] })
+
+  const resultado = await executar(dono, (tx) => apagarTitular(tx, dono, p, 'Gabriel Exemplo'))
+  expect(await contar('pessoa_id = $1', p)).toEqual({ frequencia: 0, financeiros: 0 })
+  expect(await contar('pessoa_id = $1', DEMO_IDS.filhoA2)).toEqual({ frequencia: 1, financeiros: 1 })
+  expect(await contar('espaco_id = $1', DEMO_IDS.espacoB)).toEqual(espacoBAntes)
+  const pedido = await banco.db.select().from(pedidosTitular).where(eq(pedidosTitular.id, resultado.pedidoId))
+  expect(pedido[0]!.resumo).toMatchObject({ riscos: 1, riscos_financeiros: 1 })
 })

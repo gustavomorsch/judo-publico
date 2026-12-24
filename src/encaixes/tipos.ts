@@ -8,6 +8,8 @@ export type TelaEncaixe = 'hoje' | 'ficha' | 'painel'
 export interface AcaoCartao {
   rotulo: string
   destino: string
+  // Nome lido por leitor de tela quando o rótulo sozinho não diz de quem é a ação.
+  rotuloAcessivel?: string
 }
 
 export interface ItemCartao {

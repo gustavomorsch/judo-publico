@@ -850,6 +850,7 @@ describe('checklist de implantação (NUC.7)', () => {
       cartoes: [
         { id: 'nucleo.implantacao', titulo: 'Implantação: 5 de 7' },
         { id: 'presenca.pendentes', titulo: 'Chamada pendente' },
+        { id: 'retencao.risco_afastamento', titulo: 'Sinais de afastamento (1)' },
         { id: 'documentos.aceites_pendentes', titulo: 'Consentimentos pendentes' },
         { id: 'presenca.sem_registro', titulo: 'Aulas sem chamada' },
         { id: 'nucleo.instalar_app', titulo: 'Instalar o app no celular' },
@@ -881,6 +882,7 @@ describe('checklist de implantação (NUC.7)', () => {
     expect(await hojeDonoA.json()).toMatchObject({
       cartoes: [
         { id: 'presenca.pendentes', titulo: 'Chamada pendente' },
+        { id: 'retencao.risco_afastamento', titulo: 'Sinais de afastamento (1)' },
         { id: 'presenca.sem_registro', titulo: 'Aulas sem chamada' },
       ],
       implantacaoConcluidaPendente: true,

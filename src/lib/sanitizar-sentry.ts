@@ -117,6 +117,7 @@ const TIPOS_TAREFA_PERMITIDOS = new Set([
   'dinheiro.inicializar_categorias',
   'dinheiro.gerar_contas_pagar',
   'dinheiro.preparar_lembretes_pagamento',
+  'retencao.calcular_riscos',
 ])
 const MEDIDAS_PERMITIDAS = new Set([
   'cloudflare_workers_requisicoes_dia',

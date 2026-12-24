@@ -6,6 +6,7 @@ import {
   TIPOS_ORGANIZACAO,
   TIPOS_RELACAO,
   type CampoExtraDefinicao,
+  type ConfiguracaoRetencaoPacote,
   type MotivoDesconto,
   type MotivoSaidaVinculo,
   type Pacote,
@@ -72,4 +73,11 @@ export function obterModelosMensagemPacote(
 ): readonly DefinicaoModeloMensagemPacote[] {
   const modelos = pacote?.configuracao.comunicacao?.modelos
   return modelos && modelos.length > 0 ? modelos : []
+}
+
+// Sem configuração no pacote, o cálculo de afastamento não roda e o alerta não aparece (RET.2).
+export function obterConfiguracaoRetencaoPacote(
+  pacote?: Pick<Pacote, 'configuracao'>,
+): ConfiguracaoRetencaoPacote | undefined {
+  return pacote?.configuracao.retencao
 }

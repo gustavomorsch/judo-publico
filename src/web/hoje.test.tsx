@@ -355,3 +355,42 @@ it('PRE.4: cartão Completar cadastro exibe nome, tipo e data e navega preservan
     `/clientes/novo?presencaId=${presencaId}`,
   )
 })
+
+it('RET.2: alerta de afastamento mostra o sinal, a sugestão e o botão que abre o WhatsApp do contato em outra aba', async () => {
+  montarApp({
+    respostaHoje: {
+      data: '2026-11-28',
+      fuso: 'America/Sao_Paulo',
+      espacoNome: 'Judô Exemplo',
+      cartoes: [
+        {
+          id: 'retencao.risco_afastamento',
+          encaixeId: 'retencao.risco_afastamento',
+          bloco: 'presenca',
+          prioridade: 13,
+          titulo: 'Sinais de afastamento (2)',
+          conteudo: {
+            tipo: 'lista',
+            itens: [
+              {
+                id: 'ana',
+                titulo: 'Ana Souza',
+                detalhe: 'Frequência caiu de 90% para 40%. Ligar para a Carla.',
+                acao: { rotulo: 'WhatsApp', destino: 'https://wa.me/5521999990020', rotuloAcessivel: 'WhatsApp de Carla' },
+              },
+              { id: 'bia', titulo: 'Bia Lima', detalhe: 'Ligar para Rui (sem telefone cadastrado).' },
+            ],
+          },
+        },
+      ],
+    },
+  })
+
+  expect(await screen.findByText('Frequência caiu de 90% para 40%. Ligar para a Carla.')).toBeVisible()
+  const botao = screen.getByRole('link', { name: 'WhatsApp de Carla' })
+  expect(botao).toHaveTextContent('WhatsApp')
+  expect(botao).toHaveAttribute('href', 'https://wa.me/5521999990020')
+  expect(botao).toHaveAttribute('target', '_blank')
+  expect(botao).toHaveAttribute('rel', 'noopener noreferrer')
+  expect(screen.getAllByRole('link', { name: /WhatsApp/ })).toHaveLength(1)
+})

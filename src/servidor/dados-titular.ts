@@ -7,6 +7,7 @@ import { dadosDaPessoa as dadosDocumentos, apagarDadosDaPessoa as apagarDocument
 import { dadosDaPessoa as dadosEquipe, apagarDadosDaPessoa as apagarEquipe } from '../blocos/equipe/index.ts'
 import { dadosDaPessoa as dadosDinheiro, apagarDadosDaPessoa as apagarDinheiro } from '../blocos/dinheiro/index.ts'
 import { dadosDaPessoa as dadosComunicacao, apagarDadosDaPessoa as apagarComunicacao } from '../blocos/comunicacao/index.ts'
+import { dadosDaPessoa as dadosRetencao, apagarDadosDaPessoa as apagarRetencao } from '../blocos/retencao/index.ts'
 import type { ColecoesTitular, ExportacaoTitular, PreviaTitular } from '../lib/dados-titular.ts'
 import type { BlocoId } from '../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from './transacao.ts'
@@ -15,6 +16,7 @@ import type { ContextoSessao, TransacaoNodePg } from './transacao.ts'
 const BLOCOS_TITULAR = {
   nucleo: { dadosDaPessoa: dadosNucleo, apagarDadosDaPessoa: apagarNucleo },
   comunicacao: { dadosDaPessoa: dadosComunicacao, apagarDadosDaPessoa: apagarComunicacao },
+  retencao: { dadosDaPessoa: dadosRetencao, apagarDadosDaPessoa: apagarRetencao },
   documentos: { dadosDaPessoa: dadosDocumentos, apagarDadosDaPessoa: apagarDocumentos },
   presenca: { dadosDaPessoa: dadosPresenca, apagarDadosDaPessoa: apagarPresenca },
   niveis: { dadosDaPessoa: dadosNiveis, apagarDadosDaPessoa: apagarNiveis },
@@ -40,8 +42,9 @@ export async function exportarTitular(tx: TransacaoNodePg, contexto: ContextoSes
   const blocos: Record<string, ColecoesTitular> = {}
   const resumo: Record<string, number> = {}
   for (const [nome, bloco] of Object.entries(BLOCOS_TITULAR)) {
-    const blocoLigado = nome === 'comunicacao' ? ligados.includes('nucleo') : ligados.includes(nome as BlocoId)
-    if (!blocoLigado) continue
+    // Blocos fora de blocos_ligados acompanham o bloco que os alimenta.
+    const blocoDono = nome === 'comunicacao' ? 'nucleo' : nome === 'retencao' ? 'presenca' : nome
+    if (!ligados.includes(blocoDono as BlocoId)) continue
     const dados = await bloco.dadosDaPessoa(tx, contexto, pessoaId)
     blocos[nome] = dados
     for (const [tipo, linhas] of Object.entries(dados)) resumo[tipo] = linhas.length

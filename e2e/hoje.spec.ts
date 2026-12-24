@@ -15,6 +15,8 @@ import {
   type TransacaoNodePg,
 } from '../src/servidor/transacao.ts'
 import { prepararBanco, type BancoTeste } from '../tests/banco/preparar.ts'
+import { tornarTitular } from '../tests/fixtures/retencao.ts'
+import { CONTATO_ALERTA_LIMITE, criarPiorCasoAlertas, NOME_ALERTA_LIMITE } from '../tests/fixtures/retencao.pior-caso.ts'
 import { clicarEntrarEConcluirSegundoFatorNavegador } from '../tests/banco/segundo-fator-teste.ts'
 
 const PASTA_WEB = resolve(process.cwd(), 'dist/web')
@@ -311,6 +313,55 @@ test('AGD.6: dono e Rodolfo veem o dia em 375px e abrem a chamada com um toque',
       await registros.nth(0).getByRole('link', { name: 'Fazer chamada' }).click()
       await expect(page).toHaveURL(`${amb.baseUrl}${destino}`)
       await expect(page.getByRole('button', { name: 'Fechar chamada', exact: true })).toBeVisible()
+    }
+  } finally {
+    for (const ctx of contextos) await ctx.close()
+    await amb.fechar()
+  }
+})
+
+test('RET.2: dono e titular veem o sinal de afastamento em 375px, com WhatsApp, e só o dono vê o atraso de pagamento', async ({ browser }) => {
+  const amb = await subirServidorHojeE2e()
+  const contextos = []
+  try {
+    await tornarTitular(amb.banco)
+    // Atraso da própria Ana, sem depender do que o seed deixou vencido.
+    await amb.banco.db.execute(sql`update public.riscos_financeiros set pontos = 2, sinais = '[{"tipo":"atraso_pagamento","pontos":2,"dias":15}]'::jsonb where pessoa_id = ${DEMO_IDS.anaA}::uuid`)
+    const paginas = new Map<string, Page>()
+    for (const email of [DEMO_EMAILS.donoA, DEMO_EMAILS.equipeA]) {
+      const ctx = await browser.newContext()
+      contextos.push(ctx)
+      const page = await ctx.newPage()
+      paginas.set(email, page)
+      await amb.entrarCom(page, email)
+      const cartao = page.getByRole('list', { name: 'Cartões de hoje' }).locator(':scope > li').filter({ has: page.getByRole('heading', { name: /^Sinais de afastamento/ }) })
+      await expect(cartao).toContainText('Ana Souza')
+      await expect(cartao).toContainText('Faltou as 4 últimas aulas. Não veio nos últimos 14 dias.')
+      await expect(cartao).toContainText('Ligar para a Carla')
+      await expect(cartao).not.toContainText('Bento')
+      if (email === DEMO_EMAILS.donoA) await expect(cartao).toContainText('Pagamento atrasado há mais de 15 dias')
+      else await expect(page.getByRole('main')).not.toContainText(/pagamento/i)
+      const botao = cartao.getByRole('link', { name: 'WhatsApp de Carla' })
+      await expect(botao).toHaveAttribute('href', 'https://wa.me/5521999990020')
+      expect((await botao.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+      await page.screenshot({ path: `test-results/ret2-${email === DEMO_EMAILS.donoA ? 'dono' : 'titular'}.png`, fullPage: true })
+    }
+
+    // Pior caso: 1.234 alertas, nome de 200 caracteres e contato sem espaço para quebrar, com fonte a 200%.
+    await criarPiorCasoAlertas(amb.banco)
+    const page = paginas.get(DEMO_EMAILS.donoA)!
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Sinais de afastamento (1.234)' })).toBeVisible()
+    await expect(page.getByText('Mostrando os 10 com mais sinais')).toBeVisible()
+    await expect(page.getByText(NOME_ALERTA_LIMITE.trim())).toBeVisible()
+    await expect(page.getByRole('link', { name: `WhatsApp de ${CONTATO_ALERTA_LIMITE}` })).toBeVisible()
+    for (const largura of [320, 375]) {
+      await page.setViewportSize({ width: largura, height: 812 })
+      await page.screenshot({ path: `test-results/ret2-pior-caso-${largura}.png`, fullPage: true })
+      await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(largura)
+      await page.evaluate(() => { document.documentElement.style.fontSize = '' })
     }
   } finally {
     for (const ctx of contextos) await ctx.close()
