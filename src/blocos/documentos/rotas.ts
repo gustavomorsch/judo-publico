@@ -4,6 +4,7 @@ import type { Bindings } from '../../servidor/bindings.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { exigirPapel } from '../nucleo/index.ts'
 import {
+  criarTermo,
   gerarLinkAceite,
   listarFamiliasPendentes,
   listarTermos,
@@ -60,6 +61,24 @@ export function criarRotasDocumentos(dependencias: {
     }
   })
 
+  rotas.post('/termos', exigirPapel('dono'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    let corpo: unknown
+    try { corpo = await c.req.json() } catch {
+      return c.json({ error: { code: 'VALIDATION_FAILED', message: 'Formato JSON inválido.' } }, 400)
+    }
+    try {
+      const resultado = await criarTermo((ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn), contexto,
+        corpo as Parameters<typeof criarTermo>[2])
+      if (!resultado.ok) return c.json({ error: { code: resultado.code, message: resultado.message, details: resultado.details } }, resultado.status)
+      return c.json({ termo: resultado.dados }, 201)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/documentos/termos', erro, contexto)
+      return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível criar o termo no momento.' } }, 500)
+    }
+  })
+
   // Papel mínimo: dono. Publica a próxima versão do termo; quem aceitou só a anterior volta a ficar pendente.
   rotas.post('/termos/:id/versoes', exigirPapel('dono'), async (c) => {
     c.header('Cache-Control', 'no-store')
@@ -113,7 +132,7 @@ export function criarRotasDocumentos(dependencias: {
     const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
       executarLeitura(c.env, ctx, fn)
     try {
-      const resultado = await listarFamiliasPendentes(executar, contexto, { agora: obterAgora() })
+      const resultado = await listarFamiliasPendentes(executar, contexto, { agora: obterAgora(), termoId: c.req.query('termoId') })
       if (!resultado.ok) {
         return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
       }

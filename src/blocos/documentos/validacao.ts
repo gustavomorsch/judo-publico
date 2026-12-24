@@ -31,6 +31,7 @@ export const esquemaConfiguracaoDocumentosPacote = z
             tipo: z.enum(TIPOS_TERMO),
             titulo: z.string().trim().min(1).max(200),
             obrigatorio: z.boolean(),
+            exigeConfirmacao: z.boolean().optional(),
             texto: esquemaTextoTermo,
           })
           .strict(),
@@ -60,3 +61,10 @@ export const esquemaGerarLinkAceite = z
   })
   .strict()
 export type EntradaGerarLinkAceite = z.input<typeof esquemaGerarLinkAceite>
+
+export const esquemaCriarTermo = z.object({
+  titulo: z.string().trim().min(1, 'Escreva o título do termo.').max(200, 'O título pode ter até 200 caracteres.'),
+  texto: esquemaTextoTermo,
+  obrigatorio: z.boolean().default(true),
+}).strict()
+export type EntradaCriarTermo = z.input<typeof esquemaCriarTermo>

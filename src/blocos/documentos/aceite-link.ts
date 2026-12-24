@@ -14,7 +14,7 @@ export type ResultadoAceiteLink =
   | { ok: true; aceitoEm: string }
   | { ok: false; motivo: 'bloco_desligado' | 'indisponivel' }
 
-// Escola, crianças do responsável e, de cada uma, os termos obrigatórios cuja versão vigente ninguém aceitou por ela.
+// Escola, crianças do responsável e, de cada uma, os termos cuja versão vigente ninguém aceitou por ela.
 // Devolve null quando o bloco documentos está desligado no espaço do link.
 export async function consultarAceitesDoLink(tx: TransacaoNodePg): Promise<ConteudoAceiteLinkDto | null> {
   const espaco = await tx.execute<{ nome: string; documentos_ligado: boolean }>(
@@ -30,6 +30,8 @@ export async function consultarAceitesDoLink(tx: TransacaoNodePg): Promise<Conte
     titulo: string | null
     versao: number | null
     texto: string | null
+    obrigatorio: boolean
+    exige_confirmacao: boolean
   }>(sql`
     select
       c.id::text as crianca_id,
@@ -37,10 +39,13 @@ export async function consultarAceitesDoLink(tx: TransacaoNodePg): Promise<Conte
       v.id::text as termo_versao_id,
       t.titulo,
       v.versao,
-      v.texto
+      v.texto,
+      t.obrigatorio,
+      t.exige_confirmacao
     from privado.criancas_do_link() c
     left join public.termos t
-      on t.obrigatorio
+      on t.tipo <> 'mensagens'
+      and t.espaco_id = nullif(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
     left join lateral (
       select tv.id, tv.versao, tv.texto
       from public.termo_versoes tv
@@ -73,40 +78,73 @@ export async function consultarAceitesDoLink(tx: TransacaoNodePg): Promise<Conte
         titulo: linha.titulo,
         versao: Number(linha.versao),
         texto: linha.texto,
+        obrigatorio: linha.obrigatorio,
+        exigeConfirmacao: linha.exige_confirmacao,
       })
     }
   }
 
-  // Só as crianças com algo pendente aparecem; sem nenhuma, a página mostra "Tudo certo".
-  return { escola: dadosEspaco.nome, criancas: [...criancas.values()].filter((c) => c.pendentes.length > 0) }
+  // Mensagens são pessoais: a relação com a primeira criança é só a referência técnica exigida pela FK.
+  const pessoal = await tx.execute<{
+    crianca_id: string; id: string; titulo: string; versao: number; texto: string; obrigatorio: boolean; exige_confirmacao: boolean
+  }>(sql`
+    select c.id::text as crianca_id, v.id::text, t.titulo, v.versao, v.texto, t.obrigatorio, t.exige_confirmacao
+    from public.termos t
+    cross join lateral (select id from privado.criancas_do_link() order by id limit 1) c
+    inner join lateral (
+      select id, versao, texto from public.termo_versoes
+      where espaco_id = t.espaco_id and termo_id = t.id order by versao desc limit 1
+    ) v on true
+    where t.espaco_id = nullif(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
+      and t.tipo = 'mensagens'
+      and not exists (
+        select 1 from public.aceites a
+        where a.espaco_id = t.espaco_id and a.termo_versao_id = v.id
+          and a.aceito_por = nullif(pg_catalog.current_setting('app.link_pessoa_id', true), '')::uuid
+      )
+  `)
+  return {
+    escola: dadosEspaco.nome,
+    criancas: [...criancas.values()].filter((c) => c.pendentes.length > 0),
+    ...(pessoal.rows[0] ? { pessoal: {
+      referenciaCriancaId: pessoal.rows[0].crianca_id,
+      pendentes: pessoal.rows.map((r) => ({ termoVersaoId: r.id, titulo: r.titulo, versao: r.versao,
+        texto: r.texto, obrigatorio: r.obrigatorio, exigeConfirmacao: r.exige_confirmacao })),
+    } } : {}),
+  }
 }
 
-// Grava o aceite do responsável do link em nome de uma das crianças dele, na versão vigente de um termo obrigatório.
+// Grava o aceite do responsável do link em nome de uma das crianças dele, na versão vigente de um termo disponível.
 // Aceitar de novo a mesma versão devolve a hora do primeiro aceite (o banco não duplica).
 export async function registrarAceiteDoLink(
   tx: TransacaoNodePg,
   entrada: { criancaId: unknown; termoVersaoId: unknown },
 ): Promise<ResultadoAceiteLink> {
-  const criancaId = typeof entrada.criancaId === 'string' ? entrada.criancaId.trim() : ''
+  let criancaId = typeof entrada.criancaId === 'string' ? entrada.criancaId.trim() : ''
   const termoVersaoId = typeof entrada.termoVersaoId === 'string' ? entrada.termoVersaoId.trim() : ''
   if (!PADRAO_UUID.test(criancaId) || !PADRAO_UUID.test(termoVersaoId)) return { ok: false, motivo: 'indisponivel' }
 
   const espaco = await tx.execute<{ documentos_ligado: boolean }>(sql`select documentos_ligado from privado.espaco_do_link()`)
   if (!espaco.rows[0]?.documentos_ligado) return { ok: false, motivo: 'bloco_desligado' }
 
-  // O termo precisa ser obrigatório, e a criança, do responsável do link. Que a versão é a vigente, quem garante é o
+  // O termo não pode exigir confirmação, e a criança deve ser do responsável do link. Que a versão é a vigente, quem garante é o
   // gatilho do banco (migration 0063), sob a mesma trava da publicação de versões: conferir aqui abriria uma corrida.
-  const valida = await tx.execute<{ ok: boolean }>(sql`
-    select true as ok
+  const valida = await tx.execute<{ ok: boolean; tipo: string }>(sql`
+    select true as ok, t.tipo
     from public.termo_versoes v
     inner join public.termos t
       on t.espaco_id = v.espaco_id
      and t.id = v.termo_id
-    where v.id = ${termoVersaoId}::uuid
-      and t.obrigatorio
+    where v.espaco_id = nullif(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
+      and v.id = ${termoVersaoId}::uuid
+      and not t.exige_confirmacao
       and exists (select 1 from privado.criancas_do_link() c where c.id = ${criancaId}::uuid)
   `)
   if (!valida.rows[0]?.ok) return { ok: false, motivo: 'indisponivel' }
+  if (valida.rows[0].tipo === 'mensagens') {
+    const referencia = await tx.execute<{ id: string }>(sql`select id::text from privado.criancas_do_link() order by id limit 1`)
+    criancaId = referencia.rows[0]!.id
+  }
 
   // Em savepoint: a recusa do gatilho (versão que deixou de ser vigente) não pode abortar a transação inteira.
   let inserido: { rows: Array<{ aceito_em: string }> }
@@ -135,7 +173,8 @@ export async function registrarAceiteDoLink(
   const existente = await tx.execute<{ aceito_em: string }>(sql`
     select to_char(aceito_em at time zone 'UTC', ${ISO_UTC}) as aceito_em
     from public.aceites
-    where termo_versao_id = ${termoVersaoId}::uuid
+    where espaco_id = nullif(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
+      and termo_versao_id = ${termoVersaoId}::uuid
       and em_nome_de = ${criancaId}::uuid
       and aceito_por = nullif(pg_catalog.current_setting('app.link_pessoa_id', true), '')::uuid
   `)

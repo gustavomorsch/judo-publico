@@ -112,6 +112,7 @@ describe('Agendador e tarefas (FUN.8)', () => {
       .where(eq(tarefas.espacoId, espacoManaus))
     expect(tarefasManaus11.map((t) => t.chaveIdempotencia).sort()).toEqual([
       'dinheiro.sincronizar_assinaturas_vinculos:2026-11-20T07',
+      'documentos.completar_termos_doc4',
       'nucleo.batimento:2026-11-20T07',
     ])
     expect(tarefasManaus11.every((t) => t.situacao === 'feita')).toBe(true)
@@ -181,8 +182,9 @@ describe('Agendador e tarefas (FUN.8)', () => {
 
       expect(resumo.espacosAvaliados).toBe(3)
       expect(resumo.espacosComErro).toBe(1)
-      expect(resumo.tarefasCriadas).toBe(4)
-      expect(resumo.feitas).toBe(4)
+      // Inclui a tarefa única de documentos por espaço ligado (DOC.4).
+      expect(resumo.tarefasCriadas).toBe(6)
+      expect(resumo.feitas).toBe(6)
       expect(erroConsole).toHaveBeenCalledWith(
         JSON.stringify({ rota: 'agendador', codigo: 'FUSO_INVALIDO', espacoId: espacoFusoRuim }),
       )
@@ -224,7 +226,7 @@ describe('Agendador e tarefas (FUN.8)', () => {
     // Segundo disparo na mesma hora não cria tarefas novas.
     const r1 = await executarRodadaAgendadorNoBanco(banco.db, { gatilho: 'hora', agora })
     const r2 = await executarRodadaAgendadorNoBanco(banco.db, { gatilho: 'hora', agora })
-    expect(r1.tarefasCriadas).toBe(4)
+    expect(r1.tarefasCriadas).toBe(6)
     expect(r2.tarefasCriadas).toBe(0)
 
     // CHECK no banco impede gravar texto livre (potencial dado pessoal) em ultimo_erro.

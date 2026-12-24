@@ -168,7 +168,7 @@ async function subirServidorAceiteE2e() {
   return { baseUrl, autenticarNaTela, fechar }
 }
 
-test('DOC.2 (375px): Clara abre o link de aceite no celular, vê a escola e o Davi, aceita e reabre sem pendências', async ({
+test('DOC.2 (375px): Clara abre o link de aceite no celular, vê a escola e o Davi, aceita consentimento e reabre com termos opcionais', async ({
   page,
   browser,
 }) => {
@@ -202,17 +202,19 @@ test('DOC.2 (375px): Clara abre o link de aceite no celular, vê a escola e o Da
     const davi = celular.getByRole('region', { name: 'Davi' })
     await expect(davi.getByRole('heading', { name: 'Consentimento para os dados da criança' })).toBeVisible()
     await expect(davi.getByText(/Lei 13\.709\/2018/)).toBeVisible()
-    // Gabriel já aceitou a versão 1 no seed, e o sobrenome nunca aparece.
-    await expect(celular.getByRole('region', { name: 'Gabriel' })).toHaveCount(0)
+    // Gabriel já aceitou o consentimento no seed, mas tem termos opcionais disponíveis.
+    await expect(celular.getByRole('region', { name: 'Gabriel' }).getByRole('heading', { name: 'Consentimento para os dados da criança' })).toHaveCount(0)
     await expect(celular.getByText(/Davi Exemplo/)).toHaveCount(0)
     expect(await celular.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 
-    await davi.getByRole('button', { name: /Li e aceito/ }).click()
+    await davi.getByRole('button', { name: 'Li e aceito: Consentimento para os dados da criança, por Davi' }).click()
     await expect(davi.getByRole('status')).toHaveText(/^Aceite registrado em \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/)
 
     // Reabrir o mesmo link: nada pendente.
     await celular.goto(`${ambiente.baseUrl}${caminho}`)
-    await expect(celular.getByText('Tudo certo: nenhum termo pendente')).toBeVisible()
+    await expect(celular.getByRole('heading', { name: 'Consentimento para os dados da criança' })).toHaveCount(0)
+    await expect(celular.getByRole('heading', { name: 'Uso de imagem' })).toHaveCount(2)
+    await expect(celular.getByText(/Exige confirmação\. O aceite ainda não/)).toHaveCount(2)
 
     // Fonte 200%: zero overflow horizontal.
     await celular.evaluate(() => {

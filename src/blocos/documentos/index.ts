@@ -42,3 +42,6 @@ export {
 } from './validacao.ts'
 
 export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
+
+export { criarTermo, temAceite } from './servico.ts'
+export { ROTINAS_DOCUMENTOS, EXECUTORES_DOCUMENTOS } from './rotinas.ts'

@@ -105,6 +105,8 @@ export function resolverNomeRotina(tipo: string, t: FuncaoTradutorTermos): strin
       return `Gerar ${t('compromisso', { plural: true })}`
     case 'retencao.calcular_riscos':
       return 'Calcular sinais de afastamento'
+    case 'documentos.completar_termos_doc4':
+      return 'Acrescentar termos iniciais'
     case 'nucleo.batimento':
       return 'Verificação do sistema'
     case 'webhook.teste':

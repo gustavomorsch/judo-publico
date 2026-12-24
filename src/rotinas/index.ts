@@ -1,3 +1,4 @@
+import { EXECUTORES_DOCUMENTOS, ROTINAS_DOCUMENTOS } from '../blocos/documentos/index.ts'
 // Registro central de rotinas agendadas por bloco (AGD.4), fora de src/blocos/ para evitar ciclos.
 import { EXECUTORES_AGENDA, ROTINAS_AGENDA } from '../blocos/agenda/index.ts'
 import { EXECUTORES_DINHEIRO, ROTINAS_DINHEIRO } from '../blocos/dinheiro/index.ts'
@@ -14,6 +15,7 @@ export const ROTINAS_PRODUCAO: ReadonlyArray<RotinaAgendada> = [
   ...ROTINAS_AGENDA,
   ...ROTINAS_DINHEIRO,
   ...ROTINAS_RETENCAO,
+  ...ROTINAS_DOCUMENTOS,
 ]
 
 export const EXECUTORES_PRODUCAO: Readonly<Record<string, ExecutorTarefa>> = {
@@ -21,4 +23,5 @@ export const EXECUTORES_PRODUCAO: Readonly<Record<string, ExecutorTarefa>> = {
   ...EXECUTORES_AGENDA,
   ...EXECUTORES_DINHEIRO,
   ...EXECUTORES_RETENCAO,
+  ...EXECUTORES_DOCUMENTOS,
 }

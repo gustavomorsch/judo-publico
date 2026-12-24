@@ -132,6 +132,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'GET /api/niveis': { bloco: 'niveis', papelMinimo: 'equipe' },
   'PUT /api/niveis/ordem': { bloco: 'niveis', papelMinimo: 'dono' },
   'PATCH /api/niveis/:id': { bloco: 'niveis', papelMinimo: 'dono' },
+  'POST /api/documentos/termos': { bloco: 'documentos', papelMinimo: 'dono' },
   'GET /api/documentos/termos': { bloco: 'documentos', papelMinimo: 'equipe' },
   'POST /api/documentos/termos/:id/versoes': { bloco: 'documentos', papelMinimo: 'dono' },
   'GET /api/documentos/pessoas/:pessoaId/situacao': { bloco: 'documentos', papelMinimo: 'equipe' },

@@ -250,13 +250,13 @@ test('DOC.3: ficha, WhatsApp, lista /termos/pendentes, aceite pelo link, checkli
     await pagePub.goto(urlLinkCarla)
     await expect(pagePub.getByRole('heading', { name: 'Ana', exact: true })).toBeVisible()
     await expect(pagePub.getByRole('heading', { name: 'Bento', exact: true })).toBeVisible()
-    await pagePub.getByRole('button', { name: /Li e aceito:.*Ana/ }).click()
-    await pagePub.getByRole('button', { name: /Li e aceito:.*Bento/ }).click()
+    await pagePub.getByRole('button', { name: 'Li e aceito: Consentimento para os dados da criança, por Ana' }).click()
+    await pagePub.getByRole('button', { name: 'Li e aceito: Consentimento para os dados da criança, por Bento' }).click()
     await expect(pagePub.getByText(/Aceite registrado em/)).toHaveCount(2)
 
     await pagePub.goto(urlLinkClara)
     await expect(pagePub.getByRole('heading', { name: 'Davi', exact: true })).toBeVisible()
-    await pagePub.getByRole('button', { name: /Li e aceito:.*Davi/ }).click()
+    await pagePub.getByRole('button', { name: 'Li e aceito: Consentimento para os dados da criança, por Davi' }).click()
     await expect(pagePub.getByText(/Aceite registrado em/)).toHaveCount(1)
 
     // CA4: agora todos os alunos ativos aceitaram -> /termos/pendentes fica vazio, cartão some do Hoje e passo "Enviar consentimentos" fica Concluído.

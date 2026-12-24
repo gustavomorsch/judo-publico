@@ -10,6 +10,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
   const migracao = JSON.parse(readFileSync('drizzle/meta/0122_snapshot.json', 'utf8'))
+  Object.assign(migracao, JSON.parse(readFileSync('drizzle/meta/0123_snapshot.json', 'utf8')))
   expect(await generateMigration(migracao, atual)).toEqual([])
   expect(atual.tables['public.cobrancas']?.columns.pendencia_provedor).toBeDefined()
   expect(atual.tables['public.cobrancas']?.columns.pendencia_provedor_em).toBeDefined()

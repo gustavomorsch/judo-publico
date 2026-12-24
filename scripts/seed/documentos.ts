@@ -11,13 +11,13 @@ export const seedDocumentos: SeedBloco = {
 
   async semear(db) {
     const configuracao = lerConfiguracaoDocumentosPacote(PACOTE_ARTES_MARCIAIS)
-    if (!configuracao || configuracao.termos.length !== 1) {
-      throw new Error('O seed de documentos espera exatamente um termo no pacote.')
+    if (!configuracao || configuracao.termos.length !== 4) {
+      throw new Error('O seed de documentos espera quatro termos no pacote.')
     }
     const idsA: Record<string, string> = { 'termo:0': DEMO_IDS.termoA, 'versao:0': DEMO_IDS.termoVersaoA1 }
     const idsB: Record<string, string> = { 'termo:0': DEMO_IDS.termoB, 'versao:0': DEMO_IDS.termoVersaoB1 }
-    const linhasA = montarTermosDoPacote(DEMO_IDS.espacoA, configuracao, (chave) => idsA[chave]!)
-    const linhasB = montarTermosDoPacote(DEMO_IDS.espacoB, configuracao, (chave) => idsB[chave]!)
+    const linhasA = montarTermosDoPacote(DEMO_IDS.espacoA, configuracao, (chave) => idsA[chave] ?? `019a0000-0000-7000-8000-${String(8100 + Number(chave.split(':')[1]) * 2 + (chave.startsWith('versao') ? 1 : 0)).padStart(12, '0')}`)
+    const linhasB = montarTermosDoPacote(DEMO_IDS.espacoB, configuracao, (chave) => idsB[chave] ?? `019a0000-0000-7000-8000-${String(8200 + Number(chave.split(':')[1]) * 2 + (chave.startsWith('versao') ? 1 : 0)).padStart(12, '0')}`)
 
     await db.insert(termos).values([...linhasA.termos, ...linhasB.termos]).onConflictDoNothing()
     await db.insert(termoVersoes).values([...linhasA.versoes, ...linhasB.versoes]).onConflictDoNothing()
