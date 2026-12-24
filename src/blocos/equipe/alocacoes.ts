@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import { esquemaAlocacao, esquemaFimAlocacao, type AlocacaoDto } from '../../lib/alocacoes.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
-import type { ContextoSessao } from '../../servidor/transacao.ts'
+import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { gerarId, registrarEvento } from '../nucleo/index.ts'
 import type { ExecutorTransacaoEquipe, ResultadoServicoEquipe } from './servico.ts'
 
@@ -42,4 +42,57 @@ export async function salvarAlocacao(executar: ExecutorTransacaoEquipe, contexto
   if (['EQP01','EQP02','23514','23503','42501'].includes(code)) return {ok:false,status:code==='42501'?403:409,code:code==='42501'?'FORBIDDEN':'CONFLICT',message:code==='EQP02'?'Já existe uma alocação neste período para esta pessoa ou outro titular.':code==='EQP01'?'O contrato precisa cobrir todo o período da alocação.':'Verifique o cadastro e o período da alocação.'}
   throw e
  }
+}
+
+export interface AlocacaoPeriodoGrupoBanco {
+  grupoId: string
+  papel: 'titular' | 'auxiliar'
+  inicioEm: string
+  fimEm: string | null
+}
+
+const PADRAO_UUID_ALOCACAO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const PADRAO_DATA_ISO_ALOCACAO = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * Lista os períodos de alocação (titular ou auxiliar) de uma pessoa no espaço ativo
+ * que intersectam o intervalo de datas [diaInicio, diaFim], sob RLS da transação atual.
+ */
+export async function listarAlocacoesPessoaNoPeriodoNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  pessoaId: string,
+  intervalo: { diaInicio: string; diaFim: string },
+): Promise<AlocacaoPeriodoGrupoBanco[]> {
+  if (!PADRAO_UUID_ALOCACAO.test(espacoId)) {
+    throw new Error('Identificador de espaço inválido.')
+  }
+  if (!PADRAO_UUID_ALOCACAO.test(pessoaId)) {
+    throw new Error('Identificador de pessoa inválido.')
+  }
+  if (
+    !PADRAO_DATA_ISO_ALOCACAO.test(intervalo.diaInicio) ||
+    !PADRAO_DATA_ISO_ALOCACAO.test(intervalo.diaFim)
+  ) {
+    throw new Error('Intervalo de datas inválido.')
+  }
+
+  const res = await tx.execute<AlocacaoPeriodoGrupoBanco & Record<string, unknown>>(sql`
+    select
+      a.grupo_id::text as "grupoId",
+      a.papel,
+      to_char(a.inicio_em, 'YYYY-MM-DD') as "inicioEm",
+      to_char(a.fim_em, 'YYYY-MM-DD') as "fimEm"
+    from public.alocacoes a
+    where a.espaco_id = ${espacoId}::uuid
+      and a.pessoa_id = ${pessoaId}::uuid
+      and a.inicio_em <= ${intervalo.diaFim}::date
+      and (a.fim_em is null or (a.fim_em > ${intervalo.diaInicio}::date and a.fim_em > a.inicio_em))
+  `)
+  return res.rows.map((linha) => ({
+    grupoId: linha.grupoId,
+    papel: linha.papel,
+    inicioEm: linha.inicioEm,
+    fimEm: linha.fimEm,
+  }))
 }
