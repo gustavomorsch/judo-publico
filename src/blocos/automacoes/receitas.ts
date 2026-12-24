@@ -1,0 +1,307 @@
+import { and, eq, inArray, notExists, sql, type SQL } from 'drizzle-orm'
+import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
+import {
+  enfileirarTarefaNoBanco,
+  ErroTarefaCodigo,
+  lerConfiguracaoEspacoNoBanco,
+  listarEventosPorTiposNoBanco,
+  obterEventoNoBanco,
+  type Evento,
+  type ExecutorTarefa,
+  type RotinaAgendada,
+} from '../nucleo/index.ts'
+import { execucoes, receitas, type ModoReceita, type Receita, type SituacaoExecucao } from './esquema.ts'
+
+// Motor de receitas (AUT.2): o despachante transforma acontecimento em execução, e cada execução roda como
+// tarefa própria da fila da FUN.8. Desenho e limites em docs/decisoes/2026-12-24-motor-de-receitas.md.
+
+export const TIPO_TAREFA_DESPACHAR_RECEITAS = 'automacoes.despachar_receitas'
+export const TIPO_TAREFA_EXECUTAR_RECEITA = 'automacoes.executar_receita'
+export const LIMITE_EXECUCOES_POR_DESPACHO = 50
+
+export interface ContextoReceita {
+  tx: TransacaoNodePg
+  espacoId: string
+  fuso: string
+  agora: Date
+  parametros: Record<string, unknown>
+}
+
+export interface ContextoExecucaoReceita extends ContextoReceita {
+  execucaoId: string
+  gatilhoId: string
+  // Vazio quando o gatilho é horário; nesse caso o alvo é o gatilhoId.
+  evento: Evento | null
+}
+
+export interface DefinicaoReceita {
+  chave: string
+  gatilho:
+    | { tipo: 'evento'; eventos: readonly string[] }
+    // Uma execução por alvo e por dia, a partir da hora informada no fuso do espaço.
+    | { tipo: 'horario'; hora: number; alvos: (ctx: ContextoReceita) => Promise<string[]> }
+  // Avaliada na hora de agir. Devolve null para seguir, ou o código do motivo para ignorar.
+  condicao?: (ctx: ContextoExecucaoReceita) => Promise<string | null> | string | null
+  // Espera até a hora cheia informada, tantos dias depois do acontecimento, no fuso do espaço.
+  espera?: { dias: number; hora: number }
+  // Só grava no banco, pela porta de outro bloco. Saída para fora é outra tarefa, com chave própria.
+  // O retorno guarda apenas IDs e códigos.
+  acao: (ctx: ContextoExecucaoReceita) => Promise<Record<string, string>>
+}
+
+const PADRAO_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+const PADRAO_CODIGO = /^[A-Z][A-Z0-9_]{0,119}$/
+const PADRAO_CHAVE_RESULTADO = /^[a-zA-Z][a-zA-Z0-9]{0,59}$/
+
+function conferirResultado(resultado: Record<string, string>): Record<string, string> {
+  for (const [chave, valor] of Object.entries(resultado)) {
+    if (
+      !PADRAO_CHAVE_RESULTADO.test(chave) ||
+      typeof valor !== 'string' ||
+      !(PADRAO_UUID.test(valor) || PADRAO_CODIGO.test(valor))
+    ) {
+      throw new ErroTarefaCodigo('RESULTADO_INVALIDO')
+    }
+  }
+  return resultado
+}
+
+function calcularExecutarEm(base: SQL, espera: DefinicaoReceita['espera'], fuso: string): SQL {
+  if (!espera) return base
+  return sql`((((${base}) at time zone ${fuso})::date + ${espera.dias}::integer + make_time(${espera.hora}::integer, 0, 0)) at time zone ${fuso})`
+}
+
+interface GatilhoEncontrado {
+  tipo: string
+  id: string
+  chave: string
+  ocorridoEm: string
+}
+
+async function buscarEventosNovos(
+  ctx: ContextoReceita,
+  receita: Receita,
+  tipos: readonly string[],
+  limite: number,
+): Promise<GatilhoEncontrado[]> {
+  const { tx, espacoId } = ctx
+  // ocorrido_em é gravado antes do commit: um evento pode aparecer depois de o cursor passar por ele.
+  // Por isso a leitura volta 24 horas e descarta o que já tem execução.
+  const { eventos: novos } = await listarEventosPorTiposNoBanco(tx, espacoId, tipos, {
+    limite,
+    filtro: (evento) => and(
+      sql`${evento.ocorridoEm} >= (
+        select greatest(r.ligada_em, r.cursor_em - interval '24 hours')
+        from public.receitas r
+        where r.espaco_id = ${espacoId}::uuid and r.id = ${receita.id}::uuid
+      )`,
+      // Evento anonimizado a pedido do titular não dispara nada.
+      sql`${evento.alvoTipo} <> 'pedido_titular'`,
+      notExists(
+        tx.select({ um: sql`1` }).from(execucoes).where(and(
+          eq(execucoes.espacoId, espacoId),
+          eq(execucoes.receitaId, receita.id),
+          sql`${execucoes.chaveIdempotencia} = 'evento:' || ${evento.id}::text`,
+        )),
+      ),
+    ),
+  })
+  const ultimo = novos.at(-1)
+  if (ultimo) {
+    // O cursor vem dos eventos lidos, nunca do relógio do Worker, e não anda para trás.
+    await tx.update(receitas)
+      .set({ cursorEm: sql`greatest(${receitas.cursorEm}, ${ultimo.ocorridoEm}::timestamptz)` })
+      .where(and(eq(receitas.espacoId, espacoId), eq(receitas.id, receita.id)))
+  }
+  return novos.map((evento) => ({
+    tipo: evento.tipo,
+    id: evento.id,
+    chave: `evento:${evento.id}`,
+    ocorridoEm: evento.ocorridoEm,
+  }))
+}
+
+async function buscarAlvosDoHorario(
+  ctx: ContextoReceita,
+  receita: Receita,
+  gatilho: Extract<DefinicaoReceita['gatilho'], { tipo: 'horario' }>,
+  limite: number,
+): Promise<GatilhoEncontrado[]> {
+  const { tx, espacoId, fuso, agora } = ctx
+  const { rows } = (await tx.execute(sql`
+    select h.dia::text as dia,
+      to_char(h.momento at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as momento
+    from (
+      select d.dia, (d.dia + make_time(${gatilho.hora}::integer, 0, 0)) at time zone ${fuso} as momento
+      from (select (${agora.toISOString()}::timestamptz at time zone ${fuso})::date as dia) d
+    ) h
+    join public.receitas r on r.espaco_id = ${espacoId}::uuid and r.id = ${receita.id}::uuid
+    where h.momento <= ${agora.toISOString()}::timestamptz and h.momento >= r.ligada_em
+  `)) as unknown as { rows: Array<{ dia: string; momento: string }> }
+  const hoje = rows[0]
+  if (!hoje) return []
+
+  const encontrados = [...new Set(await gatilho.alvos(ctx))].map((id) => ({
+    tipo: 'horario',
+    id,
+    chave: `horario:${hoje.dia}:${id}`,
+    ocorridoEm: hoje.momento,
+  }))
+  if (encontrados.length === 0) return []
+  const existentes = await tx.select({ chave: execucoes.chaveIdempotencia }).from(execucoes).where(and(
+    eq(execucoes.espacoId, espacoId),
+    eq(execucoes.receitaId, receita.id),
+    inArray(execucoes.chaveIdempotencia, encontrados.map((item) => item.chave)),
+  ))
+  const jaCriadas = new Set(existentes.map((item) => item.chave))
+  return encontrados.filter((item) => !jaCriadas.has(item.chave)).slice(0, limite)
+}
+
+export async function despacharReceitasNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  definicoes: readonly DefinicaoReceita[],
+  agora: Date,
+): Promise<{ criadas: number }> {
+  if (definicoes.length === 0) return { criadas: 0 }
+  // A trava faz um segundo despachante esperar o primeiro; a UNIQUE continua sendo a garantia final.
+  const ligadas = await tx.select().from(receitas).where(and(
+    eq(receitas.espacoId, espacoId),
+    eq(receitas.ligada, true),
+    inArray(receitas.chave, definicoes.map((definicao) => definicao.chave)),
+  )).orderBy(receitas.chave).for('update')
+  if (ligadas.length === 0) return { criadas: 0 }
+
+  const { fuso } = await lerConfiguracaoEspacoNoBanco(tx, espacoId)
+  // O começo muda a cada hora para uma receita movimentada não deixar as outras sem vez.
+  const inicio = Math.floor(agora.getTime() / 3_600_000) % ligadas.length
+  let criadas = 0
+
+  for (const receita of [...ligadas.slice(inicio), ...ligadas.slice(0, inicio)]) {
+    const restante = LIMITE_EXECUCOES_POR_DESPACHO - criadas
+    if (restante <= 0) break
+    const definicao = definicoes.find((item) => item.chave === receita.chave)!
+    const ctx: ContextoReceita = { tx, espacoId, fuso, agora, parametros: receita.parametros }
+    const gatilhos = definicao.gatilho.tipo === 'evento'
+      ? await buscarEventosNovos(ctx, receita, definicao.gatilho.eventos, restante)
+      : await buscarAlvosDoHorario(ctx, receita, definicao.gatilho, restante)
+    if (gatilhos.length === 0) continue
+
+    const novas = await tx.insert(execucoes).values(gatilhos.map((gatilho) => ({
+      espacoId,
+      receitaId: receita.id,
+      gatilhoTipo: gatilho.tipo,
+      gatilhoId: gatilho.id,
+      chaveIdempotencia: gatilho.chave,
+      executarEm: calcularExecutarEm(sql`${gatilho.ocorridoEm}::timestamptz`, definicao.espera, fuso),
+      criadoEm: sql`clock_timestamp()`,
+    }))).onConflictDoNothing({
+      target: [execucoes.espacoId, execucoes.receitaId, execucoes.chaveIdempotencia],
+    }).returning({ id: execucoes.id, executarEm: execucoes.executarEm })
+
+    // Execução e tarefa nascem na mesma transação: uma queda não deixa execução sem quem a rode.
+    for (const nova of novas) {
+      await enfileirarTarefaNoBanco(tx, espacoId, {
+        tipo: TIPO_TAREFA_EXECUTAR_RECEITA,
+        chaveIdempotencia: `${TIPO_TAREFA_EXECUTAR_RECEITA}:${nova.id}`,
+        // tarefas é legível pela equipe: só o ID da execução, que ela não lê.
+        dados: { execucaoId: nova.id },
+        proximaTentativaEm: nova.executarEm,
+      }, agora)
+    }
+    criadas += novas.length
+  }
+  return { criadas }
+}
+
+export async function executarReceitaNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  execucaoId: string,
+  definicoes: readonly DefinicaoReceita[],
+  agora: Date,
+): Promise<void> {
+  const daExecucao = and(eq(execucoes.espacoId, espacoId), eq(execucoes.id, execucaoId))
+  const [execucao] = await tx.select().from(execucoes).where(daExecucao).for('update')
+  // Apagada a pedido do titular, ou já concluída por outra tentativa.
+  if (!execucao || execucao.situacao !== 'agendada') return
+
+  const concluir = async (situacao: SituacaoExecucao, resultado: Record<string, string>) => {
+    await tx.update(execucoes).set({
+      situacao,
+      resultado: conferirResultado(resultado),
+      concluidaEm: situacao === 'aguardando_aprovacao' ? null : agora,
+    }).where(daExecucao)
+  }
+
+  const [receita] = await tx.select().from(receitas)
+    .where(and(eq(receitas.espacoId, espacoId), eq(receitas.id, execucao.receitaId)))
+  // Desligar cancela o que estava agendado, mesmo que a receita seja religada antes da hora.
+  if (!receita?.ligada || !receita.ligadaEm || execucao.criadoEm < receita.ligadaEm) {
+    return concluir('cancelada', { motivo: 'RECEITA_DESLIGADA' })
+  }
+  const definicao = definicoes.find((item) => item.chave === receita.chave)
+  if (!definicao) throw new ErroTarefaCodigo('RECEITA_DESCONHECIDA')
+
+  let evento: Evento | null = null
+  if (execucao.gatilhoTipo !== 'horario') {
+    evento = await obterEventoNoBanco(tx, espacoId, execucao.gatilhoId)
+    if (!evento || evento.alvoTipo === 'pedido_titular') {
+      return concluir('ignorada', { motivo: 'DADOS_REMOVIDOS' })
+    }
+  }
+
+  const { fuso } = await lerConfiguracaoEspacoNoBanco(tx, espacoId)
+  const ctx: ContextoExecucaoReceita = {
+    tx, espacoId, fuso, agora, parametros: receita.parametros,
+    execucaoId, gatilhoId: execucao.gatilhoId, evento,
+  }
+  const motivo = (await definicao.condicao?.(ctx)) ?? null
+  if (motivo !== null) return concluir('ignorada', { motivo })
+  // Aprovar e recusar ficam para a AUT.4: aqui a execução só para e espera.
+  if (receita.modo !== 'automatico') return concluir('aguardando_aprovacao', {})
+  await concluir('executada', await definicao.acao(ctx))
+}
+
+export const rotinaDespacharReceitas: RotinaAgendada = {
+  nome: TIPO_TAREFA_DESPACHAR_RECEITAS,
+  bloco: 'nucleo',
+  quando: 'hora',
+  criarTarefas: (ctx) => [{
+    tipo: TIPO_TAREFA_DESPACHAR_RECEITAS,
+    chaveIdempotencia: `${TIPO_TAREFA_DESPACHAR_RECEITAS}:${ctx.dataLocal}T${ctx.horaLocalTexto}`,
+  }],
+}
+
+export const ROTINAS_AUTOMACOES: ReadonlyArray<RotinaAgendada> = [rotinaDespacharReceitas]
+
+export function criarExecutoresReceitas(
+  definicoes: readonly DefinicaoReceita[],
+): Readonly<Record<string, ExecutorTarefa>> {
+  return {
+    [TIPO_TAREFA_DESPACHAR_RECEITAS]: async ({ tx, tarefa, agora }) => {
+      await despacharReceitasNoBanco(tx, tarefa.espacoId, definicoes, agora)
+    },
+    [TIPO_TAREFA_EXECUTAR_RECEITA]: async ({ tx, tarefa, agora }) => {
+      const execucaoId = tarefa.dados.execucaoId
+      if (typeof execucaoId !== 'string' || !PADRAO_UUID.test(execucaoId)) {
+        throw new ErroTarefaCodigo('DADOS_TAREFA_INVALIDOS')
+      }
+      await executarReceitaNoBanco(tx, tarefa.espacoId, execucaoId, definicoes, agora)
+    },
+  }
+}
+
+// Liga, desliga ou ajusta uma receita do espaço ativo. A RLS só deixa dono e rahz gravarem.
+export async function definirReceitaNoBanco(
+  tx: TransacaoNodePg,
+  contexto: Pick<ContextoSessao, 'espacoId'>,
+  entrada: { chave: string; ligada: boolean; modo: ModoReceita },
+): Promise<Receita> {
+  const { chave, ligada, modo } = entrada
+  const [receita] = await tx.insert(receitas)
+    .values({ espacoId: contexto.espacoId, chave, ligada, modo })
+    .onConflictDoUpdate({ target: [receitas.espacoId, receitas.chave], set: { ligada, modo } })
+    .returning()
+  return receita!
+}

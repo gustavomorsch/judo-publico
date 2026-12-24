@@ -38,3 +38,18 @@ export {
   type SituacaoTarefaDto,
   type TarefaFalhaRahzDto,
 } from '../../lib/automacoes.ts'
+export { execucoes, receitas, type Execucao, type ModoReceita, type Receita, type SituacaoExecucao } from './esquema.ts'
+export {
+  criarExecutoresReceitas,
+  definirReceitaNoBanco,
+  despacharReceitasNoBanco,
+  executarReceitaNoBanco,
+  LIMITE_EXECUCOES_POR_DESPACHO,
+  ROTINAS_AUTOMACOES,
+  TIPO_TAREFA_DESPACHAR_RECEITAS,
+  TIPO_TAREFA_EXECUTAR_RECEITA,
+  type ContextoExecucaoReceita,
+  type ContextoReceita,
+  type DefinicaoReceita,
+} from './receitas.ts'
+export { criarRotasDemoAutomacoes, TIPO_EVENTO_TESTE_AUTOMACOES } from './rotas-demo.ts'

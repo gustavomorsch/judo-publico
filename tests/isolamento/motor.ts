@@ -18,7 +18,7 @@ import type { BancoTeste } from '../banco/preparar'
 
 const IDENTIFICADOR_SQL = /^[a-z_][a-z0-9_]*$/
 // Tabelas cuja política RLS de SELECT é restrita a dono e rahz (equipe deve receber 0 linhas).
-const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros'])
+const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes'])
 
 export interface TabelaIsolada {
   tabela: string
@@ -539,7 +539,11 @@ async function verificarEscritaTabela(
           ? JSON.stringify({ ...JSON.parse(cloneBrutoA), tipo: 'outro' })
           : item.tabela === 'modelos_mensagem'
             ? JSON.stringify({ ...JSON.parse(cloneBrutoA), chave: `iso_${gerarId().replace(/-/g, '')}` })
-            : cloneBrutoA
+            : item.tabela === 'receitas'
+              ? JSON.stringify({ ...JSON.parse(cloneBrutoA), chave: `iso.${gerarId().replace(/-/g, '')}` })
+              : item.tabela === 'execucoes'
+                ? JSON.stringify({ ...dadosBaseA, id: gerarId(), chave_idempotencia: `evento:${gerarId()}` })
+                : cloneBrutoA
 
     // Controle positivo: insert no próprio espaço A precisa funcionar (e é desfeito por savepoint).
     try {
@@ -584,7 +588,9 @@ async function verificarEscritaTabela(
       ? JSON.stringify({ ...JSON.parse(cloneBrutoB), tipo: amostraB.dados.tipo, situacao: 'inativa' })
       : item.tabela === 'modelos_mensagem'
         ? JSON.stringify({ ...JSON.parse(cloneBrutoB), chave: `iso_${gerarId().replace(/-/g, '')}` })
-        : cloneBrutoB
+        : item.tabela === 'receitas'
+          ? JSON.stringify({ ...JSON.parse(cloneBrutoB), chave: `iso.${gerarId().replace(/-/g, '')}` })
+          : cloneBrutoB
     let erroInsertB: unknown
     let inseriuEmB = false
     try {

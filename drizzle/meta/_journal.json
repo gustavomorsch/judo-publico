@@ -869,6 +869,20 @@
       "when": 1798211225360,
       "tag": "0123_demais_termos",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1798236880394,
+      "tag": "0124_receitas_e_execucoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1798236882909,
+      "tag": "0125_rls_receitas_e_execucoes",
+      "breakpoints": true
     }
   ]
 }

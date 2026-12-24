@@ -11,6 +11,8 @@ import {
   type RotinaAgendada,
   type Tarefa,
 } from '../blocos/nucleo/index.ts'
+import { criarExecutoresReceitas } from '../blocos/automacoes/index.ts'
+import { receitasDoAmbiente } from '../receitas/index.ts'
 import { EXECUTORES_PRODUCAO, ROTINAS_PRODUCAO } from '../rotinas/index.ts'
 import { comBanco, type AmbienteBanco, type FabricaClienteBanco } from './banco.ts'
 import type { Bindings } from './bindings.ts'
@@ -286,7 +288,11 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
   const limite = Math.min(Math.max(Math.trunc(opcoes.limite ?? LIMITE_TAREFAS_POR_RODADA), 1), LIMITE_TAREFAS_POR_RODADA)
   const expiracaoMin = Math.max(Math.trunc(opcoes.expiracaoRodandoMinutos ?? EXPIRACAO_RODANDO_MINUTOS), 1)
   const rotinas = opcoes.rotinas ?? ROTINAS_PRODUCAO
-  const executores = opcoes.executores ?? EXECUTORES_PADRAO
+  // As receitas de teste só existem em desenvolvimento e teste (AUT.2).
+  const executores = opcoes.executores ?? {
+    ...EXECUTORES_PADRAO,
+    ...criarExecutoresReceitas(receitasDoAmbiente(opcoes.env?.AMBIENTE)),
+  }
 
   const resumo: ResumoRodadaAgendador = {
     gatilho: opcoes.gatilho,
@@ -399,13 +405,13 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
   }
 
   // 3. Recupera presas em rodando e reserva atomicamente até 50 tarefas vencidas (FOR UPDATE SKIP LOCKED).
-  const reservadas = await comTransacaoSistemaSemEspacoNoBanco(db, async (tx) => {
+  const reservar = (quantidade: number) => comTransacaoSistemaSemEspacoNoBanco(db, async (tx) => {
     const res = (await tx.execute(
       sql`
         select id::text as id, espaco_id::text as espaco_id
         from privado.reservar_tarefas_pendentes(
           ${agora.toISOString()}::timestamptz,
-          ${limite}::integer,
+          ${quantidade}::integer,
           pg_catalog.make_interval(mins => ${expiracaoMin}::integer)
         )
       `,
@@ -413,8 +419,17 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
     return res.rows
   })
 
+  // Uma tarefa pode criar outra já vencida (o despachante de receitas, AUT.2). A segunda reserva usa só o que
+  // sobrou do limite da rodada, para a ação não esperar mais uma hora.
+  async function* reservarDaRodada() {
+    const primeiras = await reservar(limite)
+    yield* primeiras
+    const restante = limite - primeiras.length
+    if (primeiras.length > 0 && restante > 0) yield* await reservar(restante)
+  }
+
   // 4. Processa cada tarefa reservada na sua própria transação sob RLS do espaço dela.
-  for (const item of reservadas) {
+  for await (const item of reservarDaRodada()) {
     try {
       const desfecho = await comTransacaoSistemaNoBanco(db, item.espaco_id, async (tx) => {
         const txPg = tx as unknown as TransacaoNodePg

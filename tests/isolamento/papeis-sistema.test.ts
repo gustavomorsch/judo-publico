@@ -102,7 +102,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
           and c.relkind in ('r', 'p')
-          and c.relname not in ('conexoes', 'contas_pagar', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos', 'regras_periodo', 'pausas', 'mensagens', 'modelos_mensagem', 'riscos', 'riscos_financeiros')
+          and c.relname not in ('conexoes', 'contas_pagar', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos', 'regras_periodo', 'pausas', 'mensagens', 'modelos_mensagem', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes')
       `,
     )
     expect(permissoesOutrasPublic.rows.map((r) => r.tabela).sort()).toEqual([
@@ -159,7 +159,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         from pg_catalog.pg_class c
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
-          and c.relname in ('conexoes', 'contas_pagar', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros')
+          and c.relname in ('conexoes', 'contas_pagar', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes')
         order by c.relname
       `,
     )
@@ -172,12 +172,15 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       { tabela: 'conexoes', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'contas_pagar', sel: true, ins: true, upd: false, del: false, trunc: false },
       { tabela: 'espacos', sel: true, ins: false, upd: false, del: false, trunc: false },
+      // UPDATE só de algumas colunas em execucoes e receitas (AUT.2): conferido em receitas.test.ts.
+      { tabela: 'execucoes', sel: true, ins: true, upd: false, del: false, trunc: false },
       { tabela: 'grupos', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'mensagens', sel: true, ins: true, upd: false, del: false, trunc: false },
       { tabela: 'modelos_mensagem', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'ofertas', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'pausas', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'recebimentos', sel: true, ins: true, upd: false, del: false, trunc: false },
+      { tabela: 'receitas', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'regras_periodo', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'riscos', sel: true, ins: true, upd: true, del: false, trunc: false },
       { tabela: 'riscos_financeiros', sel: true, ins: true, upd: true, del: false, trunc: false },

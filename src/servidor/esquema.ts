@@ -50,3 +50,4 @@ export const pagamentos = criarTabelaPagamentos(contasPagar)
 export const mensagens = criarTabelaMensagens(pessoas)
 export { conexoes } from '../blocos/integracoes/index.ts'
 export { riscos, riscosFinanceiros } from '../blocos/retencao/index.ts'
+export { execucoes, receitas } from '../blocos/automacoes/index.ts'
