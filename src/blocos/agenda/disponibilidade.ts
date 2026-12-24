@@ -46,6 +46,11 @@ function alocacaoVigenteNoDia(alocacao: AlocacaoDisponibilidade, dia: string): b
  * em que a pessoa tem alocação vigente no dia do compromisso, considerando o intervalo
  * fechado [início - 10 min, fim + 10 min] no fuso do espaço.
  *
+ * Pré-requisito de transação: a transação precisa enxergar as alocações do espaço ativo
+ * (papel dono ou rahz em app_usuario; app_sistema somente após a liberação de leitura de
+ * alocações no ATD.3). Sob papel equipe, a política RLS de public.alocacoes consulta
+ * public.contratos_equipe (restrita a dono e rahz), devolvendo lista vazia.
+ *
  * A consulta de alocações é recebida por injeção para manter a fronteira entre blocos
  * sem ciclo (equipe já depende de agenda) e sem leitura direta de tabela de outro bloco.
  */
@@ -71,7 +76,9 @@ export async function estaDisponivelNoBanco(
     where e.id = ${espacoId}::uuid
   `)
   const limites = janela.rows[0]
-  if (!limites) return true
+  if (!limites) {
+    throw new Error('Espaço ativo não encontrado na transação.')
+  }
 
   const alocacoesBrutas = await opcoes.consultarAlocacoes(tx, espacoId, pessoaId, {
     diaInicio: limites.diaAnterior,
@@ -121,6 +128,9 @@ export async function estaDisponivel(
   momento: Date,
   opcoes: OpcoesEstaDisponivel,
 ): Promise<boolean> {
+  if (contexto.papel === 'equipe') {
+    throw new Error('Permissão insuficiente para consultar disponibilidade.')
+  }
   return executar(contexto, (tx) =>
     estaDisponivelNoBanco(tx, contexto.espacoId, pessoaId, momento, opcoes),
   )

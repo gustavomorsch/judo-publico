@@ -26,6 +26,7 @@ import {
 } from './disponibilidade.ts'
 
 const DONO_A: ContextoSessao = { usuarioId: DEMO_IDS.donoA, espacoId: DEMO_IDS.espacoA, papel: 'dono' }
+const EQUIPE_A: ContextoSessao = { usuarioId: DEMO_IDS.equipeA, espacoId: DEMO_IDS.espacoA, papel: 'equipe' }
 const DONO_B: ContextoSessao = { usuarioId: DEMO_IDS.donoB, espacoId: DEMO_IDS.espacoB, papel: 'dono' }
 const DATA_SEED_FIXA = new Date('2026-11-01T12:00:00.000Z')
 
@@ -808,5 +809,71 @@ describe('agenda.estaDisponivel (AGD.7)', () => {
     await expect(
       estaDisponivel(executar, DONO_A, DEMO_IDS.pessoaEquipeA, new Date('invalido'), opcoes),
     ).rejects.toThrow('Momento inválido.')
+  })
+
+  it('recusa sessão com papel equipe antes de consultar o banco (dono recebe falso às 17h20; equipe recebe erro e nunca verdadeiro)', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db, { agora: DATA_SEED_FIXA })
+    const executar = criarExecutor(banco)
+
+    await inserirCompromisso(banco, {
+      espacoId: DEMO_IDS.espacoA,
+      grupoId: DEMO_IDS.grupoA,
+      localId: DEMO_IDS.localColegioX,
+      dia: '2026-12-01',
+      horaInicio: '17:00',
+      duracaoMin: 60,
+    })
+
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-01T20:20:00.000Z')) // 17:20 BRT
+
+    const opcoes = { consultarAlocacoes: listarAlocacoesPessoaNoPeriodoNoBanco }
+    expect(await estaDisponivel(executar, DONO_A, DEMO_IDS.pessoaEquipeA, new Date(), opcoes)).toBe(
+      false,
+    )
+
+    // Confirma o motivo da recusa: sob papel equipe, public.alocacoes devolve lista vazia via RLS.
+    const alocacoesComoEquipe = await comTransacaoNoBanco(banco.db, EQUIPE_A, (tx) =>
+      listarAlocacoesPessoaNoPeriodoNoBanco(
+        tx as unknown as TransacaoNodePg,
+        DEMO_IDS.espacoA,
+        DEMO_IDS.pessoaEquipeA,
+        { diaInicio: '2026-11-30', diaFim: '2026-12-02' },
+      ),
+    )
+    expect(alocacoesComoEquipe).toEqual([])
+
+    // Sessão do próprio membro da equipe (papel equipe) recebe erro explícito antes de tocar o banco.
+    let chamouBanco = false
+    const executarEspiao: typeof executar = (contexto, fn) => {
+      chamouBanco = true
+      return executar(contexto, fn)
+    }
+    await expect(
+      estaDisponivel(executarEspiao, EQUIPE_A, DEMO_IDS.pessoaEquipeA, new Date(), opcoes),
+    ).rejects.toThrow('Permissão insuficiente para consultar disponibilidade.')
+    expect(chamouBanco).toBe(false)
+  })
+
+  it('lança erro quando o espaço não é visível na transação, em vez de devolver verdadeiro', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db, { agora: DATA_SEED_FIXA })
+
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-01T20:20:00.000Z'))
+
+    // Transação aberta no espaço A tentando consultar espaço B: RLS oculta espaço B.
+    await expect(
+      comTransacaoNoBanco(banco.db, DONO_A, (tx) =>
+        estaDisponivelNoBanco(
+          tx as unknown as TransacaoNodePg,
+          DEMO_IDS.espacoB,
+          DEMO_IDS.pessoaEquipeB,
+          new Date(),
+          { consultarAlocacoes: listarAlocacoesPessoaNoPeriodoNoBanco },
+        ),
+      ),
+    ).rejects.toThrow('Espaço ativo não encontrado na transação.')
   })
 })

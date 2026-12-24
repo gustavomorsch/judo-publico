@@ -57,6 +57,11 @@ const PADRAO_DATA_ISO_ALOCACAO = /^\d{4}-\d{2}-\d{2}$/
 /**
  * Lista os períodos de alocação (titular ou auxiliar) de uma pessoa no espaço ativo
  * que intersectam o intervalo de datas [diaInicio, diaFim], sob RLS da transação atual.
+ *
+ * A transação precisa enxergar public.alocacoes: hoje funciona para papéis dono e rahz
+ * (app_sistema só terá leitura após a liberação prevista no ATD.3). Para sessão com papel
+ * equipe, a política RLS alocacoes_select consulta public.contratos_equipe (restrita a
+ * dono e rahz), fazendo esta consulta devolver lista vazia.
  */
 export async function listarAlocacoesPessoaNoPeriodoNoBanco(
   tx: TransacaoNodePg,
