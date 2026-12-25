@@ -13,6 +13,7 @@ import { flexaoGenero } from '@/lib/implantacao'
 import type { EspacoUsuario } from './espacos-api'
 import { gerarLinkAceiteApi, PainelLinkAceiteGerado } from './ficha-termos'
 import { useTermos } from './use-termos'
+import { listarTermosApi } from './termos'
 
 interface ErroRespostaPendentes {
   error?: {
@@ -20,8 +21,8 @@ interface ErroRespostaPendentes {
   }
 }
 
-async function carregarPendentesApi(signal?: AbortSignal): Promise<RespostaPendentesDocumentosDto> {
-  const resposta = await fetch('/api/documentos/pendentes', {
+async function carregarPendentesApi(signal?: AbortSignal, termoId?: string): Promise<RespostaPendentesDocumentosDto> {
+  const resposta = await fetch(`/api/documentos/pendentes${termoId ? `?termoId=${encodeURIComponent(termoId)}` : ''}`, {
     credentials: 'same-origin',
     signal,
   })
@@ -59,11 +60,13 @@ function CartaoFamiliaPendente({
   familia,
   estado,
   aoEnviar,
+  envioDisponivel,
   t,
 }: {
   familia: FamiliaPendenteDto
   estado: EstadoEnvioFamilia
   aoEnviar: (familia: FamiliaPendenteDto) => void
+  envioDisponivel: boolean
   t: FuncaoTradutorTermos
 }) {
   const { responsavel, criancas } = familia
@@ -103,7 +106,7 @@ function CartaoFamiliaPendente({
           ))}
         </ul>
 
-        {responsavel ? (
+        {responsavel && envioDisponivel ? (
           <div className="flex min-w-0 flex-col gap-2">
             <div>
               <Button
@@ -123,7 +126,7 @@ function CartaoFamiliaPendente({
             ) : null}
             {estado.tipo === 'pronto' ? <PainelLinkAceiteGerado link={estado.link} /> : null}
           </div>
-        ) : criancas[0] ? (
+        ) : !responsavel && criancas[0] ? (
           <div>
             <Link
               to="/clientes/$id"
@@ -144,14 +147,17 @@ export default function TelaTermosPendentes({ espaco }: { espaco: EspacoUsuario 
   const [estados, setEstados] = useState<Record<string, EstadoEnvioFamilia>>({})
   const emAndamentoRef = useRef<Set<string>>(new Set())
 
+  const [termoId, setTermoId] = useState('')
+  const termos = useQuery({ queryKey: ['documentos', 'termos', espaco.id], queryFn: ({ signal }) => listarTermosApi(signal), retry: false })
+  const selecionado = termos.data?.find((termo) => termo.id === termoId)
   const consulta = useQuery({
-    queryKey: ['documentos-pendentes', espaco.id],
-    queryFn: ({ signal }) => carregarPendentesApi(signal),
+    queryKey: ['documentos-pendentes', espaco.id, termoId],
+    queryFn: ({ signal }) => carregarPendentesApi(signal, termoId),
     retry: false,
   })
 
   async function enviarParaFamilia(familia: FamiliaPendenteDto) {
-    if (!familia.responsavel || !familia.criancas[0]) return
+    if ((termoId && (!selecionado || selecionado.exigeConfirmacao)) || !familia.responsavel || !familia.criancas[0]) return
     if (emAndamentoRef.current.has(familia.id)) return
     emAndamentoRef.current.add(familia.id)
     setEstados((atual) => ({ ...atual, [familia.id]: { tipo: 'gerando' } }))
@@ -161,6 +167,7 @@ export default function TelaTermosPendentes({ espaco }: { espaco: EspacoUsuario 
         criancaId: familia.criancas[0].id,
         responsavelId: familia.responsavel.id,
         escopo: 'familia',
+        termoId: termoId || undefined,
       })
       setEstados((atual) => ({ ...atual, [familia.id]: { tipo: 'pronto', link } }))
     } catch (erro) {
@@ -184,7 +191,7 @@ export default function TelaTermosPendentes({ espaco }: { espaco: EspacoUsuario 
       <div className="flex min-w-0 flex-col gap-1">
         <h1 className="text-2xl font-semibold">Termos pendentes</h1>
         <p className="text-sm text-muted-foreground">
-          Uma linha por família com consentimento pendente. Uma família com mais de um dependente recebe um link só.
+          Uma linha por família com termo pendente. Uma família com mais de um dependente recebe um link só.
         </p>
         <div>
           <Link
@@ -194,6 +201,22 @@ export default function TelaTermosPendentes({ espaco }: { espaco: EspacoUsuario 
             Ver texto dos termos
           </Link>
         </div>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-2">
+        <label htmlFor="filtro-termo" className="text-sm font-medium">Filtrar por termo</label>
+        <select id="filtro-termo" value={termoId} disabled={termos.isPending || termos.isError}
+          className="min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-foreground"
+          onChange={(e) => { setTermoId(e.target.value); setEstados({}) }}>
+          <option value="">Termos obrigatórios</option>
+          {termos.data?.map((termo) => <option key={termo.id} value={termo.id}>{termo.titulo}</option>)}
+        </select>
+        {termos.isError ? <div role="alert"><p>Não foi possível carregar o filtro de termos.</p><Button type="button" variant="outline" onClick={() => void termos.refetch()}>Tentar carregar o filtro</Button></div> : null}
+        {selecionado && consulta.isSuccess ? <p role="status" className="text-sm wrap-anywhere">
+          {selecionado.titulo}: {(selecionado.tipo === 'mensagens' ? consulta.data.totalFamilias : consulta.data.totalPessoas).toLocaleString('pt-BR')}{' '}
+          {(selecionado.tipo === 'mensagens' ? consulta.data.totalFamilias : consulta.data.totalPessoas) === 1 ? 'pendente' : 'pendentes'}
+        </p> : null}
+        {selecionado?.exigeConfirmacao ? <p className="text-sm text-muted-foreground">Exige confirmação. O aceite pelo link aguarda a confirmação adicional.</p> : null}
       </div>
 
       {consulta.isPending ? (
@@ -228,7 +251,7 @@ export default function TelaTermosPendentes({ espaco }: { espaco: EspacoUsuario 
           <CardContent className="flex min-w-0 flex-col gap-3 pt-6">
             <p className="text-base font-semibold">Nenhuma pendência de aceite</p>
             <p className="text-sm text-muted-foreground">
-              Todos os {t('cliente', { plural: true })} ativos estão com os termos obrigatórios aceitos.
+              {termoId ? 'Nenhuma família pendente para o termo selecionado. Escolha outro termo no filtro.' : `Todos os ${t('cliente', { plural: true })} ativos estão com os termos obrigatórios aceitos.`}
             </p>
             <div>
               <Link
@@ -253,6 +276,7 @@ export default function TelaTermosPendentes({ espaco }: { espaco: EspacoUsuario 
               <li key={familia.id} className="min-w-0">
                 <CartaoFamiliaPendente
                   familia={familia}
+                  envioDisponivel={!termoId || Boolean(selecionado && !selecionado.exigeConfirmacao)}
                   estado={estados[familia.id] ?? { tipo: 'ocioso' }}
                   aoEnviar={(item) => void enviarParaFamilia(item)}
                   t={t}

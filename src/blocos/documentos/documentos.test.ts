@@ -173,7 +173,7 @@ describe('bloco documentos: termos com versão e aceites (DOC.1)', () => {
 
   it('o pacote de artes marciais traz o consentimento obrigatório para os dados da criança', () => {
     const configuracao = lerConfiguracaoDocumentosPacote(PACOTE_ARTES_MARCIAIS)
-    expect(configuracao?.termos).toHaveLength(1)
+    expect(configuracao?.termos).toHaveLength(4)
     expect(configuracao?.termos[0]).toMatchObject({ tipo: 'consentimento_dados', titulo: TITULO, obrigatorio: true })
     expect(configuracao?.termos[0]?.texto).toMatch(/Lei 13\.709\/2018/)
     expect(() => lerConfiguracaoDocumentosPacote({ configuracao: { documentos: { termos: [{ tipo: 'x' }] } } })).toThrow()
@@ -203,7 +203,10 @@ describe('bloco documentos: termos com versão e aceites (DOC.1)', () => {
     const lista = await listarTermos(criarExecutor(banco), contexto)
     expect(lista.ok).toBe(true)
     if (!lista.ok) return
-    expect(lista.dados).toHaveLength(1)
+    expect(lista.dados).toHaveLength(4)
+    expect(lista.dados.map((t) => [t.tipo, t.obrigatorio, t.exigeConfirmacao])).toEqual([
+      ['consentimento_dados', true, false], ['mensagens', false, false], ['uso_imagem', false, false], ['viagem', false, true],
+    ])
     const texto = lerConfiguracaoDocumentosPacote(PACOTE_ARTES_MARCIAIS)!.termos[0]!.texto
     expect(lista.dados[0]).toMatchObject({
       tipo: 'consentimento_dados',
@@ -416,7 +419,8 @@ describe('bloco documentos: termos com versão e aceites (DOC.1)', () => {
     expect(listaEquipe.status).toBe(200)
     expect(listaEquipe.headers.get('Cache-Control')).toBe('no-store')
     const corpoLista = (await listaEquipe.json()) as { termos: Array<{ id: string; versaoAtual: { versao: number } }> }
-    expect(corpoLista.termos.map((t) => [t.id, t.versaoAtual.versao])).toEqual([[DEMO_IDS.termoA, 1]])
+    expect(corpoLista.termos).toHaveLength(4)
+    expect(corpoLista.termos.filter((t) => t.id === DEMO_IDS.termoA).map((t) => [t.id, t.versaoAtual.versao])).toEqual([[DEMO_IDS.termoA, 1]])
 
     const situacao = await pedir(cookieEquipe, `/api/documentos/pessoas/${DEMO_IDS.filhoA2}/situacao`)
     expect(situacao.status).toBe(200)

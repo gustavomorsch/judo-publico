@@ -4,6 +4,7 @@ import {
   extrairPrimeiroNome,
   formatarListaPrimeirosNomes,
   montarMensagemLinkAceite,
+  MODELO_MENSAGEM_LINK_ACEITE_OPCIONAL,
   type CriancaPendenteDto,
   type FamiliaPendenteDto,
   type LinkAceiteGeradoDto,
@@ -26,9 +27,11 @@ import {
   sanitizarTrocasDicionario,
 } from '../nucleo/index.ts'
 import { lerConfiguracaoDocumentosPacote } from './config.ts'
-import { termoVersoes } from './esquema.ts'
+import { termos, termoVersoes } from './esquema.ts'
 import {
+  esquemaCriarTermo,
   esquemaGerarLinkAceite,
+  type EntradaCriarTermo,
   esquemaParametroIdTermo,
   esquemaParametroPessoa,
   esquemaPublicarVersao,
@@ -69,6 +72,7 @@ type LinhaTermo = {
   tipo: TipoTermo
   titulo: string
   obrigatorio: boolean
+  exige_confirmacao: boolean
   versao_id: string
   versao: number
   texto: string
@@ -83,6 +87,7 @@ async function consultarTermos(tx: TransacaoNodePg, espacoId: string, termoId?: 
       t.tipo,
       t.titulo,
       t.obrigatorio,
+      t.exige_confirmacao,
       v.id::text as versao_id,
       v.versao,
       v.texto,
@@ -99,6 +104,7 @@ async function consultarTermos(tx: TransacaoNodePg, espacoId: string, termoId?: 
     where t.espaco_id = ${espacoId}::uuid
       ${termoId ? sql`and t.id = ${termoId}::uuid` : sql``}
     order by t.criado_em asc, t.id asc
+    limit 500
   `)
   return res.rows
 }
@@ -109,6 +115,7 @@ function paraTermoDto(linha: LinhaTermo): TermoDto {
     tipo: linha.tipo,
     titulo: linha.titulo,
     obrigatorio: linha.obrigatorio,
+    exigeConfirmacao: linha.exige_confirmacao,
     versaoAtual: { id: linha.versao_id, versao: Number(linha.versao), texto: linha.texto, publicadaEm: linha.publicada_em },
   }
 }
@@ -295,8 +302,11 @@ const LIMITE_PENDENTES = 500
 export async function listarFamiliasPendentes(
   executar: ExecutorTransacaoDocumentos,
   contexto: ContextoSessao,
-  opcoes: { agora?: Date } = {},
+  opcoes: { agora?: Date; termoId?: string } = {},
 ): Promise<ResultadoServicoDocumentos<RespostaPendentesDocumentosDto>> {
+  if (opcoes.termoId && !esquemaParametroIdTermo.safeParse({ id: opcoes.termoId }).success) {
+    return { ok: false, status: 400, code: 'VALIDATION_FAILED', message: 'Termo inválido.' }
+  }
   const agoraIso = (opcoes.agora ?? new Date()).toISOString()
 
   const linhas = await executar(contexto, async (tx) => {
@@ -333,7 +343,7 @@ export async function listarFamiliasPendentes(
         from ativos_hoje ah
         inner join public.termos t
           on t.espaco_id = ah.espaco_id
-         and t.obrigatorio
+         ${opcoes.termoId ? sql`and t.id = ${opcoes.termoId}::uuid` : sql`and t.obrigatorio`}
         inner join lateral (
           select tv.id
           from public.termo_versoes tv
@@ -347,7 +357,15 @@ export async function listarFamiliasPendentes(
           from public.aceites a
           where a.espaco_id = ah.espaco_id
             and a.termo_versao_id = tv.id
-            and a.em_nome_de = ah.pessoa_id
+            and (
+              (t.tipo <> 'mensagens' and a.em_nome_de = ah.pessoa_id)
+              or (t.tipo = 'mensagens' and a.aceito_por = (
+                select r.relacionada_id from public.relacoes r
+                join public.pessoas rp on rp.espaco_id = r.espaco_id and rp.id = r.relacionada_id
+                where r.espaco_id = ah.espaco_id and r.pessoa_id = ah.pessoa_id
+                order by r.contato_principal desc, (rp.telefone is not null) desc, r.criado_em asc, r.id asc limit 1
+              ))
+            )
         )
         group by ah.pessoa_id
       ),
@@ -456,12 +474,20 @@ export async function gerarLinkAceite(
     }
   }
 
-  const { criancaId, responsavelId, escopo } = validado.data
+  const { criancaId, responsavelId, escopo, termoId } = validado.data
   const agora = opcoes.agora ?? new Date()
   const agoraIso = agora.toISOString()
   const origemLimpa = opcoes.origem.replace(/\/+$/, '')
 
   return executar(contexto, async (tx): Promise<ResultadoServicoDocumentos<LinkAceiteGeradoDto>> => {
+    const [termoSelecionado] = termoId ? await consultarTermos(tx, contexto.espacoId, termoId) : []
+    if (termoId && !termoSelecionado) {
+      return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Termo não encontrado.' }
+    }
+    if (termoSelecionado?.exige_confirmacao) {
+      return { ok: false, status: 409, code: 'CONFLICT', message: 'Este termo exige confirmação. O envio do link ainda não está disponível.' }
+    }
+
     const consultaAlvo = await tx.execute<{
       espaco_nome: string
       pacote_id: string
@@ -536,7 +562,8 @@ export async function gerarLinkAceite(
           from public.vinculos v
           inner join public.termos t
             on t.espaco_id = v.espaco_id
-           and t.obrigatorio
+           and not t.exige_confirmacao
+           ${termoId ? sql`and t.id = ${termoId}::uuid` : sql`and t.obrigatorio`}
           inner join lateral (
             select tv.id
             from public.termo_versoes tv
@@ -553,7 +580,8 @@ export async function gerarLinkAceite(
               from public.aceites a
               where a.espaco_id = v.espaco_id
                 and a.termo_versao_id = tv.id
-                and a.em_nome_de = v.pessoa_id
+                and ((t.tipo = 'mensagens' and a.aceito_por = ${responsavel.id}::uuid)
+                  or (t.tipo <> 'mensagens' and a.em_nome_de = v.pessoa_id))
             )
         )
         select p.id::text as id, p.nome
@@ -581,11 +609,52 @@ export async function gerarLinkAceite(
         for (const linha of consultaFamilia.rows) {
           porId.set(linha.id, linha)
         }
-        porId.set(alvo.crianca_id, { id: alvo.crianca_id, nome: alvo.crianca_nome })
+        if (!termoId) porId.set(alvo.crianca_id, { id: alvo.crianca_id, nome: alvo.crianca_nome })
         criancasMensagem = [...porId.values()].sort(
           (a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || a.id.localeCompare(b.id, 'en'),
         )
+      } else if (termoSelecionado) {
+        return { ok: false, status: 409, code: 'CONFLICT', message: 'Esta família não tem pendência para o termo selecionado.' }
       }
+    } else if (termoSelecionado) {
+      const pendencia = await tx.execute<{ pendente: boolean }>(sql`
+        select not exists (
+          select 1 from public.aceites a
+          where a.espaco_id = ${contexto.espacoId}::uuid
+            and a.termo_versao_id = ${termoSelecionado.versao_id}::uuid
+            ${termoSelecionado.tipo === 'mensagens'
+              ? sql`and a.aceito_por = ${responsavel.id}::uuid`
+              : sql`and a.em_nome_de = ${alvo.crianca_id}::uuid`}
+        ) as pendente
+      `)
+      if (!pendencia.rows[0]?.pendente) {
+        return { ok: false, status: 409, code: 'CONFLICT', message: 'Esta pessoa não tem pendência para o termo selecionado.' }
+      }
+    }
+
+    // Sem filtro, o texto obrigatório só serve quando ainda há obrigação para alguém da mensagem.
+    let exigeAceiteObrigatorio = termoSelecionado?.obrigatorio ?? false
+    if (!termoSelecionado) {
+      const ids = sql.join(criancasMensagem.map((c) => sql`${c.id}::uuid`), sql`, `)
+      const pendencias = await tx.execute<{ obrigatorio: boolean }>(sql`
+        select exists (
+          select 1 from public.termos t
+          inner join lateral (
+            select id from public.termo_versoes
+            where espaco_id = t.espaco_id and termo_id = t.id order by versao desc limit 1
+          ) tv on true
+          where t.espaco_id = ${contexto.espacoId}::uuid and t.obrigatorio and not t.exige_confirmacao
+            and exists (
+              select 1 from public.pessoas p
+              where p.espaco_id = t.espaco_id and p.id in (${ids})
+                and not exists (
+                  select 1 from public.aceites a
+                  where a.espaco_id = t.espaco_id and a.termo_versao_id = tv.id and a.em_nome_de = p.id
+                )
+            )
+        ) as obrigatorio
+      `)
+      exigeAceiteObrigatorio = pendencias.rows[0]?.obrigatorio ?? false
     }
 
     const gerado = await gerarLink(
@@ -612,11 +681,11 @@ export async function gerarLinkAceite(
     })
 
     const urlCompleta = `${origemLimpa}${gerado.dados.url}`
-    const modeloConsentimentoPersonalizado = await obterModeloPersonalizadoNoBanco(
+    const modeloConsentimentoPersonalizado = exigeAceiteObrigatorio ? await obterModeloPersonalizadoNoBanco(
       tx,
       contexto.espacoId,
       'consentimento',
-    )
+    ) : null
     const criancasNomes = criancasMensagem.map((c) => c.nome)
     const usarPersonalizado =
       modeloConsentimentoPersonalizado !== null &&
@@ -632,7 +701,7 @@ export async function gerarLinkAceite(
           }),
         )
       : montarMensagemLinkAceite({
-          modelo: configDocumentos?.mensagemEnvioLink,
+          modelo: exigeAceiteObrigatorio ? configDocumentos?.mensagemEnvioLink : MODELO_MENSAGEM_LINK_ACEITE_OPCIONAL,
           t,
           responsavelNome: responsavel.nome,
           criancasNomes,
@@ -659,5 +728,57 @@ export async function gerarLinkAceite(
         linkWhatsApp: gerarLinkWhatsApp(responsavel.telefone, mensagem),
       },
     }
+  })
+}
+
+// Consulta reutilizada por COM.6: pessoaId é sempre quem aceitou, nunca outro responsável.
+// Para mensagens, em_nome_de é apenas a referência da relação; a autorização vale para aceito_por.
+export async function temAceite(
+  executar: ExecutorTransacaoDocumentos,
+  contexto: ContextoSessao,
+  pessoaId: string,
+  tipo: TipoTermo,
+  emNomeDe?: string,
+): Promise<boolean> {
+  if (!esquemaParametroPessoa.safeParse({ pessoaId }).success ||
+      (emNomeDe !== undefined && !esquemaParametroPessoa.safeParse({ pessoaId: emNomeDe }).success)) return false
+  return executar(contexto, async (tx) => {
+    const res = await tx.execute<{ tem: boolean }>(sql`
+      select exists (
+        select 1 from public.termos t
+        inner join lateral (
+          select id from public.termo_versoes
+          where espaco_id = t.espaco_id and termo_id = t.id order by versao desc limit 1
+        ) v on true
+        inner join public.aceites a on a.espaco_id = t.espaco_id and a.termo_versao_id = v.id
+        where t.espaco_id = ${contexto.espacoId}::uuid and t.tipo = ${tipo}
+          and a.aceito_por = ${pessoaId}::uuid
+          ${tipo === 'mensagens' ? sql`` : sql`and a.em_nome_de = ${emNomeDe ?? pessoaId}::uuid`}
+      ) as tem
+    `)
+    return res.rows[0]?.tem ?? false
+  })
+}
+
+export async function criarTermo(
+  executar: ExecutorTransacaoDocumentos,
+  contexto: ContextoSessao,
+  entrada: EntradaCriarTermo,
+): Promise<ResultadoServicoDocumentos<TermoDto>> {
+  const validado = esquemaCriarTermo.safeParse(entrada)
+  if (!validado.success) return { ok: false, status: 400, code: 'VALIDATION_FAILED',
+    message: 'Verifique os dados do termo.', details: formatarErrosZod(validado.error.issues) }
+  return executar(contexto, async (tx) => {
+    const id = gerarId()
+    const versaoId = gerarId()
+    await tx.insert(termos).values({ id, espacoId: contexto.espacoId, tipo: 'outro',
+      titulo: validado.data.titulo, obrigatorio: validado.data.obrigatorio })
+    const [v] = await tx.insert(termoVersoes).values({ id: versaoId, espacoId: contexto.espacoId,
+      termoId: id, versao: 1, texto: validado.data.texto }).returning({ publicadaEm: termoVersoes.publicadaEm })
+    await registrarEvento(tx, contexto, { tipo: TIPO_EVENTO_VERSAO_PUBLICADA, alvoTipo: 'termo_versao',
+      alvoId: versaoId, dados: { termoId: id, versao: 1 } })
+    return { ok: true, dados: { id, tipo: 'outro', titulo: validado.data.titulo,
+      obrigatorio: validado.data.obrigatorio, exigeConfirmacao: false,
+      versaoAtual: { id: versaoId, versao: 1, texto: validado.data.texto, publicadaEm: v!.publicadaEm.toISOString() } } }
   })
 }

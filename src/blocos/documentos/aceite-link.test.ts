@@ -72,6 +72,12 @@ async function gerarLinkAceite(banco: BancoTeste, pessoaId = DEMO_IDS.maeA): Pro
   return link.dados
 }
 
+// DOC.2 continua provando o consentimento obrigatório; os opcionais do DOC.4 têm testes próprios.
+function obrigatorias(conteudo: ConteudoAceiteLinkDto) {
+  return conteudo.criancas.map((c) => ({ ...c, pendentes: c.pendentes.filter((t) => t.obrigatorio) }))
+    .filter((c) => c.pendentes.length > 0)
+}
+
 describe('aceite pelo link (DOC.2)', () => {
   let banco: BancoTeste | undefined
 
@@ -108,7 +114,7 @@ describe('aceite pelo link (DOC.2)', () => {
     const corpo = (await resposta.json()) as { valido: boolean; finalidade: string; aceite: ConteudoAceiteLinkDto }
     expect(corpo.finalidade).toBe('aceite')
     expect(corpo.aceite.escola).toBe('Judô Exemplo')
-    expect(corpo.aceite.criancas).toEqual([
+    expect(obrigatorias(corpo.aceite)).toEqual([
       {
         id: DEMO_IDS.filhoA2,
         primeiroNome: 'Davi',
@@ -123,7 +129,7 @@ describe('aceite pelo link (DOC.2)', () => {
     ])
     expect(corpo.aceite.criancas[0]?.pendentes[0]?.texto).toMatch(/Lei 13\.709\/2018/)
     // Só o primeiro nome sai do banco.
-    expect(JSON.stringify(corpo)).not.toMatch(/Davi Exemplo|Gabriel|Clara/)
+    expect(JSON.stringify(corpo)).not.toMatch(/Davi Exemplo|Gabriel Exemplo|Clara Exemplo/)
 
     const antes = Date.now()
     const aceite = await aceitar(token, DEMO_IDS.filhoA2, DEMO_IDS.termoVersaoA1)
@@ -145,13 +151,13 @@ describe('aceite pelo link (DOC.2)', () => {
 
     // CA3: nada mais pendente.
     const depois = (await (await abrir(token)).json()) as { aceite: ConteudoAceiteLinkDto }
-    expect(depois.aceite.criancas).toEqual([])
+    expect(obrigatorias(depois.aceite)).toEqual([])
 
     // A versão 2 deixa as duas crianças pendentes; a versão 1 não serve mais.
     const v2 = await publicarVersao(criarExecutor(banco), DONO_A, DEMO_IDS.termoA, { texto: 'Versão 2 do consentimento.' })
     if (!v2.ok) throw new Error('v2')
     const comV2 = (await (await abrir(token)).json()) as { aceite: ConteudoAceiteLinkDto }
-    expect(comV2.aceite.criancas.map((c) => [c.primeiroNome, c.pendentes.map((p) => p.versao)])).toEqual([
+    expect(obrigatorias(comV2.aceite).map((c) => [c.primeiroNome, c.pendentes.map((p) => p.versao)])).toEqual([
       ['Davi', [2]],
       ['Gabriel', [2]],
     ])
@@ -188,7 +194,9 @@ describe('aceite pelo link (DOC.2)', () => {
 
     // Termos e versões só do espaço do link.
     const versoes = await publico(PUBLICO_CLARA, (tx) => tx.execute<{ id: string }>(sql`select id::text as id from public.termo_versoes`))
-    expect(versoes.rows.map((r) => r.id)).toEqual([DEMO_IDS.termoVersaoA1])
+    expect(versoes.rows).toHaveLength(4)
+    expect(versoes.rows.map((r) => r.id)).toContain(DEMO_IDS.termoVersaoA1)
+    expect(versoes.rows.map((r) => r.id)).not.toContain(DEMO_IDS.termoVersaoB1)
     // Aceites: só os das crianças do responsável (o da Sofia, no espaço B, não aparece).
     const vistos = await publico(PUBLICO_CLARA, (tx) => tx.execute<{ id: string }>(sql`select id::text as id from public.aceites`))
     expect(vistos.rows.map((r) => r.id)).toEqual([DEMO_IDS.aceiteA1])

@@ -29,6 +29,11 @@ export const MODELO_MENSAGEM_LINK_ACEITE_PADRAO: ModeloMensagemLinkAceite = {
   varios: 'Olá, {responsavel}! Para {vinculos} de {criancas}, precisamos do seu aceite: {link}',
 }
 
+export const MODELO_MENSAGEM_LINK_ACEITE_OPCIONAL: ModeloMensagemLinkAceite = {
+  um: 'Olá, {responsavel}! Sobre os termos opcionais da sua família ({crianca}), você decide se deseja aceitar. Consulte o link: {link}',
+  varios: 'Olá, {responsavel}! Sobre os termos opcionais da sua família ({criancas}), você decide se deseja aceitar. Consulte o link: {link}',
+}
+
 export interface VersaoTermoDto {
   id: string
   versao: number
@@ -42,6 +47,7 @@ export interface TermoDto {
   tipo: TipoTermo
   titulo: string
   obrigatorio: boolean
+  exigeConfirmacao?: boolean
   versaoAtual: VersaoTermoDto
 }
 
@@ -63,6 +69,8 @@ export interface SituacaoAceitesRespostaDto {
 
 // Página pública do link de aceite (DOC.2). Só o primeiro nome de cada criança sai do banco.
 export interface TermoPendenteLinkDto {
+  obrigatorio?: boolean
+  exigeConfirmacao?: boolean
   termoVersaoId: string
   titulo: string
   versao: number
@@ -78,6 +86,7 @@ export interface CriancaAceiteLinkDto {
 export interface ConteudoAceiteLinkDto {
   escola: string
   criancas: CriancaAceiteLinkDto[]
+  pessoal?: { referenciaCriancaId: string; pendentes: TermoPendenteLinkDto[] }
 }
 
 export interface RespostaAceiteLinkDto {

@@ -29,6 +29,7 @@ export const termos = pgTable(
     tipo: text('tipo').$type<TipoTermo>().notNull(),
     titulo: text('titulo').notNull(),
     obrigatorio: boolean('obrigatorio').notNull(),
+    exigeConfirmacao: boolean('exige_confirmacao').notNull().default(false),
     criadoEm: momento('criado_em'),
   },
   (t) => [
@@ -77,6 +78,7 @@ export const termoVersoes = pgTable(
 type ReferenciaRelacao = { espacoId: AnyPgColumn; pessoaId: AnyPgColumn; relacionadaId: AnyPgColumn }
 
 // Aceites: quem aceitou (responsável), em nome de quem (criança), qual versão, quando (hora do banco) e por qual canal.
+// No tipo mensagens, aceitoPor é o titular; emNomeDe só referencia a relação que habilitou o link.
 // Não se alteram nem se apagam pelo app. A chave para relacoes é ligada em src/servidor/esquema.ts (sem importar outro bloco):
 // o banco recusa o aceite de quem não é responsável pela criança.
 export const criarTabelaAceites = (refs?: { relacao?: ReferenciaRelacao }) =>

@@ -3,12 +3,14 @@ import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../scripts/seed-demo.ts'
+import { TERMO_LONGO_DOC4 } from '../tests/fixtures/documentos.pior-caso.ts'
 import { MENSAGEM_ENVIO_CODIGO } from '../src/lib/validacao-auth.ts'
 import { criarApp } from '../src/servidor/app.ts'
 import { comBancoAuthNoBanco, type TransacaoAuth } from '../src/servidor/autenticacao.ts'
 import type { Bindings } from '../src/servidor/bindings.ts'
 import {
   comTransacaoNoBanco,
+  comTransacaoPublicaSemLinkNoBanco,
   comTransacaoUsuarioNoBanco,
   type TransacaoNodePg,
 } from '../src/servidor/transacao.ts'
@@ -69,9 +71,11 @@ async function subirServidorTermosE2e() {
     RESEND_API_KEY: 're_teste_e2e',
     EMAIL_REMETENTE: 'Acesso <acesso@envio.mtd.management>',
     LIMITE_SAUDE: { limit: async () => ({ success: true }) },
+    LIMITE_LINK_PUBLICO: { limit: async () => ({ success: true }) },
   }
 
   const app = criarApp({
+    executarTransacaoPublicaSemLink: (_env, fn) => comTransacaoPublicaSemLinkNoBanco(banco.db, (tx) => fn(tx as unknown as TransacaoNodePg)),
     executarBancoAuth: (_env, fn) => comBancoAuthNoBanco(banco.db, (tx) => fn(tx as unknown as TransacaoAuth)),
     executarTransacaoUsuario: (_env, usuarioId, fn) =>
       comTransacaoUsuarioNoBanco(banco.db, usuarioId, (tx) => fn(tx as unknown as TransacaoNodePg)),
@@ -170,12 +174,12 @@ test('DOC.1 (375px): dono abre Configurações > Termos, lê o consentimento e p
     await expect(page).toHaveURL(/\/configuracoes\/termos$/)
     await expect(page.getByRole('heading', { name: 'Termos', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Consentimento para os dados da criança' })).toBeVisible()
-    await expect(page.getByText(/^Versão 1, publicada em/)).toBeVisible()
-    await page.getByText('Ler o texto').click()
+    await expect(page.getByText(/^Versão 1, publicada em/)).toHaveCount(4)
+    await page.getByText('Ler o texto').first().click()
     await expect(page.getByText(/Lei 13\.709\/2018/)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 
-    await page.getByRole('button', { name: 'Publicar nova versão' }).click()
+    await page.getByRole('button', { name: 'Publicar nova versão' }).first().click()
     const campo = page.getByLabel('Texto da versão 2')
     await campo.fill(`${await campo.inputValue()}\n\nAs fotos de treino ficam fora deste consentimento.`)
     await page.getByRole('button', { name: 'Publicar versão 2' }).click()
@@ -208,6 +212,70 @@ test('DOC.1 (375px): Rodolfo (papel equipe) não vê Termos no menu nem abre a t
     await page.goto(`${ambiente.baseUrl}/configuracoes/termos`)
     await expect(page.getByRole('heading', { name: 'Você não tem acesso a esta tela' })).toBeVisible()
   } finally {
+    await ambiente.fechar()
+  }
+})
+
+
+test('DOC.4 (375px): cria regulamento, filtra imagem e aceita mensagens pessoais; viagem fica fora do link', async ({ page, browser }) => {
+  const ambiente = await subirServidorTermosE2e()
+  const contextoPublico = await browser.newContext({ viewport: { width: 375, height: 812 } })
+  try {
+    await ambiente.autenticarNaTela(page, DEMO_EMAILS.donoA)
+    await expect(page.getByRole('heading', { name: 'Hoje', exact: true })).toBeVisible()
+    await page.goto(`${ambiente.baseUrl}/configuracoes/termos`)
+    await expect(page.getByRole('heading', { name: 'Receber mensagens da escola pelo WhatsApp' })).toBeVisible()
+    await expect(page.getByText(/Exige confirmação/)).toBeVisible()
+    await page.getByRole('button', { name: 'Criar termo' }).click()
+    await page.getByLabel('Título do termo').fill('Regulamento da escola')
+    await page.getByLabel('Texto da versão 1').fill('Regras de convivência da escola.')
+    await expect(page.getByRole('checkbox', { name: 'Obrigatório para todas as famílias' })).toBeChecked()
+    await page.getByRole('button', { name: 'Criar e publicar versão 1' }).click()
+    await expect(page.getByRole('heading', { name: 'Regulamento da escola' })).toBeVisible()
+    const statusLongo = await page.evaluate(async (termo) => {
+      const r = await fetch('/api/documentos/termos', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ titulo: termo.titulo, texto: termo.versaoAtual.texto, obrigatorio: false }) })
+      return r.status
+    }, TERMO_LONGO_DOC4)
+    expect(statusLongo).toBe(201)
+    await page.reload()
+    await expect(page.getByRole('heading', { name: TERMO_LONGO_DOC4.titulo })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+    await page.goto(`${ambiente.baseUrl}/termos/pendentes`)
+    await page.getByLabel('Filtrar por termo').selectOption({ label: 'Regulamento da escola' })
+    await expect(page.getByText('Regulamento da escola: 4 pendentes')).toBeVisible()
+    await page.getByLabel('Filtrar por termo').selectOption({ label: 'Uso de imagem' })
+    await expect(page.getByText('Uso de imagem: 4 pendentes')).toBeVisible()
+    await page.getByLabel('Filtrar por termo').selectOption({ label: TERMO_LONGO_DOC4.titulo })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+    await page.getByLabel('Filtrar por termo').scrollIntoViewIfNeeded()
+    await page.screenshot({ path: 'test-results/doc4-filtro-375.png' })
+    const link = await page.evaluate(async (criancaId) => {
+      const r = await fetch('/api/documentos/links-aceite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ criancaId }) })
+      return (await r.json()).link.url as string
+    }, DEMO_IDS.anaA)
+    const celular = await contextoPublico.newPage()
+    await celular.goto(`${ambiente.baseUrl}${link}`)
+    const pessoal = celular.getByRole('region', { name: 'Para você' })
+    await expect(pessoal).toBeVisible()
+    await celular.screenshot({ path: 'test-results/doc4-link-375.png' })
+    await expect(pessoal.getByRole('button', { name: /Li e aceito:.*para mim/ })).toHaveCount(1)
+    await expect(celular.getByRole('button', { name: /Li e aceito: Viagem/ })).toHaveCount(0)
+    await pessoal.getByRole('button', { name: /Li e aceito:.*para mim/ }).click()
+    await expect(pessoal.getByRole('status')).toContainText('Aceite registrado em')
+    await page.getByLabel('Filtrar por termo').selectOption({ label: 'Receber mensagens da escola pelo WhatsApp' })
+    await expect(page.getByText('Receber mensagens da escola pelo WhatsApp: 1 pendente')).toBeVisible()
+    await celular.goto(`${ambiente.baseUrl}${link}`)
+    await expect(celular.getByRole('region', { name: 'Para você' })).toHaveCount(0)
+    await expect(celular.getByRole('heading', { name: /Viagem/ })).toHaveCount(0)
+    await expect(celular.getByText(/Exige confirmação/)).toHaveCount(0)
+    for (const largura of [320, 375, 768, 1280]) {
+      await celular.setViewportSize({ width: largura, height: 812 })
+      await celular.evaluate(() => { document.documentElement.style.fontSize = '32px' })
+      expect(await celular.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(largura)
+    }
+  } finally {
+    await contextoPublico.close()
     await ambiente.fechar()
   }
 })

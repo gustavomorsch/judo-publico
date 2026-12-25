@@ -26,7 +26,7 @@ export function montarTermosDoPacote(
   const versoes: NovaTermoVersao[] = []
   configuracao.termos.forEach((termo, indice) => {
     const termoId = criarId(`termo:${indice}`)
-    linhasTermos.push({ id: termoId, espacoId, tipo: termo.tipo, titulo: termo.titulo, obrigatorio: termo.obrigatorio })
+    linhasTermos.push({ id: termoId, espacoId, tipo: termo.tipo, titulo: termo.titulo, obrigatorio: termo.obrigatorio, exigeConfirmacao: termo.exigeConfirmacao ?? false })
     versoes.push({ id: criarId(`versao:${indice}`), espacoId, termoId, versao: 1, texto: termo.texto })
   })
   return { termos: linhasTermos, versoes }

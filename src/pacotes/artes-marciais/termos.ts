@@ -11,3 +11,26 @@ export const MENSAGEM_ENVIO_LINK_ACEITE_ARTES_MARCIAIS = {
   um: 'Olá, {responsavel}! Para {vinculo} de {crianca}, precisamos do seu aceite: {link}',
   varios: 'Olá, {responsavel}! Para {vinculos} de {criancas}, precisamos do seu aceite: {link}',
 } as const
+
+// DOC.4, base provisória. Pendência F-8: revisão jurídica de todos estes textos antes da produção.
+export const DEMAIS_TERMOS_ARTES_MARCIAIS = [
+  {
+    tipo: 'mensagens',
+    titulo: 'Receber mensagens da escola pelo WhatsApp',
+    obrigatorio: false,
+    texto: 'Eu, responsável que recebeu este link, autorizo a escola a enviar mensagens para mim pelo WhatsApp sobre avisos, pagamentos, atividades e a rotina da escola. Esta autorização é pessoal, para o meu contato, e não é dada em nome da criança. Posso pedir à escola para parar de receber mensagens a qualquer momento. Não sou obrigado a aceitar para manter o consentimento de dados da criança.',
+  },
+  {
+    tipo: 'uso_imagem',
+    titulo: 'Uso de imagem',
+    obrigatorio: false,
+    texto: 'Como responsável pela criança identificada nesta página, autorizo a escola a usar fotos e vídeos dela nas comunicações da escola sobre suas atividades. Posso retirar esta autorização falando com a escola. Esta autorização é opcional e separada do consentimento para os dados da criança.',
+  },
+  {
+    tipo: 'viagem',
+    titulo: 'Viagem e eventos fora da escola',
+    obrigatorio: false,
+    exigeConfirmacao: true,
+    texto: 'Como responsável pela criança identificada nesta página, declaro que devo receber e conferir as informações da viagem ou do evento fora da escola antes de autorizar a participação. O aceite exige confirmação adicional pelo contato cadastrado.',
+  },
+] as const

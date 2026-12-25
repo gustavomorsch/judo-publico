@@ -1,3 +1,4 @@
+import { DEMAIS_TERMOS_ARTES_MARCIAIS } from './termos.ts'
 import { ROTULOS_TIPO_LOCAL } from '../../lib/locais.ts'
 import {
   BLOCOS,
@@ -66,6 +67,7 @@ export const PACOTE_ARTES_MARCIAIS = {
           obrigatorio: true,
           texto: TEXTO_CONSENTIMENTO_DADOS_CRIANCA,
         },
+        ...DEMAIS_TERMOS_ARTES_MARCIAIS,
       ],
       mensagemEnvioLink: MENSAGEM_ENVIO_LINK_ACEITE_ARTES_MARCIAIS,
     },

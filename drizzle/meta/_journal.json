@@ -862,6 +862,13 @@
       "when": 1798147201178,
       "tag": "0122_rls_riscos_ret2",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1798211225360,
+      "tag": "0123_demais_termos",
+      "breakpoints": true
     }
   ]
 }

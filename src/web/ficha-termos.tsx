@@ -51,6 +51,7 @@ export async function gerarLinkAceiteApi(entrada: {
   criancaId: string
   responsavelId?: string
   escopo?: 'pessoa' | 'familia'
+  termoId?: string
 }): Promise<LinkAceiteGeradoDto> {
   const resposta = await fetch('/api/documentos/links-aceite', {
     method: 'POST',

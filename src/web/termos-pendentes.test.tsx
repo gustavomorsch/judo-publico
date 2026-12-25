@@ -160,6 +160,7 @@ describe('TelaTermosPendentes (/termos/pendentes, DOC.3)', () => {
   it('cobre carregando, erro com Tentar de novo, 1 família singular e estado vazio', async () => {
     let resolver: (resp: Response) => void = () => undefined
     vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ termos: [] }))
       .mockImplementationOnce(() => new Promise<Response>((res) => { resolver = res }))
       .mockResolvedValueOnce(
         Response.json({
@@ -185,7 +186,7 @@ describe('TelaTermosPendentes (/termos/pendentes, DOC.3)', () => {
     expect(await screen.findByText('1 família (1 aluno)')).toBeVisible()
     unmount()
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ termos: [] })).mockResolvedValueOnce(
       Response.json({ fuso: 'America/Sao_Paulo', totalFamilias: 0, totalPessoas: 0, familias: [] }),
     )
     renderizar()
@@ -194,7 +195,7 @@ describe('TelaTermosPendentes (/termos/pendentes, DOC.3)', () => {
   })
 
   it('usa o dicionário com flexão de gênero no aviso de criança sem responsável', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ termos: [] })).mockResolvedValueOnce(
       Response.json({
         fuso: 'America/Sao_Paulo',
         totalFamilias: 1,
@@ -214,4 +215,70 @@ describe('TelaTermosPendentes (/termos/pendentes, DOC.3)', () => {
     expect(await screen.findByRole('heading', { name: 'Sem guardiã cadastrada' })).toBeVisible()
     expect(screen.getByText('Cadastre uma guardiã na ficha para enviar o link de aceite.')).toBeVisible()
   })
+  it('CA4: filtra termo opcional e mostra Uso de imagem: 12 pendentes, incluindo singular e vazio por filtro', async () => {
+    const chamadas: string[] = []
+    let total = 12
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      chamadas.push(url)
+      if (url === '/api/documentos/termos') return Response.json({ termos: [{
+        id: 'imagem', titulo: 'Uso de imagem', tipo: 'uso_imagem', obrigatorio: false,
+        versaoAtual: { id: 'v1', versao: 1, texto: 'Autorização opcional.', publicadaEm: '2026-12-24T15:00:00Z' },
+      }, { id: 'outro', titulo: 'Outro termo', tipo: 'outro', obrigatorio: false }] })
+      return Response.json({ fuso: 'America/Sao_Paulo', totalFamilias: total, totalPessoas: total,
+        familias: total ? [{ id: 'r1', responsavel: null, criancas: [{ id: 'c1', nome: 'Maria Aparecida dos Santos Albuquerque de Oliveira', primeiroNome: 'Maria', termosPendentes: 1 }] }] : [] })
+    })
+    renderizar()
+    const filtro = await screen.findByRole('combobox', { name: 'Filtrar por termo' })
+    await screen.findByRole('option', { name: 'Uso de imagem' })
+    fireEvent.change(filtro, { target: { value: 'imagem' } })
+    expect(await screen.findByText('Uso de imagem: 12 pendentes')).toBeVisible()
+    expect(chamadas).toContain('/api/documentos/pendentes?termoId=imagem')
+    total = 1
+    fireEvent.change(filtro, { target: { value: 'outro' } })
+    expect(await screen.findByText('Outro termo: 1 pendente')).toBeVisible()
+    total = 0
+    fireEvent.change(filtro, { target: { value: '' } })
+    await screen.findByText('Nenhuma pendência de aceite')
+    fireEvent.change(filtro, { target: { value: 'imagem' } })
+    expect(await screen.findByText('Uso de imagem: 0 pendentes')).toBeVisible()
+    expect(screen.getByText(/Nenhuma família pendente para o termo selecionado/)).toBeVisible()
+  })
+
+  it('envia o termo filtrado e não oferece envio quando exige confirmação', async () => {
+    const corpos: unknown[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/documentos/termos') return Response.json({ termos: [
+        { id: 'imagem', titulo: 'Uso de imagem', tipo: 'uso_imagem', obrigatorio: false, exigeConfirmacao: false },
+        { id: 'viagem', titulo: 'Viagem', tipo: 'viagem', obrigatorio: false, exigeConfirmacao: true },
+      ] })
+      if (url === '/api/documentos/links-aceite') {
+        corpos.push(JSON.parse(String(init?.body)))
+        return Response.json({ link: { id: 'l1', url: '/l/teste', expiraEm: '2027-01-01T15:00:00Z',
+          responsavel: { id: 'r1', nome: 'Carla Souza', primeiroNome: 'Carla', telefone: null },
+          criancas: [{ id: 'c1', primeiroNome: 'Ana' }, { id: 'c2', primeiroNome: 'Bento' }],
+          mensagem: 'Olá, Carla! Termos opcionais de Ana e Bento.', linkWhatsApp: null } }, { status: 201 })
+      }
+      return Response.json({ fuso: 'America/Sao_Paulo', totalFamilias: 1, totalPessoas: 2, familias: [
+        { id: 'r1', responsavel: { id: 'r1', nome: 'Carla Souza', primeiroNome: 'Carla', telefone: null },
+          criancas: [{ id: 'c1', nome: 'Ana Souza', primeiroNome: 'Ana', termosPendentes: 1 },
+            { id: 'c2', nome: 'Bento Souza', primeiroNome: 'Bento', termosPendentes: 1 }] },
+      ] })
+    })
+    renderizar()
+    const filtro = await screen.findByRole('combobox', { name: 'Filtrar por termo' })
+    await screen.findByRole('option', { name: 'Uso de imagem' })
+    fireEvent.change(filtro, { target: { value: 'imagem' } })
+    expect(await screen.findByText('Uso de imagem: 2 pendentes')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar link para Carla Souza' }))
+    expect(await screen.findByText(/Carla Souza está sem telefone cadastrado/)).toBeVisible()
+    expect(corpos).toEqual([{ criancaId: 'c1', responsavelId: 'r1', termoId: 'imagem', escopo: 'familia' }])
+    fireEvent.change(filtro, { target: { value: 'viagem' } })
+    expect(await screen.findByText('Viagem: 2 pendentes')).toBeVisible()
+    expect(screen.getByText(/Exige confirmação/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Enviar link/ })).not.toBeInTheDocument()
+    expect(corpos).toHaveLength(1)
+  })
+
 })
