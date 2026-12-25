@@ -30,9 +30,11 @@ import {
 import { criarRotasAgenda, criarRotasCompromissos, criarRotasGrupos, criarRotasSemanaAgenda } from '../blocos/agenda/index.ts'
 import {
   criarRotasAutomacoes,
+  criarRotasDemoAutomacoes,
   criarRotasRahzRotinas,
   type ExecutorResumoFalhasRotinasComEnv,
 } from '../blocos/automacoes/index.ts'
+import { receitaTeste } from '../receitas/teste.ts'
 import { criarRotasComunicacao, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
 import { criarRotasGestao, criarRotasPainel } from '../blocos/gestao/index.ts'
@@ -361,6 +363,14 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   }))
 
   app.use('/api/demo/mensagens/*', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
+    if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
+      c.header('Cache-Control', 'no-store')
+      return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
+    }
+    return next()
+  }))
+
+  app.use('/api/demo/automacoes/*', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
     if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
       c.header('Cache-Control', 'no-store')
       return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
@@ -1920,6 +1930,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/documentos', criarRotasDocumentos({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/comunicacao', criarRotasComunicacao({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/demo/mensagens', criarRotasDemoMensagens({ executarTransacao, agora }))
+  app.route('/api/demo/automacoes', criarRotasDemoAutomacoes({ executarTransacao, chaveReceita: receitaTeste.chave }))
   app.route('/api/equipe', criarRotasEquipe({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/ofertas', criarRotasDinheiro({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/categorias', criarRotasCategorias({ executarTransacao, agora }))

@@ -109,6 +109,10 @@ export function resolverNomeRotina(tipo: string, t: FuncaoTradutorTermos): strin
       return 'Acrescentar termos iniciais'
     case 'nucleo.batimento':
       return 'Verificação do sistema'
+    case 'automacoes.despachar_receitas':
+      return 'Verificar automações'
+    case 'automacoes.executar_receita':
+      return 'Executar automação'
     case 'webhook.teste':
       return 'Processar aviso de teste'
     default:

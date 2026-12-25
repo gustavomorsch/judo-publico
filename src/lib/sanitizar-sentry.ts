@@ -64,6 +64,8 @@ export const CODIGOS_TECNICOS_PERMITIDOS = new Set([
   'SERVICO_INDISPONIVEL',
   'SERVICE_UNAVAILABLE',
   'ERRO_DESCONHECIDO',
+  'RECEITA_DESCONHECIDA',
+  'RESULTADO_INVALIDO',
 ])
 
 export const MENSAGENS_TECNICAS_PERMITIDAS = new Set([
@@ -118,6 +120,8 @@ const TIPOS_TAREFA_PERMITIDOS = new Set([
   'dinheiro.gerar_contas_pagar',
   'dinheiro.preparar_lembretes_pagamento',
   'retencao.calcular_riscos',
+  'automacoes.despachar_receitas',
+  'automacoes.executar_receita',
 ])
 const MEDIDAS_PERMITIDAS = new Set([
   'cloudflare_workers_requisicoes_dia',
@@ -260,6 +264,9 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'verify-backup-code',
   'generate-backup-codes',
   'get-totp-uri',
+  'receita',
+  'evento',
+  'execucoes',
 ])
 
 export interface FrameSentryGenerico {

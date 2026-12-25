@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, lt, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, lt, or, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { eventos, type Evento } from './esquema.ts'
@@ -132,7 +132,13 @@ export async function listarEventosPorTiposNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,
   tipos: readonly string[],
-  opcoes: { desde?: Date; depois?: CursorLinhaDoTempo; limite?: number } = {},
+  opcoes: {
+    desde?: Date
+    depois?: CursorLinhaDoTempo
+    limite?: number
+    // Condição extra de quem consulta, sem expor a tabela a outros blocos (AUT.2).
+    filtro?: (colunas: Pick<typeof eventos, 'id' | 'ocorridoEm' | 'alvoTipo'>) => SQL | undefined
+  } = {},
 ): Promise<{ eventos: Evento[]; proximoCursor: CursorLinhaDoTempo | null }> {
   if (tipos.length === 0) {
     return { eventos: [], proximoCursor: null }
@@ -152,6 +158,7 @@ export async function listarEventosPorTiposNoBanco(
       and(
         eq(eventos.espacoId, espacoId),
         inArray(eventos.tipo, [...tipos]),
+        opcoes.filtro?.(eventos),
         desdeIso ? gte(eventos.ocorridoEm, desdeIso) : undefined,
         depois
           ? or(
@@ -170,4 +177,14 @@ export async function listarEventosPorTiposNoBanco(
     eventos: pagina,
     proximoCursor: linhas.length > limite && ultimo ? { ocorridoEm: ultimo.ocorridoEm, id: ultimo.id } : null,
   }
+}
+
+export async function obterEventoNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  eventoId: string,
+): Promise<Evento | null> {
+  const [evento] = await tx.select().from(eventos)
+    .where(and(eq(eventos.espacoId, espacoId), eq(eventos.id, eventoId))).limit(1)
+  return evento ?? null
 }
