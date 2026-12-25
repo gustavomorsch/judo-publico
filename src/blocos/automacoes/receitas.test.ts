@@ -11,7 +11,7 @@ import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { Bindings } from '../../servidor/bindings.ts'
 import { comTransacaoNoBanco, comTransacaoSistemaNoBanco, type TransacaoNodePg } from '../../servidor/transacao.ts'
 import { mensagens } from '../comunicacao/index.ts'
-import { ErroTarefaCodigo, eventos, gerarId, registrarEvento, tarefas } from '../nucleo/index.ts'
+import { ErroTarefaCodigo, eventos, gerarId, registrarEvento, tarefas, type ExecutorTarefa } from '../nucleo/index.ts'
 import {
   criarExecutoresReceitas,
   definirReceitaNoBanco,
@@ -357,6 +357,69 @@ describe('AUT.2: motor de receitas', () => {
     })
     expect(outra).toHaveBeenCalledTimes(1)
     expect(acao).not.toHaveBeenCalled()
+  })
+
+  // RET.2 (diária) e DOC.4 (de hora em hora, uma tarefa única por espaço) usam a mesma fila que o despacho.
+  describe('com as rotinas de retenção e de documentos ligadas', () => {
+    const TIPO_RISCOS = 'retencao.calcular_riscos'
+    const TIPO_TERMOS = 'documentos.completar_termos_doc4'
+    const rotinas = ROTINAS_PRODUCAO.filter((r) => [TIPO_RISCOS, TIPO_TERMOS, TIPO_TAREFA_DESPACHAR_RECEITAS].includes(r.nome))
+    const falharNoBanco: ExecutorTarefa = async ({ tx }) => { await tx.execute(sql`select 1 / 0`) }
+    const rodarTudo = (
+      gatilho: 'hora' | 'diaria', agora: Date, definicoes: DefinicaoReceita[],
+      { limite, trocar }: { limite?: number; trocar?: Record<string, ExecutorTarefa> } = {},
+    ) => executarRodadaAgendadorNoBanco(banco.db, {
+      gatilho, agora, limite, rotinas,
+      executores: { ...EXECUTORES_PRODUCAO, ...criarExecutoresReceitas(definicoes), ...trocar },
+    })
+    const situacoes = async (tipo: string) => (await banco.db.select({ situacao: tarefas.situacao }).from(tarefas)
+      .where(and(eq(tarefas.espacoId, ESPACO), eq(tarefas.tipo, tipo))).orderBy(asc(tarefas.criadoEm), asc(tarefas.id)))
+      .map((linha) => linha.situacao)
+
+    it('a falha de uma rotina não para a receita, e a falha da receita não para as rotinas', async () => {
+      const boa = criarReceita()
+      const ruim = criarReceita({
+        chave: 'prova.quebrada',
+        gatilho: { tipo: 'horario', hora: 9, alvos: async ({ tx }) => { await tx.execute(sql`select 1 / 0`); return [] } },
+      })
+      const definicoes = [boa.definicao, ruim.definicao]
+      await ligar()
+      await ligar('automatico', 'prova.quebrada')
+
+      await gerarEvento(brt('2026-03-02', '09:20'))
+      await rodarTudo('hora', brt('2026-03-02', '10:00'), definicoes, { trocar: { [TIPO_TERMOS]: falharNoBanco } })
+      expect(boa.acao).toHaveBeenCalledTimes(1)
+      expect(await situacoes(TIPO_TERMOS)).toEqual(['falhou'])
+      await rodarTudo('hora', brt('2026-03-02', '11:00'), definicoes)
+      expect(await situacoes(TIPO_TERMOS)).toEqual(['feita'])
+
+      // Na rodada diária não há despacho, mas uma execução que já venceu roda junto com o cálculo de riscos.
+      await gerarEvento(brt('2026-03-02', '11:20'))
+      await despachar(brt('2026-03-02', '11:30'), boa.definicao)
+      await rodarTudo('diaria', brt('2026-03-03', '06:00'), definicoes, { trocar: { [TIPO_RISCOS]: falharNoBanco } })
+      expect(boa.acao).toHaveBeenCalledTimes(2)
+      expect(await situacoes(TIPO_RISCOS)).toEqual(['falhou'])
+      await rodarTudo('hora', brt('2026-03-03', '07:00'), definicoes)
+      expect(await situacoes(TIPO_RISCOS)).toEqual(['feita'])
+    })
+
+    it('o limite da rodada vale para todas juntas, e o que sobrou passa na frente na hora seguinte', async () => {
+      const { acao, definicao } = criarReceita()
+      await ligar()
+      for (const hora of ['09:10', '09:20', '09:30']) await gerarEvento(brt('2026-03-02', hora))
+
+      // Dois espaços com duas tarefas cada: das cinco vagas, só uma sobra para a segunda reserva.
+      const primeira = await rodarTudo('hora', brt('2026-03-02', '10:00'), [definicao], { limite: 5 })
+      expect(primeira).toMatchObject({ tarefasCriadas: 4, tarefasProcessadas: 5, feitas: 5 })
+      expect(acao).toHaveBeenCalledTimes(1)
+      expect(await situacoes(TIPO_TERMOS)).toEqual(['feita'])
+
+      // A tarefa única de documentos não volta; as duas execuções atrasadas vão antes dos despachos das 11h.
+      const segunda = await rodarTudo('hora', brt('2026-03-02', '11:00'), [definicao], { limite: 2 })
+      expect(segunda).toMatchObject({ tarefasCriadas: 2, tarefasProcessadas: 2, feitas: 2 })
+      expect(acao).toHaveBeenCalledTimes(3)
+      expect(await situacoes(TIPO_TAREFA_DESPACHAR_RECEITAS)).toEqual(['feita', 'pendente'])
+    })
   })
 
   it('execução já concluída não roda de novo se a tarefa voltar para a fila', async () => {

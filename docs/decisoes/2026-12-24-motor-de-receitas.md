@@ -2,9 +2,10 @@
 
 - **Data:** 2026-12-24
 - **Card:** AUT.2 (`t_886348ac`), bloco `automacoes`
-- **Status:** Implementado localmente, corrigido após a 1ª revisão, aguardando a 2ª revisão independente
-- **Superfície sensível:** migrations `0121` e `0122` (tabelas, RLS, gatilhos em `tarefas` e `pessoas`), rotina de hora em hora, ações entre blocos, permissões de `app_sistema`
-- **Relacionadas:** FUN.8 (agendador e `tarefas`), NUC.1 (`eventos`), AUT.1 (`2026-12-18-registro-das-rotinas.md`), COM.2 (`2026-12-17-envio-assistido.md`)
+- **Status:** Aprovado localmente na 2ª revisão (`d4d5be3`), integrado à `main` com RET.2, DOC.4 e AGD.7, aguardando a revisão do SHA integrado
+- **Base:** `6277c27d64e8ea5828e5b23492656fc0350bb1a2`
+- **Superfície sensível:** migrations `0124` e `0125` (tabelas, RLS, gatilhos em `tarefas` e `pessoas`), rotina de hora em hora, ações entre blocos, permissões de `app_sistema`
+- **Relacionadas:** FUN.8 (agendador e `tarefas`), NUC.1 (`eventos`), AUT.1 (`2026-12-18-registro-das-rotinas.md`), COM.2 (`2026-12-17-envio-assistido.md`), RET.2 (`2026-12-24-sinal-de-afastamento.md`), DOC.4 (`2026-12-24-demais-termos-e-mensagens.md`)
 
 ## 1. Contexto
 
@@ -48,6 +49,8 @@
 - **Erro no meio da ação:** o savepoint desfaz o que ela gravou. Por isso a ação só pode gravar no banco; saída para fora é outra tarefa, com chave própria.
 - **Desistência:** um gatilho em `tarefas` marca a execução como `falhou`, inclusive quando a desistência vem da recuperação de tarefa interrompida, que não passa pelo executor. "Tentar de novo" (AUT.1) a devolve a `agendada`. O gatilho roda dentro da reserva da fila, que é de todos os espaços, por isso ignora um `execucaoId` inválido em vez de lançar erro.
 
+- **Rotinas de outros blocos:** o cálculo de riscos (RET.2, uma vez por dia) e o completar termos (DOC.4, uma tarefa única por espaço, criada na primeira hora) passam pela mesma fila. Cada tarefa roda na sua transação: a falha de uma não para as outras, nos dois sentidos. A rodada diária não despacha receitas, mas roda a execução que já venceu.
+
 ### 2.5 Acesso e dados pessoais
 
 - A equipe não lê `receitas` nem `execucoes`: a execução pode apontar para evento de dinheiro que ela não vê. Como a equipe lê `tarefas`, a tarefa da execução leva só o ID dela. A tarefa de repetição leva a chave da receita e o código do erro: a equipe pode ver que uma receita falhou, sem saber para quem.
@@ -70,7 +73,7 @@
 | 4. Espera até as 9h do dia seguinte | "CA4" (relógio simulado e virada do dia) e o teste com fuso de Manaus |
 | 5. Condição falsa fica ignorada com motivo | "CA5" |
 
-Falha isolada por receita, limite de 24 horas do cursor, ordem da fila e tarefa com dados inválidos também têm teste no mesmo arquivo. Isolamento em `tests/isolamento/receitas.test.ts` e no motor genérico. Rotas em `rotas-demo.test.ts`.
+Falha isolada por receita, limite de 24 horas do cursor, ordem da fila, tarefa com dados inválidos e a convivência com as rotinas do RET.2 e do DOC.4 também têm teste no mesmo arquivo. Isolamento em `tests/isolamento/receitas.test.ts` e no motor genérico. Rotas em `rotas-demo.test.ts`.
 
 ## 4. Decisões para o Gustavo
 
@@ -78,14 +81,14 @@ Falha isolada por receita, limite de 24 horas do cursor, ordem da fila e tarefa 
 2. **A condição é avaliada na hora de agir**, depois da espera, com os dados daquele momento (quem pagou nesse meio tempo não recebe cobrança). Uma execução com condição falsa só aparece como ignorada quando a espera termina.
 3. **A aprovação também é pedida depois da espera**, e só para o que passou na condição. Receita nova nasce desligada e no modo `aprovacao`.
 4. **Segunda reserva na rodada do agendador:** sem ela, uma receita sem espera só agiria na rodada seguinte, uma hora depois. O total por rodada continua em 50 tarefas.
-5. **O limite de 50 tarefas por rodada é de todos os espaços juntos**, e esta rotina soma uma tarefa por espaço por hora. Com dezenas de espaços o limite precisa ser revisto. Cada despacho cria até 50 execuções por espaço; o resto fica para a hora seguinte. No gatilho de horário, o que não couber até as 22h do dia se perde, e o mesmo vale para uma receita que falhe até o fim do dia.
+5. **O limite de 50 tarefas por rodada é de todos os espaços juntos**, e esta rotina soma uma tarefa por espaço por hora. Com todos os blocos ligados, são três tarefas por espaço em cada hora (eram duas), e quatro na primeira hora, por causa da tarefa única do DOC.4. As 50 vagas cobrem 16 espaços por hora (eram 25), e 12 na primeira. Acima disso a sobra passa na frente na hora seguinte, mas a fila deixa de esvaziar: o limite precisa ser revisto antes. Cada despacho cria até 50 execuções por espaço; o resto fica para a hora seguinte. No gatilho de horário, o que não couber até as 22h do dia se perde, e o mesmo vale para uma receita que falhe até o fim do dia.
 6. **A rotina aparece para o dono** em Configurações > Automações como "Verificar automações", mesmo sem receita ligada.
 
 ## 5. Limitações
 
 - O PGlite tem uma conexão só: os testes de dois despachantes rodam em sequência. A proteção em concorrência real vem do `FOR UPDATE` e da `UNIQUE`, padrões do Postgres, e não foi exercitada na Neon.
 - O tempo de CPU do despacho não foi medido no Worker. O trabalho é limitado a 50 execuções por tarefa.
-- A RET.2, em paralelo, também usa `0121` e `0122`. Quem entrar depois gera de novo as suas: `pnpm db:gerar --name receitas_e_execucoes`, a migration própria com o conteúdo da atual `0122` e o número do snapshot em `tests/banco/esquema.test.ts`.
+- As migrations foram aprovadas como `0121` e `0122` e geradas de novo como `0124` e `0125` na integração, com o SQL idêntico. Se outro card entrar antes com esses números, o caminho é o mesmo: `pnpm db:gerar --name receitas_e_execucoes`, a migration própria com o conteúdo da atual `0125` e o número do snapshot em `tests/banco/esquema.test.ts`.
 
 ## 6. Fora do escopo
 
