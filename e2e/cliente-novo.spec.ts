@@ -183,7 +183,7 @@ test('PES.4 (375px): equipe cadastra Bia com o telefone da Clara, ligando à res
     await ambiente.autenticarNaTela(page, DEMO_EMAILS.equipeA)
     await expect(page.getByRole('heading', { name: 'Hoje', exact: true })).toBeVisible()
 
-    await page.getByRole('link', { name: 'Alunos' }).click()
+    await page.getByRole('link', { name: 'Alunos', exact: true }).click()
     await page.getByRole('link', { name: 'Novo aluno' }).click()
     await expect(page).toHaveURL(/\/clientes\/novo$/)
     await expect(page.getByRole('heading', { name: 'Novo aluno' })).toBeVisible()

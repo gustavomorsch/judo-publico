@@ -212,7 +212,7 @@ test('PES.5 (375px + Slow 4G): 500 alunos em <= 2s, busca por nome/responsável,
     })
 
     const inicioSlow4g = Date.now()
-    await page.getByRole('link', { name: 'Alunos' }).click()
+    await page.getByRole('link', { name: 'Alunos', exact: true }).click()
     const lista = page.getByRole('list', { name: 'Lista de alunos' })
     await expect(page.getByText(`${CONTAGENS_VOLUME.total} alunos (mostrando 1 a 50)`)).toBeVisible()
     await expect(lista.getByRole('listitem')).toHaveCount(50)
@@ -284,7 +284,7 @@ test('PES.5 (375px): equipe acessa /clientes e enxerga a lista sem overflow hori
     await ambiente.autenticarNaTela(page, DEMO_VOLUME_EMAILS.equipe)
     await expect(page.getByRole('heading', { name: 'Hoje', exact: true })).toBeVisible()
 
-    await page.getByRole('link', { name: 'Alunos' }).click()
+    await page.getByRole('link', { name: 'Alunos', exact: true }).click()
     await expect(page).toHaveURL(/\/clientes$/)
     await expect(page.getByRole('heading', { name: 'Alunos' })).toBeVisible()
     // EQP.2: 375 matrículas vigentes e 1 contato familiar permitido. Os demais cadastros ficam fora do escopo.

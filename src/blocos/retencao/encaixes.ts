@@ -4,11 +4,10 @@ import { extrairPrimeiroNome } from '../../lib/documentos.ts'
 import { formatarAusenciasSeguidas } from '../../lib/frequencia.ts'
 import { flexaoGenero } from '../../lib/implantacao.ts'
 import { gerarLinkWhatsApp } from '../../lib/organizacoes.ts'
-import { obterConfiguracaoRetencaoPacote, obterPacote, type TipoRelacao } from '../../pacotes/index.ts'
-import { lerConfiguracaoEspacoNoBanco } from '../nucleo/index.ts'
+import type { TipoRelacao } from '../../pacotes/index.ts'
 import { familia, listarNomesPessoasNoBanco, obterContatoPessoaNoBanco } from '../pessoas/index.ts'
 import type { SinalFinanceiro, SinalFrequencia } from './calculo.ts'
-import { listarRiscosAltosNoBanco, type RiscoAltoBanco } from './servico.ts'
+import { consultarRiscosAltosNoBanco, type RiscoAltoBanco } from './servico.ts'
 
 export const ID_ENCAIXE_RISCO_AFASTAMENTO = 'retencao.risco_afastamento'
 export const LIMITE_ALERTAS_HOJE = 10
@@ -75,16 +74,9 @@ export const encaixeRiscoAfastamento: Encaixe = {
   prioridade: 13,
   papelMinimo: 'equipe',
   async carregar(ctx) {
-    const { pacoteId } = await lerConfiguracaoEspacoNoBanco(ctx.tx, ctx.espacoId)
-    const configuracao = obterConfiguracaoRetencaoPacote(obterPacote(pacoteId))
-    if (!configuracao) return []
-
-    const { total, itens } = await listarRiscosAltosNoBanco(ctx.tx, ctx.espacoId, {
-      pontosRiscoAlto: configuracao.pontosRiscoAlto,
-      verPagamentos: ctx.papel !== 'equipe' && ctx.blocosLigados.includes('dinheiro'),
-      limite: LIMITE_ALERTAS_HOJE,
-    })
-    if (itens.length === 0) return []
+    const riscos = await consultarRiscosAltosNoBanco(ctx.tx, ctx, LIMITE_ALERTAS_HOJE)
+    if (!riscos || riscos.itens.length === 0) return []
+    const { total, itens } = riscos
 
     const nomes = await listarNomesPessoasNoBanco(ctx.tx, ctx.espacoId, itens.map((item) => item.pessoaId))
     const linhas: ItemCartao[] = []

@@ -3,6 +3,7 @@ import { INDICADORES_DINHEIRO } from '../blocos/dinheiro/index.ts'
 import { INDICADORES_GESTAO } from '../blocos/gestao/index.ts'
 import { INDICADORES_PESSOAS } from '../blocos/pessoas/index.ts'
 import { INDICADORES_PRESENCA } from '../blocos/presenca/index.ts'
+import { INDICADORES_RETENCAO } from '../blocos/retencao/index.ts'
 import type { Indicador } from './tipos.ts'
 
 export {
@@ -34,4 +35,5 @@ export const INDICADORES_PRODUCAO: readonly Indicador[] = montarCatalogoIndicado
   INDICADORES_PESSOAS,
   INDICADORES_PRESENCA,
   INDICADORES_DINHEIRO,
+  INDICADORES_RETENCAO,
 ])
