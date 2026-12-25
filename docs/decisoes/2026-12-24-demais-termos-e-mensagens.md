@@ -18,7 +18,7 @@ A lista de pendências mantém os termos obrigatórios como filtro inicial. Sele
 
 1. **Aceite pessoal sem alterar a FK:** o tipo `mensagens` e o texto da versão definem que a autorização é do próprio `aceito_por`, para seu contato. A tela mostra uma única seção "Para você", com a ação "Li e aceito ... para mim". `em_nome_de` continua obrigatório e continua sujeito à FK composta de relação; neste tipo ele é somente uma referência técnica da relação que deu acesso ao link. Escolhemos a criança de menor ID do responsável, independentemente da criança enviada no pedido. Repetições via irmãos convergem para o mesmo registro. Nenhuma relação fictícia consigo mesmo é criada, e nenhum aceite é copiado aos demais responsáveis. Esta interpretação deve fazer parte da revisão jurídica F-8. Responsável sem relação cadastrada continua sem poder aceitar por esse fluxo.
 2. **Termos próprios obrigatórios por padrão:** a opção "Obrigatório para todas as famílias" começa marcada e fica explícita antes da publicação. Assim, o regulamento criado no CA3 aparece para todas as famílias de pessoas com vínculo ativo, conforme o público existente do DOC.3. Desmarcar cria um termo opcional, consultável pelo filtro sem bloquear consentimento.
-3. **Viagem até COM.12:** a marca `exige_confirmacao` é persistida e exibida, mas não constitui uma confirmação. O link apresenta o texto e explica que o aceite aguarda confirmação adicional, sem botão. Serviço e gatilho de banco recusam a gravação, inclusive inserção direta do papel público ou do dono das tabelas. COM.12 precisará substituir essa recusa por verificação real do código na mesma transação. Nenhum campo enviado pelo navegador habilita a gravação hoje.
+3. **Viagem até COM.12:** a marca `exige_confirmacao` é persistida e exibida, mas não constitui uma confirmação. Até COM.12, o serviço não devolve termos com essa marca no link público. A tela também os ignora caso receba conteúdo antigo. Assim, aceitar todos os termos oferecidos permite concluir e reabrir sem pendências. A marca continua visível em Configurações > Termos e no filtro, que não oferece envio. O texto de viagem não contém o recado interno de revisão provisória; a pendência F-8 continua no código e nesta decisão. Serviço e gatilho de banco recusam a gravação, inclusive inserção direta do papel público ou do dono das tabelas. COM.12 precisará substituir essa recusa por verificação real do código na mesma transação. Nenhum campo enviado pelo navegador habilita a gravação hoje.
 4. **Migration necessária:** a previsão de nenhuma migration no planejamento não comportava a marca persistida nem a execução da tarefa como `app_sistema`. A `0121_demais_termos` acrescenta a coluna com padrão falso, o bloqueio de confirmação e uma função de preenchimento. As migrations anteriores ficam intactas.
 5. **Privilégio mínimo do sistema:** em vez de SELECT/INSERT diretos nas tabelas de documentos, somente `app_sistema` ganha EXECUTE em `privado.acrescentar_termo_pacote`. A função exige espaço ativo, limita os tipos a mensagens, imagem e viagem, fixa obrigatoriedade falsa e confirmação de viagem verdadeira, e só insere termo ausente com versão 1. Tem `SECURITY DEFINER`, nomes qualificados e `search_path` vazio. Não lê dados de família, não atualiza nada e não concede acesso ao papel público.
 6. **Espaços existentes:** rotina horária do bloco documentos enfileira uma única tarefa por espaço, com chave fixa `documentos.completar_termos_doc4`. A tela de automações usa o nome "Acrescentar termos iniciais", sem expor o identificador técnico. O executor carrega o pacote do espaço, acrescenta somente tipos ausentes e preserva títulos, versões, textos e escolhas já feitas pelo dono. A primeira execução ocorre na próxima janela horária do agendador (7h a 22h locais), sem acrescentar tarefa à rodada diária. Os testes centrais do agendador e da rota de disparo manual passam a contar as duas tarefas únicas de documentos na primeira rodada horária dos dois espaços de demonstração. Espaço com o bloco desligado recebe a tarefa quando o bloco passar a estar ligado. Repetição e concorrência usam a unicidade já existente dos termos. O seed traz os quatro termos nos dois espaços, sem aceite pessoal prévio inventado.
@@ -27,7 +27,7 @@ A lista de pendências mantém os termos obrigatórios como filtro inicial. Sele
 
 `documentos.temAceite(executar, contexto, pessoaId, tipo, emNomeDe?)` segue o padrão de serviço do projeto. `pessoaId` é quem aceitou. A consulta usa o espaço ativo, o tipo e a versão vigente. Para mensagens, a referência da criança não restringe a autorização pessoal. Para os demais tipos, exige também `emNomeDe` (ou a própria pessoa quando omitido). Outro responsável, outro espaço e versão anterior não satisfazem a consulta. A função pode usar a transação do chamador por um executor que reutilize essa transação. Os privilégios para um eventual envio como sistema deverão ser definidos no COM.6; este card não abre leitura de aceites para `app_sistema`.
 
-COM.12 recebe a marca `exigeConfirmacao` nas respostas de termos e do link. Não existe código de confirmação, envio pago nem caminho de aceite confirmado neste card.
+COM.12 recebe a marca `exigeConfirmacao` nas respostas de configuração dos termos. Os termos marcados ficam fora da resposta pública do link até existir confirmação real. Não existe código de confirmação, envio pago nem caminho de aceite confirmado neste card.
 
 ## 4. Provas por critério
 
@@ -40,7 +40,7 @@ COM.12 recebe a marca `exigeConfirmacao` nas respostas de termos e do link. Não
 | Confirmação, FK e isolamento | `documentos-demais-termos.test.ts` e suíte genérica com os quatro usuários e `app_publico`; `demais-termos.test.ts`, viagem recusada pelo banco |
 | Tarefa e preservação | `demais-termos.test.ts`, executor como sistema, repetição, versão ajustada preservada e rodada real do agendador |
 
-Os testes DOC.1/DOC.2 passam a considerar os quatro termos onde listam o catálogo; as provas específicas do consentimento continuam exigindo o mesmo aceite obrigatório. O e2e do DOC.2 passa a conferir que, depois do consentimento, ficam disponíveis somente os opcionais.
+Os testes DOC.1/DOC.2 passam a considerar os quatro termos onde listam o catálogo; as provas específicas do consentimento continuam exigindo o mesmo aceite obrigatório. O e2e do DOC.2 aceita todos os termos oferecidos, confere a conclusão e reabre o mesmo link sem pendências. Viagem permanece fora do link.
 
 ## 5. Concorrência e revisão
 
@@ -56,7 +56,7 @@ O scanner de limites mistura campos homônimos de outros blocos e não reconhece
 
 A validação local usa dois workers e prazo de 90 segundos por teste e hook de banco por causa da concorrência no Mac. A conferência com `pgrep -fl vitest` ocorre antes de cada suíte completa; outras ferramentas também podem iniciar testes depois. Os flags globais de prazo não substituíram os limites de cada projeto nesta versão do Vitest. Por isso, uma configuração temporária em `/tmp/doc4-vitest-local.config.mts` importa a configuração versionada e sobrescreve somente `maxWorkers`, `testTimeout` e `hookTimeout` nos projetos originais. Includes, excludes, ambientes, plugins, preparação, casos e asserções são preservados. `vitest.config.ts` e os limites do Worker não mudam. Os comandos exatos e seus resultados ficam registrados no repasse.
 
-## 7. Verificação local
+## 7. Verificação local anterior ao parecer de revisão
 
 Todos os comandos de projeto abaixo foram executados com `mise exec --`.
 
@@ -111,10 +111,75 @@ src/servidor/app.test.ts
 src/servidor/autorizacao.ts
 src/web/aceite-link.tsx
 src/web/demais-termos.test.tsx
+src/web/ficha-termos.tsx
 src/web/termos-pendentes.test.tsx
 src/web/termos-pendentes.tsx
 src/web/termos.tsx
 tests/banco/esquema.test.ts
 tests/fixtures/documentos.pior-caso.ts
 tests/isolamento/documentos-demais-termos.test.ts
+```
+
+## 9. Retrabalho do parecer sobre 55677d40
+
+Os dois achados obrigatórios foram reproduzidos em três testes de serviço que falharam antes da correção. O histórico e a branch foram preservados para um novo commit local, que exige novo parecer independente.
+
+### Decisões para o Gustavo
+
+- O link só oferece termos que podem ser aceitos sem confirmação adicional. O serviço e o gatilho continuam recusando viagem. A exclusão não altera a obrigatoriedade do termo nem inventa aceite.
+- O envio recebe o `termoId` selecionado, validado dentro do espaço ativo, e inclui somente os irmãos com pendência desse termo. Termo externo recebe 404; termo que exige confirmação recebe 409 antes da geração do link. Família sem pendência do filtro também recebe 409.
+- Termo opcional usa texto neutro, com a escolha explícita da família. O modelo personalizado de consentimento fica restrito aos envios obrigatórios. Sem filtro, o serviço verifica se ainda existe obrigação entre as crianças citadas antes de escolher o texto. O conteúdo público continua oferecendo todos os termos disponíveis à família, como já fazia o DOC.2.
+- As sugestões opcionais a a f do parecer ficam para outra rodada: ambiguidade de `outro`, contagem acima de 500, fuso da data pública, confirmação de publicação, ordem de apresentação e leitura direta do snapshot. Nenhuma delas foi tratada como aprovada por este retrabalho.
+- A referência remota `origin/main` continua na base `f0d63084ac79f83453b0a656fd9d400028eb4e5a`; RET.2 ainda não ocupou a migration 0121. A regra de regeneração da seção 5 permanece válida se houver integração posterior.
+
+### Provas acrescentadas
+
+`demais-termos.test.ts` prova que Carla aceita tudo e recebe consulta sem pendências; mensagem opcional cita Ana e Bento mesmo depois do consentimento e ignora o modelo personalizado; a mensagem obrigatória e o modelo de consentimento continuam funcionando; depois do aceite de imagem de Ana, somente Bento é citado; termo de outro espaço, ID inválido e viagem não geram link. O teste anterior mantém a recusa da gravação de viagem pelo serviço e pelo gatilho.
+
+Os testes de componente verificam o envio do filtro, ausência de ação para viagem e conclusão mesmo com resposta antiga contendo termo marcado. Os e2e verificam conclusão e reabertura do DOC.2, marca preservada nas configurações, ausência de viagem no link e mensagem opcional para os dois irmãos pelo filtro, sem linguagem de matrícula.
+
+### Verificação desta rodada
+
+Todos os comandos de projeto desta rodada foram executados com `mise exec --`.
+
+| Comando | Resultado |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | Aprovado, lockfile preservado |
+| `pnpm typecheck` | Aprovado |
+| `pnpm lint` | Aprovado |
+| `pnpm checar:termos` | Aprovado |
+| `pnpm exec vitest run src/blocos/documentos/demais-termos.test.ts src/blocos/documentos/aceite-link.test.ts src/web/demais-termos.test.tsx src/web/termos-pendentes.test.tsx --maxWorkers=1` | 4 arquivos e 20 testes aprovados |
+| `pnpm test --config /tmp/doc4-vitest-local.config.mts` | 195 arquivos e 1.163 testes aprovados, sem falhas ou pulos |
+| `pnpm checar:tabelas` | 44 tabelas verificadas |
+| `pnpm test:isolamento --config /tmp/doc4-vitest-local.config.mts` | 24 arquivos e 110 testes aprovados |
+| `pnpm build` | Aprovado, sem configuração adicional de ambiente |
+| `pnpm tamanho` | 207,65 KB gzip, teto de 250 KB |
+| `pnpm test:e2e e2e/aceite-link.spec.ts e2e/termos.spec.ts e2e/termos-pendentes.spec.ts --workers=2 --config /tmp/doc4-playwright-local.config.mts` | 5 testes aprovados após o build |
+
+A configuração temporária do Vitest mantém a ressalva da seção 6: dois workers e prazos de 90 segundos por teste e hook, preservando os projetos e casos originais. `pgrep -fl vitest` foi conferido antes das duas suítes completas, e o isolamento aguardou o fim da execução anterior. A primeira tentativa de Playwright não iniciou os testes porque outra ferramenta ocupava a porta 8787. O wrapper temporário do Playwright importa a configuração versionada, preserva projeto, navegador, viewport, asserções e ausência de retries, e usa a porta exclusiva 18784. `testDir` e `webServer.cwd` apontam para esta worktree para compensar a localização do wrapper em `/tmp`. A configuração do CI permanece intacta. Os wrappers de uma revisão precisam apontar para a worktree do revisor.
+
+Backend, frontend e guardas não apontaram pendência obrigatória. A varredura de segurança não encontrou candidatos. O alerta de teste correspondente para `ficha-termos.tsx` foi conferido: a única mudança é o parâmetro tipado `termoId` do helper compartilhado, exercitado por `termos-pendentes.test.tsx` e pelo e2e do filtro.
+
+Nenhuma alteração de migration foi necessária nesta rodada. A remoção do recado interno afeta o texto inicial do pacote; versões já publicadas não são reescritas. Revisão independente e CI continuam pendentes. Nenhum push, PR, merge ou alteração do board.
+
+### Arquivos alterados nesta rodada
+
+Caminhos relativos à worktree indicada na seção 8:
+
+```text
+docs/decisoes/2026-12-24-demais-termos-e-mensagens.md
+e2e/aceite-link.spec.ts
+e2e/termos-pendentes.spec.ts
+e2e/termos.spec.ts
+src/blocos/documentos/aceite-link.ts
+src/blocos/documentos/demais-termos.test.ts
+src/blocos/documentos/servico.ts
+src/blocos/documentos/validacao.ts
+src/lib/documentos.ts
+src/pacotes/artes-marciais/termos.ts
+src/web/aceite-link.tsx
+src/web/demais-termos.test.tsx
+src/web/ficha-termos.tsx
+src/web/termos-pendentes.test.tsx
+src/web/termos-pendentes.tsx
 ```

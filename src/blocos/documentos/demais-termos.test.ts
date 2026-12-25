@@ -3,6 +3,8 @@ import { Hono } from 'hono'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
 import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts'
+import type { LinkAceiteGeradoDto } from '../../lib/documentos.ts'
+import { salvarModeloMensagem } from '../comunicacao/index.ts'
 import { resolverNomeRotina } from '../../lib/automacoes.ts'
 import { criarApp } from '../../servidor/app.ts'
 import { executarRodadaAgendadorNoBanco } from '../../servidor/agendador.ts'
@@ -116,11 +118,12 @@ describe('DOC.4: demais termos', () => {
     expect(await listarFamiliasPendentes(executar, DONO, { termoId: 'invalido' })).toMatchObject({ ok: false, status: 400 })
   })
 
-  it('viagem aparece marcada, sem aceite até COM.12; nem inserção direta no banco contorna a confirmação', async () => {
+  it('viagem permanece marcada nas configurações e fica fora do link até COM.12; nem inserção direta no banco contorna a confirmação', async () => {
     await preparar()
     const viagem = await termo('viagem')
     expect(viagem).toMatchObject({ obrigatorio: false, exigeConfirmacao: true })
-    expect((await publico(consultarAceitesDoLink))?.criancas[0]?.pendentes).toContainEqual(expect.objectContaining({ termoVersaoId: viagem.versaoAtual.id, exigeConfirmacao: true }))
+    expect((await publico(consultarAceitesDoLink))?.criancas.flatMap((c) => c.pendentes)).not.toContainEqual(expect.objectContaining({ termoVersaoId: viagem.versaoAtual.id }))
+    expect(viagem.versaoAtual.texto).not.toContain('Este texto é uma base provisória')
     expect(await publico((tx) => registrarAceiteDoLink(tx, { criancaId: DEMO_IDS.anaA, termoVersaoId: viagem.versaoAtual.id }))).toEqual({ ok: false, motivo: 'indisponivel' })
     const inserir = (tx: TransacaoNodePg) => tx.execute(sql`insert into public.aceites (id, espaco_id, termo_versao_id, aceito_por, em_nome_de, canal)
       values (${gerarId()}::uuid, ${DEMO_IDS.espacoA}::uuid, ${viagem.versaoAtual.id}::uuid, ${DEMO_IDS.carlaA}::uuid, ${DEMO_IDS.anaA}::uuid, 'link')`)
@@ -160,4 +163,74 @@ describe('DOC.4: demais termos', () => {
     const versoesImagem = await banco.db.select().from(termoVersoes).where(and(eq(termoVersoes.espacoId, DEMO_IDS.espacoA), eq(termoVersoes.termoId, imagem.id)))
     expect(versoesImagem).toHaveLength(2)
   })
+  it('revisão 1: Carla aceita tudo que o link oferece e a consulta fica sem pendências', async () => {
+    await preparar()
+    const antes = await publico(consultarAceitesDoLink)
+    expect(antes).not.toBeNull()
+    expect(antes?.criancas.flatMap((c) => c.pendentes).some((t) => t.exigeConfirmacao)).toBe(false)
+    for (const c of antes!.criancas) {
+      for (const t of c.pendentes) {
+        expect(await publico((tx) => registrarAceiteDoLink(tx, { criancaId: c.id, termoVersaoId: t.termoVersaoId }))).toMatchObject({ ok: true })
+      }
+    }
+    for (const t of antes!.pessoal?.pendentes ?? []) {
+      expect(await publico((tx) => registrarAceiteDoLink(tx, { criancaId: antes!.pessoal!.referenciaCriancaId, termoVersaoId: t.termoVersaoId }))).toMatchObject({ ok: true })
+    }
+    const depois = await publico(consultarAceitesDoLink)
+    expect(depois?.criancas).toEqual([])
+    expect(depois?.pessoal).toBeUndefined()
+  })
+
+  it('revisão 2: termo opcional envia mensagem neutra aos dois irmãos, sem reutilizar o modelo de consentimento', async () => {
+    await preparar()
+    const app = new Hono<{ Variables: VariaveisRotasDocumentos }>()
+    app.use('*', async (c, next) => { c.set('contexto', DONO); await next() })
+    app.route('/api/documentos', criarRotasDocumentos({ executarTransacao: (_env, ctx, fn) => executar(ctx, fn), agora: () => AGORA }))
+    const consentimento = await termo('consentimento_dados')
+    const imagem = await termo('uso_imagem')
+    const enviar = (termoId: string) => app.request('/api/documentos/links-aceite', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ criancaId: DEMO_IDS.anaA, responsavelId: DEMO_IDS.carlaA, escopo: 'familia', termoId }),
+    })
+    const obrigatorio = await enviar(consentimento.id)
+    expect(obrigatorio.status).toBe(201)
+    const dadosObrigatorios = await obrigatorio.json() as { link: LinkAceiteGeradoDto }
+    expect(dadosObrigatorios.link.mensagem).toContain('Para as matrículas de Ana e Bento, precisamos do seu aceite:')
+    expect((await salvarModeloMensagem(executar, DONO, 'consentimento', { texto: 'Consentimento personalizado obrigatório: {{link}}' })).ok).toBe(true)
+    const personalizado = await enviar(consentimento.id)
+    expect(personalizado.status).toBe(201)
+    expect((await personalizado.json() as { link: LinkAceiteGeradoDto }).link.mensagem).toContain('Consentimento personalizado obrigatório:')
+    for (const criancaId of [DEMO_IDS.anaA, DEMO_IDS.bentoA]) {
+      expect(await publico((tx) => registrarAceiteDoLink(tx, { criancaId, termoVersaoId: consentimento.versaoAtual.id }))).toMatchObject({ ok: true })
+    }
+    const opcional = await enviar(imagem.id)
+    expect(opcional.status).toBe(201)
+    const { link } = await opcional.json() as { link: LinkAceiteGeradoDto }
+    expect(link.criancas.map((c) => c.primeiroNome)).toEqual(['Ana', 'Bento'])
+    expect(link.mensagem).toContain('Ana e Bento')
+    expect(link.mensagem).toContain('opcionais')
+    expect(link.mensagem).not.toMatch(/matrícula|precisamos|Consentimento personalizado/i)
+    expect(link.mensagem).toContain(link.url)
+    await publico((tx) => registrarAceiteDoLink(tx, { criancaId: DEMO_IDS.anaA, termoVersaoId: imagem.versaoAtual.id }))
+    const restante = await enviar(imagem.id)
+    expect(restante.status).toBe(201)
+    expect((await restante.json() as { link: LinkAceiteGeradoDto }).link.criancas.map((c) => c.primeiroNome)).toEqual(['Bento'])
+  })
+
+  it('revisão 2: termo de outro espaço e viagem são recusados antes de gerar qualquer link', async () => {
+    await preparar()
+    const app = new Hono<{ Variables: VariaveisRotasDocumentos }>()
+    app.use('*', async (c, next) => { c.set('contexto', DONO); await next() })
+    app.route('/api/documentos', criarRotasDocumentos({ executarTransacao: (_env, ctx, fn) => executar(ctx, fn), agora: () => AGORA }))
+    const viagem = await termo('viagem')
+    const totalLinks = async () => (await banco.db.execute<{ total: number }>(sql`select count(*)::int total from public.links_acesso`)).rows[0]!.total
+    const antes = await totalLinks()
+    for (const [termoId, status] of [[DEMO_IDS.termoB, 404], [viagem.id, 409], ['invalido', 400]] as const) {
+      const res = await app.request('/api/documentos/links-aceite', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ criancaId: DEMO_IDS.anaA, escopo: 'familia', termoId }) })
+      expect(res.status).toBe(status)
+    }
+    expect(await totalLinks()).toBe(antes)
+  })
+
 })

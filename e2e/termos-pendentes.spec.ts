@@ -273,6 +273,21 @@ test('DOC.3: ficha, WhatsApp, lista /termos/pendentes, aceite pelo link, checkli
       .filter({ hasText: 'Enviar consentimentos' })
     await expect(itemConsentimentos.getByText('Concluído')).toBeVisible()
 
+    // Opcionais usam as pendências do filtro e não condicionam matrícula ao aceite.
+    await pageDono.goto(`${amb.baseUrl}/termos/pendentes`)
+    await pageDono.getByLabel('Filtrar por termo').selectOption({ label: 'Uso de imagem' })
+    await expect(pageDono.getByText('Uso de imagem: 4 pendentes')).toBeVisible()
+    await pageDono.getByRole('button', { name: 'Enviar link para Carla Souza' }).click()
+    const waOpcional = pageDono.getByRole('link', { name: 'Abrir WhatsApp para Carla Souza' })
+    await expect(waOpcional).toBeVisible()
+    const mensagemOpcional = new URL((await waOpcional.getAttribute('href'))!).searchParams.get('text')!
+    expect(mensagemOpcional).toContain('Ana e Bento')
+    expect(mensagemOpcional).toContain('opcionais')
+    expect(mensagemOpcional).not.toMatch(/matrícula|precisamos/i)
+    await pageDono.getByLabel('Filtrar por termo').selectOption({ label: 'Viagem e eventos fora da escola' })
+    await expect(pageDono.getByText(/Exige confirmação/)).toBeVisible()
+    await expect(pageDono.getByRole('button', { name: /Enviar link/ })).toHaveCount(0)
+
     // Equipe (Rodolfo): vê a seção Termos na ficha sem botão "Enviar link" e recebe acesso restrito em /termos/pendentes sem chamar a API.
     const pageEquipe = await ctxEquipe.newPage()
     const chamadasPendentesEquipe: string[] = []

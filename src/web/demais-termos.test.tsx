@@ -42,15 +42,18 @@ it('CA3: formulário publica versão 1 obrigatória por padrão, mantém campos 
   ])
 })
 
-it('mensagens são pessoais e opcionais, viagem exige confirmação e não oferece ação, e títulos e textos longos são preservados', async () => {
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ aceitoEm: '2026-12-24T15:30:00Z' }))
+it('mensagens são pessoais e opcionais, viagem fica fora do link e não impede a conclusão, e títulos e textos longos são preservados', async () => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ aceitoEm: '2026-12-24T15:30:00Z' }))
   const { container } = render(<TelaAceiteLink token="token-de-teste" conteudo={LINK_DOC4} aoLinkInvalido={vi.fn()} />)
   const pessoal = screen.getByRole('region', { name: 'Para você' })
   fireEvent.click(within(pessoal).getByRole('button', { name: /Li e aceito:.*para mim/ }))
   expect(await screen.findByText('Aceite registrado em 24/12/2026 12:30')).toBeVisible()
   expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ token: 'token-de-teste', criancaId: 'c1', termoVersaoId: 'pessoal' })
   expect(screen.queryByRole('button', { name: /Li e aceito: Viagem/ })).not.toBeInTheDocument()
-  expect(screen.getByText(/Exige confirmação\. O aceite ainda não/)).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'Viagem' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/Exige confirmação/)).not.toBeInTheDocument()
   expect(screen.getByRole('heading', { name: TERMO_LONGO_DOC4.titulo })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: /Li e aceito:/ }))
+  expect(await screen.findByText('Obrigado. Todos os termos deste link estão aceitos.')).toBeVisible()
   expect(container.textContent).not.toMatch(/undefined|NaN|Invalid Date/)
 })

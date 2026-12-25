@@ -245,4 +245,40 @@ describe('TelaTermosPendentes (/termos/pendentes, DOC.3)', () => {
     expect(screen.getByText(/Nenhuma família pendente para o termo selecionado/)).toBeVisible()
   })
 
+  it('envia o termo filtrado e não oferece envio quando exige confirmação', async () => {
+    const corpos: unknown[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/documentos/termos') return Response.json({ termos: [
+        { id: 'imagem', titulo: 'Uso de imagem', tipo: 'uso_imagem', obrigatorio: false, exigeConfirmacao: false },
+        { id: 'viagem', titulo: 'Viagem', tipo: 'viagem', obrigatorio: false, exigeConfirmacao: true },
+      ] })
+      if (url === '/api/documentos/links-aceite') {
+        corpos.push(JSON.parse(String(init?.body)))
+        return Response.json({ link: { id: 'l1', url: '/l/teste', expiraEm: '2027-01-01T15:00:00Z',
+          responsavel: { id: 'r1', nome: 'Carla Souza', primeiroNome: 'Carla', telefone: null },
+          criancas: [{ id: 'c1', primeiroNome: 'Ana' }, { id: 'c2', primeiroNome: 'Bento' }],
+          mensagem: 'Olá, Carla! Termos opcionais de Ana e Bento.', linkWhatsApp: null } }, { status: 201 })
+      }
+      return Response.json({ fuso: 'America/Sao_Paulo', totalFamilias: 1, totalPessoas: 2, familias: [
+        { id: 'r1', responsavel: { id: 'r1', nome: 'Carla Souza', primeiroNome: 'Carla', telefone: null },
+          criancas: [{ id: 'c1', nome: 'Ana Souza', primeiroNome: 'Ana', termosPendentes: 1 },
+            { id: 'c2', nome: 'Bento Souza', primeiroNome: 'Bento', termosPendentes: 1 }] },
+      ] })
+    })
+    renderizar()
+    const filtro = await screen.findByRole('combobox', { name: 'Filtrar por termo' })
+    await screen.findByRole('option', { name: 'Uso de imagem' })
+    fireEvent.change(filtro, { target: { value: 'imagem' } })
+    expect(await screen.findByText('Uso de imagem: 2 pendentes')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar link para Carla Souza' }))
+    expect(await screen.findByText(/Carla Souza está sem telefone cadastrado/)).toBeVisible()
+    expect(corpos).toEqual([{ criancaId: 'c1', responsavelId: 'r1', termoId: 'imagem', escopo: 'familia' }])
+    fireEvent.change(filtro, { target: { value: 'viagem' } })
+    expect(await screen.findByText('Viagem: 2 pendentes')).toBeVisible()
+    expect(screen.getByText(/Exige confirmação/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Enviar link/ })).not.toBeInTheDocument()
+    expect(corpos).toHaveLength(1)
+  })
+
 })

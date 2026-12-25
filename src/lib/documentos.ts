@@ -29,6 +29,11 @@ export const MODELO_MENSAGEM_LINK_ACEITE_PADRAO: ModeloMensagemLinkAceite = {
   varios: 'Olá, {responsavel}! Para {vinculos} de {criancas}, precisamos do seu aceite: {link}',
 }
 
+export const MODELO_MENSAGEM_LINK_ACEITE_OPCIONAL: ModeloMensagemLinkAceite = {
+  um: 'Olá, {responsavel}! Sobre os termos opcionais da sua família ({crianca}), você decide se deseja aceitar. Consulte o link: {link}',
+  varios: 'Olá, {responsavel}! Sobre os termos opcionais da sua família ({criancas}), você decide se deseja aceitar. Consulte o link: {link}',
+}
+
 export interface VersaoTermoDto {
   id: string
   versao: number

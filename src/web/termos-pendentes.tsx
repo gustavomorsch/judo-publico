@@ -60,11 +60,13 @@ function CartaoFamiliaPendente({
   familia,
   estado,
   aoEnviar,
+  envioDisponivel,
   t,
 }: {
   familia: FamiliaPendenteDto
   estado: EstadoEnvioFamilia
   aoEnviar: (familia: FamiliaPendenteDto) => void
+  envioDisponivel: boolean
   t: FuncaoTradutorTermos
 }) {
   const { responsavel, criancas } = familia
@@ -104,7 +106,7 @@ function CartaoFamiliaPendente({
           ))}
         </ul>
 
-        {responsavel ? (
+        {responsavel && envioDisponivel ? (
           <div className="flex min-w-0 flex-col gap-2">
             <div>
               <Button
@@ -124,7 +126,7 @@ function CartaoFamiliaPendente({
             ) : null}
             {estado.tipo === 'pronto' ? <PainelLinkAceiteGerado link={estado.link} /> : null}
           </div>
-        ) : criancas[0] ? (
+        ) : !responsavel && criancas[0] ? (
           <div>
             <Link
               to="/clientes/$id"
@@ -155,7 +157,7 @@ export default function TelaTermosPendentes({ espaco }: { espaco: EspacoUsuario 
   })
 
   async function enviarParaFamilia(familia: FamiliaPendenteDto) {
-    if (!familia.responsavel || !familia.criancas[0]) return
+    if ((termoId && (!selecionado || selecionado.exigeConfirmacao)) || !familia.responsavel || !familia.criancas[0]) return
     if (emAndamentoRef.current.has(familia.id)) return
     emAndamentoRef.current.add(familia.id)
     setEstados((atual) => ({ ...atual, [familia.id]: { tipo: 'gerando' } }))
@@ -165,6 +167,7 @@ export default function TelaTermosPendentes({ espaco }: { espaco: EspacoUsuario 
         criancaId: familia.criancas[0].id,
         responsavelId: familia.responsavel.id,
         escopo: 'familia',
+        termoId: termoId || undefined,
       })
       setEstados((atual) => ({ ...atual, [familia.id]: { tipo: 'pronto', link } }))
     } catch (erro) {
@@ -273,6 +276,7 @@ export default function TelaTermosPendentes({ espaco }: { espaco: EspacoUsuario 
               <li key={familia.id} className="min-w-0">
                 <CartaoFamiliaPendente
                   familia={familia}
+                  envioDisponivel={!termoId || Boolean(selecionado && !selecionado.exigeConfirmacao)}
                   estado={estados[familia.id] ?? { tipo: 'ocioso' }}
                   aoEnviar={(item) => void enviarParaFamilia(item)}
                   t={t}

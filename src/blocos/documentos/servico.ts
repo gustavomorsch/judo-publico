@@ -4,6 +4,7 @@ import {
   extrairPrimeiroNome,
   formatarListaPrimeirosNomes,
   montarMensagemLinkAceite,
+  MODELO_MENSAGEM_LINK_ACEITE_OPCIONAL,
   type CriancaPendenteDto,
   type FamiliaPendenteDto,
   type LinkAceiteGeradoDto,
@@ -473,12 +474,20 @@ export async function gerarLinkAceite(
     }
   }
 
-  const { criancaId, responsavelId, escopo } = validado.data
+  const { criancaId, responsavelId, escopo, termoId } = validado.data
   const agora = opcoes.agora ?? new Date()
   const agoraIso = agora.toISOString()
   const origemLimpa = opcoes.origem.replace(/\/+$/, '')
 
   return executar(contexto, async (tx): Promise<ResultadoServicoDocumentos<LinkAceiteGeradoDto>> => {
+    const [termoSelecionado] = termoId ? await consultarTermos(tx, contexto.espacoId, termoId) : []
+    if (termoId && !termoSelecionado) {
+      return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Termo não encontrado.' }
+    }
+    if (termoSelecionado?.exige_confirmacao) {
+      return { ok: false, status: 409, code: 'CONFLICT', message: 'Este termo exige confirmação. O envio do link ainda não está disponível.' }
+    }
+
     const consultaAlvo = await tx.execute<{
       espaco_nome: string
       pacote_id: string
@@ -553,7 +562,8 @@ export async function gerarLinkAceite(
           from public.vinculos v
           inner join public.termos t
             on t.espaco_id = v.espaco_id
-           and t.obrigatorio
+           and not t.exige_confirmacao
+           ${termoId ? sql`and t.id = ${termoId}::uuid` : sql`and t.obrigatorio`}
           inner join lateral (
             select tv.id
             from public.termo_versoes tv
@@ -570,7 +580,8 @@ export async function gerarLinkAceite(
               from public.aceites a
               where a.espaco_id = v.espaco_id
                 and a.termo_versao_id = tv.id
-                and a.em_nome_de = v.pessoa_id
+                and ((t.tipo = 'mensagens' and a.aceito_por = ${responsavel.id}::uuid)
+                  or (t.tipo <> 'mensagens' and a.em_nome_de = v.pessoa_id))
             )
         )
         select p.id::text as id, p.nome
@@ -598,11 +609,52 @@ export async function gerarLinkAceite(
         for (const linha of consultaFamilia.rows) {
           porId.set(linha.id, linha)
         }
-        porId.set(alvo.crianca_id, { id: alvo.crianca_id, nome: alvo.crianca_nome })
+        if (!termoId) porId.set(alvo.crianca_id, { id: alvo.crianca_id, nome: alvo.crianca_nome })
         criancasMensagem = [...porId.values()].sort(
           (a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || a.id.localeCompare(b.id, 'en'),
         )
+      } else if (termoSelecionado) {
+        return { ok: false, status: 409, code: 'CONFLICT', message: 'Esta família não tem pendência para o termo selecionado.' }
       }
+    } else if (termoSelecionado) {
+      const pendencia = await tx.execute<{ pendente: boolean }>(sql`
+        select not exists (
+          select 1 from public.aceites a
+          where a.espaco_id = ${contexto.espacoId}::uuid
+            and a.termo_versao_id = ${termoSelecionado.versao_id}::uuid
+            ${termoSelecionado.tipo === 'mensagens'
+              ? sql`and a.aceito_por = ${responsavel.id}::uuid`
+              : sql`and a.em_nome_de = ${alvo.crianca_id}::uuid`}
+        ) as pendente
+      `)
+      if (!pendencia.rows[0]?.pendente) {
+        return { ok: false, status: 409, code: 'CONFLICT', message: 'Esta pessoa não tem pendência para o termo selecionado.' }
+      }
+    }
+
+    // Sem filtro, o texto obrigatório só serve quando ainda há obrigação para alguém da mensagem.
+    let exigeAceiteObrigatorio = termoSelecionado?.obrigatorio ?? false
+    if (!termoSelecionado) {
+      const ids = sql.join(criancasMensagem.map((c) => sql`${c.id}::uuid`), sql`, `)
+      const pendencias = await tx.execute<{ obrigatorio: boolean }>(sql`
+        select exists (
+          select 1 from public.termos t
+          inner join lateral (
+            select id from public.termo_versoes
+            where espaco_id = t.espaco_id and termo_id = t.id order by versao desc limit 1
+          ) tv on true
+          where t.espaco_id = ${contexto.espacoId}::uuid and t.obrigatorio and not t.exige_confirmacao
+            and exists (
+              select 1 from public.pessoas p
+              where p.espaco_id = t.espaco_id and p.id in (${ids})
+                and not exists (
+                  select 1 from public.aceites a
+                  where a.espaco_id = t.espaco_id and a.termo_versao_id = tv.id and a.em_nome_de = p.id
+                )
+            )
+        ) as obrigatorio
+      `)
+      exigeAceiteObrigatorio = pendencias.rows[0]?.obrigatorio ?? false
     }
 
     const gerado = await gerarLink(
@@ -629,11 +681,11 @@ export async function gerarLinkAceite(
     })
 
     const urlCompleta = `${origemLimpa}${gerado.dados.url}`
-    const modeloConsentimentoPersonalizado = await obterModeloPersonalizadoNoBanco(
+    const modeloConsentimentoPersonalizado = exigeAceiteObrigatorio ? await obterModeloPersonalizadoNoBanco(
       tx,
       contexto.espacoId,
       'consentimento',
-    )
+    ) : null
     const criancasNomes = criancasMensagem.map((c) => c.nome)
     const usarPersonalizado =
       modeloConsentimentoPersonalizado !== null &&
@@ -649,7 +701,7 @@ export async function gerarLinkAceite(
           }),
         )
       : montarMensagemLinkAceite({
-          modelo: configDocumentos?.mensagemEnvioLink,
+          modelo: exigeAceiteObrigatorio ? configDocumentos?.mensagemEnvioLink : MODELO_MENSAGEM_LINK_ACEITE_OPCIONAL,
           t,
           responsavelNome: responsavel.nome,
           criancasNomes,

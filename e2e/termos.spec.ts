@@ -217,7 +217,7 @@ test('DOC.1 (375px): Rodolfo (papel equipe) não vê Termos no menu nem abre a t
 })
 
 
-test('DOC.4 (375px): cria regulamento, filtra imagem e aceita mensagens pessoais; viagem aguarda confirmação', async ({ page, browser }) => {
+test('DOC.4 (375px): cria regulamento, filtra imagem e aceita mensagens pessoais; viagem fica fora do link', async ({ page, browser }) => {
   const ambiente = await subirServidorTermosE2e()
   const contextoPublico = await browser.newContext({ viewport: { width: 375, height: 812 } })
   try {
@@ -267,7 +267,8 @@ test('DOC.4 (375px): cria regulamento, filtra imagem e aceita mensagens pessoais
     await expect(page.getByText('Receber mensagens da escola pelo WhatsApp: 1 pendente')).toBeVisible()
     await celular.goto(`${ambiente.baseUrl}${link}`)
     await expect(celular.getByRole('region', { name: 'Para você' })).toHaveCount(0)
-    await expect(celular.getByText(/Exige confirmação\. O aceite ainda não/)).toHaveCount(2)
+    await expect(celular.getByRole('heading', { name: /Viagem/ })).toHaveCount(0)
+    await expect(celular.getByText(/Exige confirmação/)).toHaveCount(0)
     for (const largura of [320, 375, 768, 1280]) {
       await celular.setViewportSize({ width: largura, height: 812 })
       await celular.evaluate(() => { document.documentElement.style.fontSize = '32px' })

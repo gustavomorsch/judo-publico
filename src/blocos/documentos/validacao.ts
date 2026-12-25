@@ -58,6 +58,7 @@ export const esquemaGerarLinkAceite = z
     criancaId: z.string().trim().regex(PADRAO_UUID, 'Pessoa inválida.'),
     responsavelId: z.string().trim().regex(PADRAO_UUID, 'Responsável inválido.').optional(),
     escopo: z.enum(['pessoa', 'familia']).optional(),
+    termoId: z.string().trim().regex(PADRAO_UUID, 'Termo inválido.').optional(),
   })
   .strict()
 export type EntradaGerarLinkAceite = z.input<typeof esquemaGerarLinkAceite>

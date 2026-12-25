@@ -168,7 +168,7 @@ async function subirServidorAceiteE2e() {
   return { baseUrl, autenticarNaTela, fechar }
 }
 
-test('DOC.2 (375px): Clara abre o link de aceite no celular, vê a escola e o Davi, aceita consentimento e reabre com termos opcionais', async ({
+test('DOC.2 (375px): Clara abre o link de aceite no celular, vê a escola e o Davi, aceita todos os termos e reabre sem pendências', async ({
   page,
   browser,
 }) => {
@@ -210,11 +210,19 @@ test('DOC.2 (375px): Clara abre o link de aceite no celular, vê a escola e o Da
     await davi.getByRole('button', { name: 'Li e aceito: Consentimento para os dados da criança, por Davi' }).click()
     await expect(davi.getByRole('status')).toHaveText(/^Aceite registrado em \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/)
 
-    // Reabrir o mesmo link: nada pendente.
+    await expect(celular.getByRole('heading', { name: /Viagem/ })).toHaveCount(0)
+    const botoes = celular.getByRole('button', { name: /^Li e aceito:/ })
+    await expect(botoes).toHaveCount(3)
+    for (let restantes = 3; restantes > 0; restantes--) {
+      await botoes.first().click()
+      await expect(botoes).toHaveCount(restantes - 1)
+    }
+    await expect(celular.getByText('Obrigado. Todos os termos deste link estão aceitos.')).toBeVisible()
+
+    // Reabrir o mesmo link: nada pendente, inclusive os opcionais oferecidos.
     await celular.goto(`${ambiente.baseUrl}${caminho}`)
-    await expect(celular.getByRole('heading', { name: 'Consentimento para os dados da criança' })).toHaveCount(0)
-    await expect(celular.getByRole('heading', { name: 'Uso de imagem' })).toHaveCount(2)
-    await expect(celular.getByText(/Exige confirmação\. O aceite ainda não/)).toHaveCount(2)
+    await expect(celular.getByText('Tudo certo: nenhum termo pendente')).toBeVisible()
+    await expect(botoes).toHaveCount(0)
 
     // Fonte 200%: zero overflow horizontal.
     await celular.evaluate(() => {

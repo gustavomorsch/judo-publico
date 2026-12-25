@@ -31,6 +31,6 @@ export const DEMAIS_TERMOS_ARTES_MARCIAIS = [
     titulo: 'Viagem e eventos fora da escola',
     obrigatorio: false,
     exigeConfirmacao: true,
-    texto: 'Como responsável pela criança identificada nesta página, declaro que devo receber e conferir as informações da viagem ou do evento fora da escola antes de autorizar a participação. O aceite exige confirmação adicional pelo contato cadastrado. Este texto é uma base provisória e deve ser revisado e complementado pela escola antes de qualquer autorização.',
+    texto: 'Como responsável pela criança identificada nesta página, declaro que devo receber e conferir as informações da viagem ou do evento fora da escola antes de autorizar a participação. O aceite exige confirmação adicional pelo contato cadastrado.',
   },
 ] as const

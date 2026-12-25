@@ -69,9 +69,7 @@ function CartaoTermoPendente({
           <p className="text-xs text-muted-foreground">Versão {termo.versao}{termo.obrigatorio === false ? ' · Opcional' : ''}</p>
         </div>
         <p className="whitespace-pre-line text-sm text-foreground">{termo.texto}</p>
-        {termo.exigeConfirmacao ? (
-          <p className="text-sm text-muted-foreground">Exige confirmação. O aceite ainda não está disponível neste link. Aguarde a confirmação adicional.</p>
-        ) : estado.tipo === 'aceito' ? (
+        {estado.tipo === 'aceito' ? (
           <p role="status" className="text-sm font-medium text-primary">
             Aceite registrado em {formatarDataHoraDocumentos(estado.aceitoEm)}
           </p>
@@ -112,8 +110,10 @@ export function TelaAceiteLink({
 }) {
   const [estados, setEstados] = useState<Record<string, EstadoTermo>>({})
   const chave = (criancaId: string, termoVersaoId: string) => `${criancaId}:${termoVersaoId}`
-  const pessoais = conteudo.pessoal?.pendentes ?? []
-  const total = pessoais.length + conteudo.criancas.reduce((soma, crianca) => soma + crianca.pendentes.length, 0)
+  const pessoais = (conteudo.pessoal?.pendentes ?? []).filter((t) => !t.exigeConfirmacao)
+  const criancas = conteudo.criancas.map((c) => ({ ...c, pendentes: c.pendentes.filter((t) => !t.exigeConfirmacao) }))
+    .filter((c) => c.pendentes.length > 0)
+  const total = pessoais.length + criancas.reduce((soma, crianca) => soma + crianca.pendentes.length, 0)
   const aceitos = Object.values(estados).filter((estado) => estado.tipo === 'aceito').length
 
   return (
@@ -143,7 +143,7 @@ export function TelaAceiteLink({
           </CardContent>
         </Card>
       ) : (
-        conteudo.criancas.map((crianca) => (
+        criancas.map((crianca) => (
           <section key={crianca.id} aria-label={crianca.primeiroNome} className="flex min-w-0 flex-col gap-3">
             <h2 className="text-lg font-semibold wrap-anywhere">{crianca.primeiroNome}</h2>
             {crianca.pendentes.map((termo) => {

@@ -45,6 +45,7 @@ export async function consultarAceitesDoLink(tx: TransacaoNodePg): Promise<Conte
     from privado.criancas_do_link() c
     left join public.termos t
       on t.tipo <> 'mensagens'
+      and not t.exige_confirmacao
       and t.espaco_id = nullif(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
     left join lateral (
       select tv.id, tv.versao, tv.texto
@@ -97,6 +98,7 @@ export async function consultarAceitesDoLink(tx: TransacaoNodePg): Promise<Conte
     ) v on true
     where t.espaco_id = nullif(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
       and t.tipo = 'mensagens'
+      and not t.exige_confirmacao
       and not exists (
         select 1 from public.aceites a
         where a.espaco_id = t.espaco_id and a.termo_versao_id = v.id
