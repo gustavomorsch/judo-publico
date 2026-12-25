@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { checarTabelas, lerConfigBancoProjeto } from '../../scripts/checar-tabelas.ts'
+import { tabelasGlobais } from '../../scripts/tabelas-globais.ts'
 import { prepararBanco, type BancoTeste } from './preparar'
 
 describe('checar:tabelas', () => {
@@ -26,7 +27,7 @@ describe('checar:tabelas', () => {
 
     expect(resultado).toEqual({
       aprovado: true,
-      tabelasVerificadas: 49,
+      tabelasVerificadas: 51,
       violacoes: [],
     })
   })
@@ -77,7 +78,7 @@ describe('checar:tabelas', () => {
 
     expect(resultado).toEqual({
       aprovado: true,
-      tabelasVerificadas: 50,
+      tabelasVerificadas: 52,
       violacoes: [],
     })
   })
@@ -100,7 +101,7 @@ describe('checar:tabelas', () => {
     const resultado = await checarTabelas(banco.pglite)
     expect(resultado).toEqual({
       aprovado: true,
-      tabelasVerificadas: 49,
+      tabelasVerificadas: 51,
       violacoes: [],
     })
   })
@@ -108,15 +109,16 @@ describe('checar:tabelas', () => {
   it('ignora tabelas do schema privado e tabelas declaradas como globais', async () => {
     banco = await prepararBanco()
     await banco.db.execute(sql`create table privado.tecnica (id uuid primary key)`)
-    await banco.db.execute(sql`create table public.feriados (id uuid primary key)`)
+    await banco.db.execute(sql`create table public.catalogo_teste (id uuid primary key)`)
 
     const resultado = await checarTabelas(banco.pglite, [
-      { nome: 'feriados', motivo: 'catálogo nacional só leitura' },
+      ...tabelasGlobais,
+      { nome: 'catalogo_teste', motivo: 'catálogo só leitura' },
     ])
 
     expect(resultado).toEqual({
       aprovado: true,
-      tabelasVerificadas: 49,
+      tabelasVerificadas: 51,
       violacoes: [],
     })
   })

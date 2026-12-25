@@ -78,6 +78,7 @@ const TelaPainelFinanceiroPreguicosa = lazy(() => import('./painel-financeiro'))
 const TelaPainelClientesPreguicosa = lazy(() => import('./painel-clientes'))
 const TelaDescontosPreguicosa = lazy(() => import('./descontos'))
 const TelaFeriasEPausasPreguicosa = lazy(() => import('./ferias-e-pausas'))
+const TelaCalendarioPreguicosa = lazy(() => import('./calendario'))
 const TelaCobrancasPreguicosa = lazy(() => import('./cobrancas'))
 const TelaCobrancasAtrasosPreguicosa = lazy(() => import('./cobrancas-atrasos'))
 const TelaEquipePreguicosa = lazy(() => import('./equipe'))
@@ -1264,6 +1265,31 @@ function PaginaFeriasEPausas() {
   )
 }
 
+function PaginaCalendario() {
+  return (
+    <RotaAutenticada>
+      <ConteudoComEspaco papelMinimo="dono">
+        {({ espaco }) => (
+          <GuardaBloco espaco={espaco} bloco="agenda">
+            <Suspense
+              fallback={
+                <Card aria-busy="true" aria-label="Carregando calendário">
+                  <CardContent className="flex flex-col gap-3 pt-6">
+                    <div className="h-7 w-44 max-w-full animate-pulse rounded bg-muted" />
+                    <div className="h-24 w-full animate-pulse rounded bg-muted" />
+                  </CardContent>
+                </Card>
+              }
+            >
+              <TelaCalendarioPreguicosa key={espaco.id} espaco={espaco} />
+            </Suspense>
+          </GuardaBloco>
+        )}
+      </ConteudoComEspaco>
+    </RotaAutenticada>
+  )
+}
+
 function PaginaTermosPendentes() {
   return (
     <RotaAutenticada>
@@ -2017,6 +2043,7 @@ const componentesBlocos = {
   cobrancas: PaginaCobrancas,
   'cobrancas-lembretes': PaginaCobrancasLembretes,
   'ferias-e-pausas': PaginaFeriasEPausas,
+  calendario: PaginaCalendario,
 }
 
 const rotasBlocos = ROTAS_BLOCOS.map((rota) => createRoute({

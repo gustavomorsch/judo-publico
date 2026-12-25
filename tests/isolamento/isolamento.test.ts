@@ -55,7 +55,9 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'descontos',
       'espacos',
       'eventos',
+      'excecoes_local',
       'execucoes',
+      'feriados_ignorados',
       'grupos',
       'importacoes',
       'lancamentos',
@@ -103,6 +105,8 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'demo_marcacoes',
       'descontos',
       'eventos',
+      'excecoes_local',
+      'feriados_ignorados',
       'grupos',
       'importacoes',
       'lancamentos',
@@ -218,9 +222,9 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
     expect(papel.rows).toEqual([{ rolbypassrls: false, rolsuper: false, rolcanlogin: false }])
 
     const donos = await banco.db.execute<{ tablename: string; tableowner: string }>(
-      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'categorias', 'conexoes', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'execucoes', 'grupos', 'importacoes', 'links_acesso', 'locais', 'membros', 'mensagens', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'receitas', 'recebimentos', 'regras_periodo', 'relacoes', 'riscos', 'riscos_financeiros', 'segmentos', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
+      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'categorias', 'conexoes', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'excecoes_local', 'execucoes', 'feriados', 'feriados_ignorados', 'grupos', 'importacoes', 'links_acesso', 'locais', 'membros', 'mensagens', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'receitas', 'recebimentos', 'regras_periodo', 'relacoes', 'riscos', 'riscos_financeiros', 'segmentos', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
     )
-    expect(donos.rows).toHaveLength(45)
+    expect(donos.rows).toHaveLength(48)
     for (const linha of donos.rows) {
       expect(linha.tableowner).not.toBe('app_usuario')
       expect(linha.tableowner).not.toBe('app_sistema')

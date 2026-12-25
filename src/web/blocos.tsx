@@ -45,6 +45,7 @@ type RotaBloco = {
     | 'cobrancas'
     | 'cobrancas-lembretes'
     | 'ferias-e-pausas'
+    | 'calendario'
     | 'categorias'
     | 'contas-pagar'
     | 'painel-financeiro'
@@ -83,6 +84,7 @@ export const REGISTRO_BLOCOS = {
     { caminho: '/grupos', termoLabel: 'grupo', termoPlural: true, papelMinimo: 'equipe', tela: 'grupos' },
     { caminho: '/demo/grupos', termoLabel: 'grupo', termoPlural: true, sufixoDemo: true, papelMinimo: 'dono', demo: true, tela: 'demo-grupos' },
     { caminho: '/demo/agenda', label: 'Agenda (demonstração)', papelMinimo: 'equipe', demo: true, tela: 'demo-agenda' },
+    { caminho: '/configuracoes/calendario', label: 'Configurações > Calendário', papelMinimo: 'dono', tela: 'calendario' },
   ] },
   // As telas importam só este registro, nunca o index.ts do bloco (que leva tabela e serviço do servidor).
   presenca: { rotas: [

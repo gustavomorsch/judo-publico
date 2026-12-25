@@ -134,6 +134,7 @@ const SDKS_PERMITIDOS = new Set([
 ])
 
 const SEGMENTOS_ROTA_PERMITIDOS = new Set([
+  'calendario', 'localizacao', 'excecoes', 'feriados-ignorados',
   'importar',
   'importacoes',
   'gravar',

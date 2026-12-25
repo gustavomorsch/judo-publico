@@ -20,6 +20,7 @@ import {
   type SituacaoCompromisso,
   type TipoCompromisso,
 } from '../../lib/agenda.ts'
+import type { AbrangenciaFeriado, TipoExcecaoLocal } from '../../lib/calendario.ts'
 import { espacos, gerarId } from '../nucleo/index.ts'
 import { organizacoes } from '../pessoas/index.ts'
 
@@ -177,6 +178,89 @@ export const compromissos = pgTable(
       'compromissos_motivo_cancelamento_valido',
       sql`(${t.situacao} = 'cancelada' and ${t.motivoCancelamento} is not null and ${t.motivoCancelamento} in ('chuva', 'feriado', 'equipe_ausente', 'evento_parceiro', 'outro', 'remarcada')) or (${t.situacao} <> 'cancelada' and ${t.motivoCancelamento} is null)`,
     ),
+  ],
+)
+
+// Única tabela global do bloco (AGD.8): dado de referência, só leitura, carregado por migration.
+export const feriados = pgTable(
+  'feriados',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    data: date('data', { mode: 'string' }).notNull(),
+    nome: text('nome').notNull(),
+    abrangencia: text('abrangencia').$type<AbrangenciaFeriado>().notNull(),
+    uf: text('uf'),
+    municipioIbge: text('municipio_ibge'),
+  },
+  (t) => [
+    unique('feriados_data_nome_lugar_unique').on(t.data, t.nome, t.uf, t.municipioIbge).nullsNotDistinct(),
+    check('feriados_nome_valido', sql`btrim(${t.nome}) = ${t.nome} and char_length(${t.nome}) between 1 and 120`),
+    check(
+      'feriados_abrangencia_valida',
+      sql`case ${t.abrangencia}
+        when 'nacional' then ${t.uf} is null and ${t.municipioIbge} is null
+        when 'estadual' then ${t.uf} is not null and ${t.uf} ~ '^[A-Z]{2}$' and ${t.municipioIbge} is null
+        when 'municipal' then ${t.uf} is not null and ${t.uf} ~ '^[A-Z]{2}$' and ${t.municipioIbge} is not null and ${t.municipioIbge} ~ '^[0-9]{7}$'
+        else false end`,
+    ),
+  ],
+)
+
+// Só cria e apaga, sem edição: por isso não há atualizado_em.
+export const excecoesLocal = pgTable(
+  'excecoes_local',
+  {
+    id: uuid('id').primaryKey().$defaultFn(() => gerarId()),
+    espacoId: uuid('espaco_id').notNull(),
+    // Vazio: vale em todos os locais do espaço.
+    localId: uuid('local_id'),
+    // Datas locais no fuso do espaço, inclusivas nas duas pontas.
+    inicio: date('inicio', { mode: 'string' }).notNull(),
+    fim: date('fim', { mode: 'string' }).notNull(),
+    tipo: text('tipo').$type<TipoExcecaoLocal>().notNull(),
+    descricao: text('descricao').notNull(),
+    criadoEm: momento('criado_em'),
+  },
+  (t) => [
+    unique('excecoes_local_espaco_id_id_unique').on(t.espacoId, t.id),
+    unique('excecoes_local_espaco_local_periodo_unique').on(t.espacoId, t.localId, t.inicio, t.fim).nullsNotDistinct(),
+    foreignKey({
+      name: 'excecoes_local_espaco_id_espacos_id_fk',
+      columns: [t.espacoId],
+      foreignColumns: [espacos.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'excecoes_local_espaco_local_fk',
+      columns: [t.espacoId, t.localId],
+      foreignColumns: [locais.espacoId, locais.id],
+    }).onDelete('restrict'),
+    index('excecoes_local_espaco_inicio_fim_idx').on(t.espacoId, t.inicio, t.fim),
+    check('excecoes_local_periodo_valido', sql`${t.fim} >= ${t.inicio} and ${t.fim} - ${t.inicio} < 366`),
+    check('excecoes_local_tipo_valido', sql`${t.tipo} in ('sem_aula', 'horario_especial')`),
+    check(
+      'excecoes_local_descricao_valida',
+      sql`btrim(${t.descricao}) = ${t.descricao} and char_length(${t.descricao}) between 1 and 120`,
+    ),
+  ],
+)
+
+// "Temos aula neste feriado": vale para o espaço inteiro e por data.
+export const feriadosIgnorados = pgTable(
+  'feriados_ignorados',
+  {
+    id: uuid('id').primaryKey().$defaultFn(() => gerarId()),
+    espacoId: uuid('espaco_id').notNull(),
+    data: date('data', { mode: 'string' }).notNull(),
+    criadoEm: momento('criado_em'),
+  },
+  (t) => [
+    unique('feriados_ignorados_espaco_id_id_unique').on(t.espacoId, t.id),
+    unique('feriados_ignorados_espaco_data_unique').on(t.espacoId, t.data),
+    foreignKey({
+      name: 'feriados_ignorados_espaco_id_espacos_id_fk',
+      columns: [t.espacoId],
+      foreignColumns: [espacos.id],
+    }).onDelete('restrict'),
   ],
 )
 

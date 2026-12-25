@@ -530,3 +530,11 @@ it('DIN.2 normaliza rotas de descontos e tela Configurações > Descontos mascar
   expect(normalizarCaminhoRota('/api/pausas/019a0000-0000-7000-8000-000000001891')).toBe('/api/pausas/:param')
   expect(normalizarCaminhoRota('/api/descontos/Bolsa-Privada')).toBe('/api/descontos/:param')
 })
+
+it('AGD.8 normaliza rotas do calendário mascarando UUIDs e datas', () => {
+  expect(normalizarCaminhoRota('/configuracoes/calendario')).toBe('/configuracoes/calendario')
+  expect(normalizarCaminhoRota('/api/calendario?ano=2026')).toBe('/api/calendario')
+  expect(normalizarCaminhoRota('/api/calendario/localizacao')).toBe('/api/calendario/localizacao')
+  expect(normalizarCaminhoRota('/api/calendario/excecoes/019a0000-0000-7000-8000-000000001801')).toBe('/api/calendario/excecoes/:param')
+  expect(normalizarCaminhoRota('/api/calendario/feriados-ignorados/2026-11-20')).toBe('/api/calendario/feriados-ignorados/:param')
+})
