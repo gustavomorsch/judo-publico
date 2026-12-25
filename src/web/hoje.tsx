@@ -135,7 +135,17 @@ export function CartaoHoje({ cartao }: { cartao: Cartao }) {
                 {item.etiqueta ? (
                   <span className="shrink-0 text-xs text-muted-foreground">{item.etiqueta}</span>
                 ) : null}
-                {item.acao ? (() => {
+                {item.acao?.destino.startsWith('https://wa.me/') ? (
+                  <a
+                    href={item.acao.destino}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={item.acao.rotuloAcessivel}
+                    className="inline-flex min-h-11 max-w-full shrink-0 items-center justify-center rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    {item.acao.rotulo}
+                  </a>
+                ) : item.acao ? (() => {
                   const link = dividirDestinoLink(item.acao.destino)
                   return (
                     <Link

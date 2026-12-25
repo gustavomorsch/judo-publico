@@ -103,6 +103,8 @@ export function resolverNomeRotina(tipo: string, t: FuncaoTradutorTermos): strin
       return 'Inicializar categorias financeiras'
     case 'agenda.gerar_compromissos':
       return `Gerar ${t('compromisso', { plural: true })}`
+    case 'retencao.calcular_riscos':
+      return 'Calcular sinais de afastamento'
     case 'nucleo.batimento':
       return 'Verificação do sistema'
     case 'webhook.teste':

@@ -7,15 +7,18 @@ import {
   type ExecutorTarefa,
   type RotinaAgendada,
 } from '../blocos/nucleo/index.ts'
+import { EXECUTORES_RETENCAO, ROTINAS_RETENCAO } from '../blocos/retencao/index.ts'
 
 export const ROTINAS_PRODUCAO: ReadonlyArray<RotinaAgendada> = [
   ...ROTINAS_NUCLEO,
   ...ROTINAS_AGENDA,
   ...ROTINAS_DINHEIRO,
+  ...ROTINAS_RETENCAO,
 ]
 
 export const EXECUTORES_PRODUCAO: Readonly<Record<string, ExecutorTarefa>> = {
   ...EXECUTORES_NUCLEO,
   ...EXECUTORES_AGENDA,
   ...EXECUTORES_DINHEIRO,
+  ...EXECUTORES_RETENCAO,
 }

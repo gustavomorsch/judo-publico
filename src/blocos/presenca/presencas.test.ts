@@ -1,7 +1,8 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
-import { DEMO_IDS_PRESENCAS_A } from '../../../scripts/seed/presenca.ts'
+import { DEMO_IDS_PRESENCAS_A as PRESENCAS_A_PRE1 } from '../../../scripts/seed/presenca.ts'
+import { DEMO_IDS_PRESENCAS_RETENCAO_A } from '../../../scripts/seed/retencao.ts'
 import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts'
 import { concluirSegundoFatorSeNecessarioHttp } from '../../../tests/banco/segundo-fator-teste.ts'
 import {
@@ -26,6 +27,8 @@ import { gerarId } from '../nucleo/index.ts'
 import { pessoas, vinculos } from '../pessoas/index.ts'
 import { presencas } from './esquema.ts'
 import { listarPresencaAtual } from './servico.ts'
+
+const DEMO_IDS_PRESENCAS_A = [...PRESENCAS_A_PRE1, ...DEMO_IDS_PRESENCAS_RETENCAO_A]
 
 const SEGREDO_TESTE = 'segredo-teste-presencas-chamada-com-mais-de-32-caracteres-1'
 const DONO_A: ContextoSessao = { usuarioId: DEMO_IDS.donoA, espacoId: DEMO_IDS.espacoA, papel: 'dono' }
@@ -477,7 +480,7 @@ describe('presenças no banco pela fila (PRE.1)', () => {
     const equipeA: ContextoSessao = { usuarioId: DEMO_IDS.equipeA, espacoId: DEMO_IDS.espacoA, papel: 'equipe' }
     expect((await lerComo(ambosEmA)).rows.map((r) => r.id)).toEqual([...DEMO_IDS_PRESENCAS_A].sort())
     expect((await lerComo(ambosEmB)).rows.map((r) => r.id)).toEqual([DEMO_IDS.presencaB, DEMO_IDS.presencaVisitanteB].sort())
-    expect((await lerComo(equipeA)).rows.map((r) => r.id)).toEqual([...DEMO_IDS_PRESENCAS_A].sort())
+    expect((await lerComo(equipeA)).rows.map((r) => r.id)).toEqual([...PRESENCAS_A_PRE1].sort())
 
     const executar = <T>(contexto: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
       comTransacaoNoBanco(banco!.db, contexto, (tx) => fn(tx as unknown as TransacaoNodePg))

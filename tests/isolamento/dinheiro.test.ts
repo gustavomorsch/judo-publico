@@ -118,7 +118,7 @@ describe('isolamento e acesso a dinheiro por privado.pode_ver_dinheiro() (DIN.1)
     const deUsuario = politicas.rows.filter((p) => p.roles.includes('app_usuario'))
     const deSistema = politicas.rows.filter((p) => p.roles.includes('app_sistema'))
     expect(deUsuario).toHaveLength(22)
-    expect(deSistema).toHaveLength(11)
+    expect(deSistema).toHaveLength(12)
     for (const politica of deUsuario) {
       const expressoes = [politica.qual, politica.with_check].filter((v): v is string => v !== null)
       expect(expressoes.length).toBeGreaterThan(0)
@@ -127,7 +127,7 @@ describe('isolamento e acesso a dinheiro por privado.pode_ver_dinheiro() (DIN.1)
         expect(expr).not.toContain('papel_atual()')
       }
     }
-    const tabelasSistemaEsperadas = new Set(['assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos'])
+    const tabelasSistemaEsperadas = new Set(['assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos', 'acordos'])
     for (const politica of deSistema) {
       expect(tabelasSistemaEsperadas.has(politica.tablename)).toBe(true)
       const expressoes = [politica.qual, politica.with_check].filter((v): v is string => v !== null)

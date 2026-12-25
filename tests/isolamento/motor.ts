@@ -18,7 +18,7 @@ import type { BancoTeste } from '../banco/preparar'
 
 const IDENTIFICADOR_SQL = /^[a-z_][a-z0-9_]*$/
 // Tabelas cuja política RLS de SELECT é restrita a dono e rahz (equipe deve receber 0 linhas).
-const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo'])
+const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros'])
 
 export interface TabelaIsolada {
   tabela: string
@@ -487,6 +487,17 @@ async function verificarEscritaTabela(
         ...amostraA.dados,
         id_externo: amostraA.dados.id_externo ? `iso-${gerarId()}` : null,
       }
+    } else if (item.tabela === 'riscos' || item.tabela === 'riscos_financeiros') {
+      // Uma linha por pessoa: o clone usa alguém do espaço que ainda não tem cálculo.
+      const livre = await banco.db.execute<{ id: string }>(sql`
+        select p.id from public.pessoas p
+        where p.espaco_id = ${cenario.espacoA}::uuid
+          and not exists (
+            select 1 from public.${sql.identifier(item.tabela)} r where r.espaco_id = p.espaco_id and r.pessoa_id = p.id
+          )
+        order by p.id limit 1
+      `)
+      dadosBaseA = { ...amostraA.dados, pessoa_id: livre.rows[0]!.id }
     } else if (item.tabela === 'contas_pagar') {
       dadosBaseA = { ...amostraA.dados, recorrencia_origem_id: null }
     } else if (item.tabela === 'pagamentos') {

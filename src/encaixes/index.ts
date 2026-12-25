@@ -13,6 +13,7 @@ import {
 } from '../blocos/nucleo/index.ts'
 import { ENCAIXES_PESSOAS } from '../blocos/pessoas/index.ts'
 import { ENCAIXES_PRESENCA } from '../blocos/presenca/index.ts'
+import { ENCAIXES_RETENCAO } from '../blocos/retencao/index.ts'
 import { criarEncaixeImplantacao } from '../implantacao/index.ts'
 import {
   MENSAGEM_ERRO_ENCAIXE,
@@ -44,6 +45,7 @@ export const ENCAIXES_PRODUCAO: readonly Encaixe[] = [
   ...ENCAIXES_DOCUMENTOS,
   ...ENCAIXES_PESSOAS,
   ...ENCAIXES_PRESENCA,
+  ...ENCAIXES_RETENCAO,
 ]
 
 export interface OpcoesExecutarHoje {

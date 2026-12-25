@@ -133,12 +133,42 @@ export interface ConfiguracaoComunicacaoPacote {
   readonly modelos?: readonly DefinicaoModeloMensagemPacote[]
 }
 
+// Pontos de cada sinal de afastamento e a soma que caracteriza risco alto (RET.2). Zero desliga o sinal.
+export interface PesosRetencaoPacote {
+  readonly quedaFrequencia: number
+  readonly faltasSeguidas: number
+  readonly faltasMesmoDia: number
+  readonly semPresenca: number
+  readonly atrasoPagamento: number
+}
+
+// A partir de quanto cada sinal conta. Os limites são incluídos, salvo o de atraso.
+export interface LimitesRetencaoPacote {
+  // Pontos percentuais abaixo da média dos três meses anteriores.
+  readonly quedaPontosPercentuais: number
+  // Ausências no mês para a queda contar: uma só não basta para quem tem poucos compromissos.
+  readonly quedaAusenciasMinimas: number
+  readonly faltasSeguidas: number
+  // Faltas seguidas no mesmo dia da semana.
+  readonly faltasMesmoDia: number
+  readonly diasSemPresenca: number
+  // Dias completos de atraso que ainda não contam: 15 alerta a partir do 16º.
+  readonly diasAtrasoPagamento: number
+}
+
+export interface ConfiguracaoRetencaoPacote {
+  readonly limites: LimitesRetencaoPacote
+  readonly pesos: PesosRetencaoPacote
+  readonly pontosRiscoAlto: number
+}
+
 export type ConfiguracaoBlocos = Partial<
   Omit<Record<BlocoId, Readonly<Record<string, unknown>>>, 'pessoas' | 'dinheiro'>
 > & {
   readonly pessoas?: ConfiguracaoPessoasPacote
   readonly dinheiro?: ConfiguracaoDinheiroPacote
   readonly comunicacao?: ConfiguracaoComunicacaoPacote
+  readonly retencao?: ConfiguracaoRetencaoPacote
 }
 
 export interface Pacote<Configuracao extends ConfiguracaoBlocos = ConfiguracaoBlocos> {

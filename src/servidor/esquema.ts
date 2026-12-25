@@ -49,3 +49,4 @@ export const contasPagar = criarTabelaContasPagar({ pessoa: pessoas, organizacao
 export const pagamentos = criarTabelaPagamentos(contasPagar)
 export const mensagens = criarTabelaMensagens(pessoas)
 export { conexoes } from '../blocos/integracoes/index.ts'
+export { riscos, riscosFinanceiros } from '../blocos/retencao/index.ts'

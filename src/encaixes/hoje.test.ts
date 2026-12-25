@@ -183,6 +183,7 @@ describe('motor de encaixes da tela Hoje com transação somente leitura e savep
       'presenca.pendentes',
       'presenca.completar_cadastro',
       'presenca.sem_registro',
+      'retencao.risco_afastamento',
     ])
     expect(resposta).toMatchObject({
       data: '2026-11-28',
@@ -198,6 +199,7 @@ describe('motor de encaixes da tela Hoje com transação somente leitura e savep
           id: 'presenca.pendentes',
           titulo: 'Chamada pendente',
         },
+        { id: 'retencao.risco_afastamento', titulo: 'Sinais de afastamento (1)' },
         {
           id: 'presenca.sem_registro',
           titulo: 'Aulas sem chamada',
@@ -292,7 +294,7 @@ describe('motor de encaixes da tela Hoje com transação somente leitura e savep
         encaixes: ENCAIXES_PRODUCAO,
       }),
     )
-    expect(respostaRahz.cartoes.map((c) => c.id)).toEqual(['presenca.pendentes', 'presenca.sem_registro'])
+    expect(respostaRahz.cartoes.map((c) => c.id)).toEqual(['presenca.pendentes', 'retencao.risco_afastamento', 'presenca.sem_registro'])
   })
 
   it('papeisExcluidos é opcional e não altera encaixes existentes sem o campo', async () => {
@@ -592,6 +594,7 @@ describe('rotas HTTP /api/hoje e /api/demo/hoje (NUC.6)', () => {
       cartoes: [
         { id: 'nucleo.implantacao', titulo: 'Implantação: 5 de 7' },
         { id: 'presenca.pendentes', titulo: 'Chamada pendente' },
+        { id: 'retencao.risco_afastamento', titulo: 'Sinais de afastamento (1)' },
         { id: 'documentos.aceites_pendentes', titulo: 'Consentimentos pendentes' },
         { id: 'presenca.sem_registro', titulo: 'Aulas sem chamada' },
         { id: 'nucleo.instalar_app', titulo: 'Instalar o app no celular' },
