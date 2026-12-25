@@ -75,6 +75,7 @@ const TelaOfertasPreguicosa = lazy(() => import('./ofertas'))
 const TelaCategoriasPreguicosa = lazy(() => import('./categorias'))
 const TelaContasPagarPreguicosa = lazy(() => import('./contas-pagar'))
 const TelaPainelFinanceiroPreguicosa = lazy(() => import('./painel-financeiro'))
+const TelaPainelClientesPreguicosa = lazy(() => import('./painel-clientes'))
 const TelaDescontosPreguicosa = lazy(() => import('./descontos'))
 const TelaFeriasEPausasPreguicosa = lazy(() => import('./ferias-e-pausas'))
 const TelaCobrancasPreguicosa = lazy(() => import('./cobrancas'))
@@ -134,8 +135,8 @@ const ContextoEspacoWeb = createContext<ValorContextoEspacoWeb>({
 })
 
 export type DefinicaoNomeTela =
-  | { label: string; termoLabel?: undefined; termoPlural?: undefined }
-  | { termoLabel: TermoChave; termoPlural?: boolean; label?: undefined }
+  | { label: string; termoLabel?: undefined; termoPlural?: undefined; termoPrefixo?: undefined }
+  | { termoLabel: TermoChave; termoPlural?: boolean; termoPrefixo?: string; label?: undefined }
 
 // Rotas fixas autenticadas fora de ROTAS_BLOCOS; o teste de cobertura falha se uma nova rota ficar sem nome.
 export const NOMES_TELAS_FIXAS: Readonly<Record<string, DefinicaoNomeTela>> = {
@@ -163,7 +164,7 @@ export const NOMES_TELAS_POR_ROTA: Readonly<Record<string, DefinicaoNomeTela>> =
     ROTAS_BLOCOS.map((rota) => [
       rota.caminho,
       rota.termoLabel
-        ? { termoLabel: rota.termoLabel, termoPlural: rota.termoPlural }
+        ? { termoLabel: rota.termoLabel, termoPlural: rota.termoPlural, termoPrefixo: rota.termoPrefixo }
         : { label: rota.label },
     ]),
   ),
@@ -1213,6 +1214,31 @@ function PaginaPainelFinanceiro() {
   )
 }
 
+function PaginaPainelClientes() {
+  return (
+    <RotaAutenticada>
+      <ConteudoComEspaco papelMinimo="dono">
+        {({ espaco }) => (
+          <GuardaBloco espaco={espaco} bloco="pessoas">
+            <Suspense
+              fallback={
+                <Card aria-busy="true" aria-label="Carregando painel">
+                  <CardContent className="flex flex-col gap-3 pt-6">
+                    <div className="h-7 w-44 max-w-full animate-pulse rounded bg-muted" />
+                    <div className="h-24 w-full animate-pulse rounded bg-muted" />
+                  </CardContent>
+                </Card>
+              }
+            >
+              <TelaPainelClientesPreguicosa key={espaco.id} espaco={espaco} />
+            </Suspense>
+          </GuardaBloco>
+        )}
+      </ConteudoComEspaco>
+    </RotaAutenticada>
+  )
+}
+
 function PaginaFeriasEPausas() {
   return (
     <RotaAutenticada>
@@ -1987,6 +2013,7 @@ const componentesBlocos = {
   categorias: PaginaCategorias,
   'contas-pagar': PaginaContasPagar,
   'painel-financeiro': PaginaPainelFinanceiro,
+  'painel-clientes': PaginaPainelClientes,
   cobrancas: PaginaCobrancas,
   'cobrancas-lembretes': PaginaCobrancasLembretes,
   'ferias-e-pausas': PaginaFeriasEPausas,

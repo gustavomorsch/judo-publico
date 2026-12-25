@@ -4,6 +4,12 @@ export { PASSOS_IMPLANTACAO_PESSOAS } from './config.ts'
 export { DESCRITOR_EVENTOS_PESSOAS } from './descrever-eventos.ts'
 export { ENCAIXES_PESSOAS } from './encaixes.ts'
 export { INDICADORES_PESSOAS } from './indicadores.ts'
+export {
+  listarGruposAtivosDasPessoasNoBanco,
+  listarMovimentacoesNoBanco,
+  type EntradaBanco,
+  type SaidaBanco,
+} from './movimentacoes.ts'
 export type {
   ContextoFiltroSqlPessoas,
   ContextoProjecaoSqlPessoas,

@@ -174,7 +174,7 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
     banco = undefined
   })
 
-  it('CA1: GET /api/indicadores do mês como dono devolve os 7 indicadores com nome pelo dicionário, valor, unidade e sentidoBom', async () => {
+  it('CA1: GET /api/indicadores do mês como dono devolve os 10 indicadores com nome pelo dicionário, valor, unidade e sentidoBom', async () => {
     banco = await prepararBanco()
     await semearEspacosDemo(banco.db)
 
@@ -195,7 +195,7 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
     expect(corpo.fim).toBe('2026-12-31')
     expect(corpo.dataReferencia).toBe('2026-12-15')
     expect(corpo.fuso).toBe('America/Sao_Paulo')
-    expect(corpo.indicadores).toHaveLength(7)
+    expect(corpo.indicadores).toHaveLength(10)
 
     expect(
       corpo.indicadores.map((item) => ({
@@ -216,6 +216,18 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
         nome: 'Alunos ativos',
         unidade: 'numero',
         sentidoBom: 'subir',
+      },
+      {
+        id: 'pessoas.entradas',
+        nome: 'Entradas de alunos',
+        unidade: 'numero',
+        sentidoBom: 'subir',
+      },
+      {
+        id: 'pessoas.saidas',
+        nome: 'Saídas de alunos',
+        unidade: 'numero',
+        sentidoBom: 'descer',
       },
       {
         id: 'presenca.compromissos_com_presenca',
@@ -246,6 +258,12 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
         nome: 'Pagos até o vencimento',
         unidade: 'percentual',
         sentidoBom: 'subir',
+      },
+      {
+        id: 'retencao.em_risco',
+        nome: 'Alunos em risco',
+        unidade: 'numero',
+        sentidoBom: 'descer',
       },
     ])
 
@@ -545,8 +563,11 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
 
     expect(ids).toEqual([
       'pessoas.clientes_ativos',
+      'pessoas.entradas',
+      'pessoas.saidas',
       'presenca.compromissos_com_presenca',
       'presenca.frequencia_media',
+      'retencao.em_risco',
     ])
     expect(ids.some((id) => id.startsWith('dinheiro.'))).toBe(false)
     expect(ids).not.toContain('gestao.clientes_ativos_em_dia')
@@ -606,7 +627,7 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
     expect(resposta.status).toBe(200)
     const corpo = (await resposta.json()) as RespostaIndicadoresDto
 
-    expect(corpo.indicadores).toHaveLength(8)
+    expect(corpo.indicadores).toHaveLength(11)
     const exemplo = corpo.indicadores.find((i) => i.id === 'exemplo.total_locais')
     expect(exemplo).toEqual({
       id: 'exemplo.total_locais',

@@ -6,7 +6,7 @@ import { obterConfiguracaoRetencaoPacote, obterPacote } from '../../pacotes/inde
 import type { TransacaoNodePg } from '../../servidor/transacao.ts'
 import { listarCompromissosRealizadosNoBanco } from '../agenda/index.ts'
 import { obterReferenciasEmAtrasoNoBanco } from '../dinheiro/index.ts'
-import { gerarId, lerConfiguracaoEspacoNoBanco } from '../nucleo/index.ts'
+import { gerarId, lerConfiguracaoEspacoNoBanco, type PapelMembro } from '../nucleo/index.ts'
 import { diaNoFuso, listarPessoasDosVinculosSistemaNoBanco } from '../pessoas/index.ts'
 import {
   calcularSinaisFrequencia,
@@ -189,7 +189,7 @@ export interface RiscoAltoBanco {
 export async function listarRiscosAltosNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,
-  opcoes: { pontosRiscoAlto: number; verPagamentos: boolean; limite: number },
+  opcoes: { pontosRiscoAlto: number; verPagamentos: boolean; limite?: number },
 ): Promise<{ total: number; itens: RiscoAltoBanco[] }> {
   const pontos = opcoes.verPagamentos
     ? sql<number>`(${riscos.pontos} + coalesce(${riscosFinanceiros.pontos}, 0))`
@@ -209,10 +209,11 @@ export async function listarRiscosAltosNoBanco(
       and(eq(riscosFinanceiros.espacoId, riscos.espacoId), eq(riscosFinanceiros.pessoaId, riscos.pessoaId)),
     )
   }
-  const linhas = await consulta
+  consulta
     .where(and(eq(riscos.espacoId, espacoId), sql`${pontos} >= ${opcoes.pontosRiscoAlto}`))
     .orderBy(desc(pontos), riscos.pessoaId)
-    .limit(opcoes.limite)
+  if (opcoes.limite !== undefined) consulta.limit(opcoes.limite)
+  const linhas = await consulta
 
   return {
     total: linhas[0]?.total ?? 0,
@@ -220,5 +221,44 @@ export async function listarRiscosAltosNoBanco(
       pessoaId: linha.pessoaId,
       sinais: [...linha.sinais, ...((linha.sinaisFinanceiros as SinalFinanceiro[] | null) ?? [])],
     })),
+  }
+}
+
+// Quem está em risco alto para esta sessão. É a única regra: o Hoje e o painel de clientes (GES.3) leem daqui,
+// para os dois números nunca divergirem. Devolve null quando o recurso não vale para o espaço.
+export async function consultarRiscosAltosNoBanco(
+  tx: TransacaoNodePg,
+  sessao: { espacoId: string; papel: PapelMembro; blocosLigados: readonly string[] },
+  limite?: number,
+): Promise<{ total: number; itens: RiscoAltoBanco[] } | null> {
+  if (!sessao.blocosLigados.includes('presenca')) return null
+  const { pacoteId } = await lerConfiguracaoEspacoNoBanco(tx, sessao.espacoId)
+  const configuracao = obterConfiguracaoRetencaoPacote(obterPacote(pacoteId))
+  if (!configuracao) return null
+  return listarRiscosAltosNoBanco(tx, sessao.espacoId, {
+    pontosRiscoAlto: configuracao.pontosRiscoAlto,
+    verPagamentos: sessao.papel !== 'equipe' && sessao.blocosLigados.includes('dinheiro'),
+    limite,
+  })
+}
+
+// A rotina é diária e as novas tentativas somam menos de 3 horas: passou disso, o cálculo do dia não rodou.
+export const HORAS_CALCULO_VALIDO = 27
+
+// Momento do último cálculo do espaço. Sem nenhuma linha gravada, a rotina ainda não rodou.
+export async function obterUltimoCalculoRiscosNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  agora: Date,
+): Promise<{ calculadoEm: string; desatualizado: boolean } | null> {
+  const [linha] = await tx
+    .select({ ultimo: sql<string | Date | null>`max(${riscos.calculadoEm})` })
+    .from(riscos)
+    .where(eq(riscos.espacoId, espacoId))
+  if (!linha?.ultimo) return null
+  const calculadoEm = new Date(linha.ultimo)
+  return {
+    calculadoEm: calculadoEm.toISOString(),
+    desatualizado: agora.getTime() - calculadoEm.getTime() > HORAS_CALCULO_VALIDO * 60 * 60 * 1000,
   }
 }

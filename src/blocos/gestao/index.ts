@@ -1,4 +1,5 @@
 export { INDICADORES_GESTAO } from './indicadores.ts'
+export { obterPainelClientes } from './painel-clientes.ts'
 export {
   criarRotasGestao,
   criarRotasPainel,
