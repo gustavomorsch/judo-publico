@@ -2,7 +2,7 @@
 
 - **Data:** 2026-12-24
 - **Card:** AUT.2 (`t_886348ac`), bloco `automacoes`
-- **Status:** Implementado localmente, aguardando revisão independente
+- **Status:** Implementado localmente, corrigido após a 1ª revisão, aguardando a 2ª revisão independente
 - **Superfície sensível:** migrations `0121` e `0122` (tabelas, RLS, gatilhos em `tarefas` e `pessoas`), rotina de hora em hora, ações entre blocos, permissões de `app_sistema`
 - **Relacionadas:** FUN.8 (agendador e `tarefas`), NUC.1 (`eventos`), AUT.1 (`2026-12-18-registro-das-rotinas.md`), COM.2 (`2026-12-17-envio-assistido.md`)
 
@@ -20,7 +20,7 @@
 ### 2.2 Caminho de um acontecimento
 
 1. A rotina `automacoes.despachar_receitas` cria uma tarefa por espaço e por hora.
-2. O despachante trava as receitas ligadas, lê os eventos novos e cria, na mesma transação, a execução `agendada` e a tarefa `automacoes.executar_receita`, marcada para `executar_em`.
+2. O despachante trava as receitas ligadas, lê os eventos novos e cria, na mesma transação, a execução `agendada` e a tarefa `automacoes.executar_receita`, marcada para `executar_em` ou para agora, o que for mais tarde. A fila atende primeiro o mais antigo, e um evento passado não pode furar a vez dos outros espaços.
 3. A tarefa trava a execução, confere se a receita segue ligada, avalia a condição e roda a ação. A ação e a situação `executada` ficam na mesma transação.
 
 | Situação | Quando |
@@ -43,13 +43,14 @@
 ### 2.4 Falhas
 
 - **Dois despachantes:** o segundo espera a trava do primeiro e não encontra nada novo.
+- **Erro no despacho de uma receita** (por exemplo, em `alvos()`, inclusive erro de SQL): cada receita roda no seu savepoint, e as outras seguem criando execuções. A que falhou ganha uma tarefa só dela, do mesmo tipo do despacho, com a chave da receita em `chave_idempotencia` e em `dados`, mais o código do erro. Essa tarefa segue as quatro tentativas da FUN.8 e aparece no registro da AUT.1. O despacho de cada hora continua tentando a receita, mas não abre outra tarefa enquanto houver uma com tentativa pela frente.
 - **Queda entre criar e agir:** a tarefa já existe; a recuperação da FUN.8 a retoma depois de 15 minutos.
 - **Erro no meio da ação:** o savepoint desfaz o que ela gravou. Por isso a ação só pode gravar no banco; saída para fora é outra tarefa, com chave própria.
-- **Desistência:** um gatilho em `tarefas` marca a execução como `falhou`, inclusive quando a desistência vem da recuperação de tarefa interrompida, que não passa pelo executor. "Tentar de novo" (AUT.1) a devolve a `agendada`.
+- **Desistência:** um gatilho em `tarefas` marca a execução como `falhou`, inclusive quando a desistência vem da recuperação de tarefa interrompida, que não passa pelo executor. "Tentar de novo" (AUT.1) a devolve a `agendada`. O gatilho roda dentro da reserva da fila, que é de todos os espaços, por isso ignora um `execucaoId` inválido em vez de lançar erro.
 
 ### 2.5 Acesso e dados pessoais
 
-- A equipe não lê `receitas` nem `execucoes`: a execução pode apontar para evento de dinheiro que ela não vê. Como a equipe lê `tarefas`, a tarefa leva só o ID da execução.
+- A equipe não lê `receitas` nem `execucoes`: a execução pode apontar para evento de dinheiro que ela não vê. Como a equipe lê `tarefas`, a tarefa da execução leva só o ID dela. A tarefa de repetição leva a chave da receita e o código do erro: a equipe pode ver que uma receita falhou, sem saber para quem.
 - Dono e rahz leem as duas e ajustam `ligada`, `modo` e `parametros`. Ninguém do app grava execução nem apaga.
 - `app_sistema` atualiza só `receitas.cursor_em` e, em `execucoes`, `situacao`, `resultado` e `concluida_em`.
 - `resultado` só aceita UUID ou código em maiúsculas; qualquer outro valor derruba a tarefa com `RESULTADO_INVALIDO`.
@@ -69,7 +70,7 @@
 | 4. Espera até as 9h do dia seguinte | "CA4" (relógio simulado e virada do dia) e o teste com fuso de Manaus |
 | 5. Condição falsa fica ignorada com motivo | "CA5" |
 
-Isolamento em `tests/isolamento/receitas.test.ts` e no motor genérico. Rotas em `rotas-demo.test.ts`.
+Falha isolada por receita, limite de 24 horas do cursor, ordem da fila e tarefa com dados inválidos também têm teste no mesmo arquivo. Isolamento em `tests/isolamento/receitas.test.ts` e no motor genérico. Rotas em `rotas-demo.test.ts`.
 
 ## 4. Decisões para o Gustavo
 
@@ -77,7 +78,7 @@ Isolamento em `tests/isolamento/receitas.test.ts` e no motor genérico. Rotas em
 2. **A condição é avaliada na hora de agir**, depois da espera, com os dados daquele momento (quem pagou nesse meio tempo não recebe cobrança). Uma execução com condição falsa só aparece como ignorada quando a espera termina.
 3. **A aprovação também é pedida depois da espera**, e só para o que passou na condição. Receita nova nasce desligada e no modo `aprovacao`.
 4. **Segunda reserva na rodada do agendador:** sem ela, uma receita sem espera só agiria na rodada seguinte, uma hora depois. O total por rodada continua em 50 tarefas.
-5. **O limite de 50 tarefas por rodada é de todos os espaços juntos**, e esta rotina soma uma tarefa por espaço por hora. Com dezenas de espaços o limite precisa ser revisto. Cada despacho cria até 50 execuções por espaço; o resto fica para a hora seguinte. No gatilho de horário, o que não couber até as 22h do dia se perde.
+5. **O limite de 50 tarefas por rodada é de todos os espaços juntos**, e esta rotina soma uma tarefa por espaço por hora. Com dezenas de espaços o limite precisa ser revisto. Cada despacho cria até 50 execuções por espaço; o resto fica para a hora seguinte. No gatilho de horário, o que não couber até as 22h do dia se perde, e o mesmo vale para uma receita que falhe até o fim do dia.
 6. **A rotina aparece para o dono** em Configurações > Automações como "Verificar automações", mesmo sem receita ligada.
 
 ## 5. Limitações

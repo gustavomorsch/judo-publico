@@ -6,6 +6,8 @@ import {
   lerConfiguracaoEspacoNoBanco,
   listarEventosPorTiposNoBanco,
   obterEventoNoBanco,
+  sanitizarCodigoErroTarefa,
+  tarefas,
   type Evento,
   type ExecutorTarefa,
   type RotinaAgendada,
@@ -157,11 +159,69 @@ async function buscarAlvosDoHorario(
   return encontrados.filter((item) => !jaCriadas.has(item.chave)).slice(0, limite)
 }
 
+async function despacharReceita(
+  ctx: ContextoReceita,
+  receita: Receita,
+  definicao: DefinicaoReceita,
+  limite: number,
+): Promise<number> {
+  const { tx, espacoId, fuso, agora } = ctx
+  const gatilhos = definicao.gatilho.tipo === 'evento'
+    ? await buscarEventosNovos(ctx, receita, definicao.gatilho.eventos, limite)
+    : await buscarAlvosDoHorario(ctx, receita, definicao.gatilho, limite)
+  if (gatilhos.length === 0) return 0
+
+  const novas = await tx.insert(execucoes).values(gatilhos.map((gatilho) => ({
+    espacoId,
+    receitaId: receita.id,
+    gatilhoTipo: gatilho.tipo,
+    gatilhoId: gatilho.id,
+    chaveIdempotencia: gatilho.chave,
+    executarEm: calcularExecutarEm(sql`${gatilho.ocorridoEm}::timestamptz`, definicao.espera, fuso),
+    criadoEm: sql`clock_timestamp()`,
+  }))).onConflictDoNothing({
+    target: [execucoes.espacoId, execucoes.receitaId, execucoes.chaveIdempotencia],
+  }).returning({ id: execucoes.id, executarEm: execucoes.executarEm })
+
+  // Execução e tarefa nascem na mesma transação: uma queda não deixa execução sem quem a rode.
+  for (const nova of novas) {
+    await enfileirarTarefaNoBanco(tx, espacoId, {
+      tipo: TIPO_TAREFA_EXECUTAR_RECEITA,
+      chaveIdempotencia: `${TIPO_TAREFA_EXECUTAR_RECEITA}:${nova.id}`,
+      // tarefas é legível pela equipe: só o ID da execução, que ela não lê.
+      dados: { execucaoId: nova.id },
+      // A fila atende primeiro o mais antigo: um evento passado não pode furar a vez dos outros espaços.
+      proximaTentativaEm: nova.executarEm > agora ? nova.executarEm : agora,
+    }, agora)
+  }
+  return novas.length
+}
+
+// A falha de uma receita vira uma tarefa só dela, com a chave dela. É essa tarefa que tenta de novo e que
+// leva o erro ao registro das rotinas (AUT.1). Enquanto houver uma aberta, a falha de cada hora não cria outra.
+async function enfileirarRepeticaoDaReceita(ctx: ContextoReceita, chave: string, erro: unknown): Promise<void> {
+  const { tx, espacoId, agora } = ctx
+  const [aberta] = await tx.select({ id: tarefas.id }).from(tarefas).where(and(
+    eq(tarefas.espacoId, espacoId),
+    eq(tarefas.tipo, TIPO_TAREFA_DESPACHAR_RECEITAS),
+    inArray(tarefas.situacao, ['pendente', 'rodando', 'falhou']),
+    sql`${tarefas.dados} ->> 'receita' = ${chave}`,
+  )).limit(1)
+  if (aberta) return
+  await enfileirarTarefaNoBanco(tx, espacoId, {
+    tipo: TIPO_TAREFA_DESPACHAR_RECEITAS,
+    chaveIdempotencia: `${TIPO_TAREFA_DESPACHAR_RECEITAS}:${chave}:${agora.toISOString()}`,
+    dados: { receita: chave, motivo: sanitizarCodigoErroTarefa(erro) },
+  }, agora)
+}
+
 export async function despacharReceitasNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,
   definicoes: readonly DefinicaoReceita[],
   agora: Date,
+  // Na repetição de uma receita só, o erro sobe para a tarefa dela falhar e ser tentada de novo.
+  repeticao = false,
 ): Promise<{ criadas: number }> {
   if (definicoes.length === 0) return { criadas: 0 }
   // A trava faz um segundo despachante esperar o primeiro; a UNIQUE continua sendo a garantia final.
@@ -182,34 +242,17 @@ export async function despacharReceitasNoBanco(
     if (restante <= 0) break
     const definicao = definicoes.find((item) => item.chave === receita.chave)!
     const ctx: ContextoReceita = { tx, espacoId, fuso, agora, parametros: receita.parametros }
-    const gatilhos = definicao.gatilho.tipo === 'evento'
-      ? await buscarEventosNovos(ctx, receita, definicao.gatilho.eventos, restante)
-      : await buscarAlvosDoHorario(ctx, receita, definicao.gatilho, restante)
-    if (gatilhos.length === 0) continue
-
-    const novas = await tx.insert(execucoes).values(gatilhos.map((gatilho) => ({
-      espacoId,
-      receitaId: receita.id,
-      gatilhoTipo: gatilho.tipo,
-      gatilhoId: gatilho.id,
-      chaveIdempotencia: gatilho.chave,
-      executarEm: calcularExecutarEm(sql`${gatilho.ocorridoEm}::timestamptz`, definicao.espera, fuso),
-      criadoEm: sql`clock_timestamp()`,
-    }))).onConflictDoNothing({
-      target: [execucoes.espacoId, execucoes.receitaId, execucoes.chaveIdempotencia],
-    }).returning({ id: execucoes.id, executarEm: execucoes.executarEm })
-
-    // Execução e tarefa nascem na mesma transação: uma queda não deixa execução sem quem a rode.
-    for (const nova of novas) {
-      await enfileirarTarefaNoBanco(tx, espacoId, {
-        tipo: TIPO_TAREFA_EXECUTAR_RECEITA,
-        chaveIdempotencia: `${TIPO_TAREFA_EXECUTAR_RECEITA}:${nova.id}`,
-        // tarefas é legível pela equipe: só o ID da execução, que ela não lê.
-        dados: { execucaoId: nova.id },
-        proximaTentativaEm: nova.executarEm,
-      }, agora)
+    // Cada receita no seu savepoint: o erro de uma, inclusive de SQL, não desfaz nem impede as outras.
+    await tx.execute(sql`savepoint despacho_receita`)
+    try {
+      criadas += await despacharReceita(ctx, receita, definicao, restante)
+      await tx.execute(sql`release savepoint despacho_receita`)
+    } catch (erro) {
+      await tx.execute(sql`rollback to savepoint despacho_receita`)
+      await tx.execute(sql`release savepoint despacho_receita`)
+      if (repeticao) throw erro
+      await enfileirarRepeticaoDaReceita(ctx, receita.chave, erro)
     }
-    criadas += novas.length
   }
   return { criadas }
 }
@@ -280,7 +323,10 @@ export function criarExecutoresReceitas(
 ): Readonly<Record<string, ExecutorTarefa>> {
   return {
     [TIPO_TAREFA_DESPACHAR_RECEITAS]: async ({ tx, tarefa, agora }) => {
-      await despacharReceitasNoBanco(tx, tarefa.espacoId, definicoes, agora)
+      const chave = tarefa.dados.receita
+      await (typeof chave === 'string'
+        ? despacharReceitasNoBanco(tx, tarefa.espacoId, definicoes.filter((item) => item.chave === chave), agora, true)
+        : despacharReceitasNoBanco(tx, tarefa.espacoId, definicoes, agora))
     },
     [TIPO_TAREFA_EXECUTAR_RECEITA]: async ({ tx, tarefa, agora }) => {
       const execucaoId = tarefa.dados.execucaoId

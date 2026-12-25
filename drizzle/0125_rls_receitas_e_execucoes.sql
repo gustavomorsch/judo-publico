@@ -133,20 +133,26 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_execucao text := NEW.dados ->> 'execucaoId';
 BEGIN
+  -- Este gatilho roda dentro da reserva da fila, que é de todos os espaços: um ID inválido não pode lançar erro.
+  IF v_execucao IS NULL OR v_execucao !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN
+    RETURN NULL;
+  END IF;
   IF NEW.situacao = 'desistiu' THEN
     UPDATE public.execucoes
     SET situacao = 'falhou',
         resultado = pg_catalog.jsonb_build_object('motivo', COALESCE(NEW.ultimo_erro, 'ERRO_DESCONHECIDO')),
         concluida_em = COALESCE(NEW.concluida_em, pg_catalog.now())
     WHERE espaco_id = NEW.espaco_id
-      AND id = (NEW.dados ->> 'execucaoId')::uuid
+      AND id = v_execucao::uuid
       AND situacao = 'agendada';
   ELSE
     UPDATE public.execucoes
     SET situacao = 'agendada', resultado = '{}'::jsonb, concluida_em = NULL
     WHERE espaco_id = NEW.espaco_id
-      AND id = (NEW.dados ->> 'execucaoId')::uuid
+      AND id = v_execucao::uuid
       AND situacao = 'falhou';
   END IF;
   RETURN NULL;

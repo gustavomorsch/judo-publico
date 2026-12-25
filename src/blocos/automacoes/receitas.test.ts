@@ -23,6 +23,7 @@ import {
   TIPO_EVENTO_TESTE_AUTOMACOES,
   TIPO_TAREFA_DESPACHAR_RECEITAS,
   TIPO_TAREFA_EXECUTAR_RECEITA,
+  type ContextoReceita,
   type DefinicaoReceita,
 } from './index.ts'
 
@@ -253,6 +254,145 @@ describe('AUT.2: motor de receitas', () => {
     expect(lista[1]!.gatilhoId).toBe(atrasado)
     expect(acao).toHaveBeenCalledTimes(2)
     expect(await cursor()).toEqual(brt('2026-03-02', '09:30'))
+  })
+
+  it('a leitura volta 24 horas a partir do cursor: 23h59 entra, 24h01 não', async () => {
+    const { definicao } = criarReceita()
+    await ligar()
+    await gerarEvento(brt('2026-03-03', '10:00'))
+    expect(await despachar(brt('2026-03-03', '10:30'), definicao)).toEqual({ criadas: 1 })
+
+    const dentro = await gerarEvento(brt('2026-03-02', '10:01'))
+    await gerarEvento(brt('2026-03-02', '09:59'))
+    expect(await despachar(brt('2026-03-03', '11:00'), definicao)).toEqual({ criadas: 1 })
+    expect((await listar()).at(-1)!.gatilhoId).toBe(dentro)
+  })
+
+  it.each([
+    ['erro no código de alvos()', async () => { throw new ErroTarefaCodigo('ALVOS_PROVA') }, 'ALVOS_PROVA'],
+    ['erro de SQL dentro de alvos()', async ({ tx }) => {
+      await tx.execute(sql`select 1 / 0`)
+      return []
+    }, '22012'],
+  ] satisfies Array<[string, (ctx: ContextoReceita) => Promise<string[]>, string]>)(
+    '%s não impede as outras receitas, aparece no registro com a chave e é tentado de novo',
+    async (_nome, falhar, codigo) => {
+      let quebrada = true
+      const boa = criarReceita()
+      const ruim = criarReceita({
+        chave: 'prova.quebrada',
+        gatilho: { tipo: 'horario', hora: 9, alvos: async (ctx) => (quebrada ? falhar(ctx) : [DEMO_IDS.maeA]) },
+      })
+      await ligar()
+      await ligar('automatico', 'prova.quebrada')
+      const repeticoes = () => banco.db.select().from(tarefas)
+        .where(sql`${tarefas.dados} ->> 'receita' = 'prova.quebrada'`).orderBy(asc(tarefas.criadoEm))
+
+      // A receita que começa muda a cada hora: em duas rodadas seguidas a quebrada vem antes e depois da boa.
+      await gerarEvento(brt('2026-03-02', '09:20'))
+      await rodar(brt('2026-03-02', '10:00'), boa.definicao, ruim.definicao)
+      expect(boa.acao).toHaveBeenCalledTimes(1)
+      expect(await repeticoes()).toMatchObject([{
+        espacoId: ESPACO, tipo: TIPO_TAREFA_DESPACHAR_RECEITAS, situacao: 'falhou', tentativas: 1, ultimoErro: codigo,
+        chaveIdempotencia: expect.stringContaining('prova.quebrada'), dados: { receita: 'prova.quebrada', motivo: codigo },
+      }])
+      await gerarEvento(brt('2026-03-02', '10:20'))
+      await rodar(brt('2026-03-02', '11:00'), boa.definicao, ruim.definicao)
+      expect(boa.acao).toHaveBeenCalledTimes(2)
+      // A falha da hora seguinte não abre outra tarefa enquanto a primeira ainda tem tentativa.
+      expect(await repeticoes()).toMatchObject([{ situacao: 'falhou', tentativas: 2 }])
+
+      // Sem conserto, as tentativas acabam e o registro fica em desistiu.
+      await rodar(brt('2026-03-02', '12:00'), boa.definicao, ruim.definicao)
+      await rodar(brt('2026-03-02', '14:00'), boa.definicao, ruim.definicao)
+      expect((await repeticoes())[0]).toMatchObject({ situacao: 'desistiu', tentativas: 4, ultimoErro: codigo })
+
+      quebrada = false
+      await rodar(brt('2026-03-02', '15:00'), boa.definicao, ruim.definicao)
+      expect(await listar('prova.quebrada')).toMatchObject([{ gatilhoId: DEMO_IDS.maeA, situacao: 'executada' }])
+      expect(ruim.acao).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('a repetição conclui sozinha a receita que falhou, sem esperar o próximo despacho', async () => {
+    let chamadas = 0
+    const { acao, definicao } = criarReceita({
+      gatilho: { tipo: 'horario', hora: 9, alvos: async () => {
+        chamadas += 1
+        if (chamadas === 1) throw new ErroTarefaCodigo('ALVOS_PROVA')
+        return [DEMO_IDS.maeA]
+      } },
+    })
+    await ligar()
+    await despachar(brt('2026-03-02', '10:00'), definicao)
+    expect(await listar()).toEqual([])
+
+    await executarRodadaAgendadorNoBanco(banco.db, {
+      gatilho: 'hora', agora: brt('2026-03-02', '10:05'), rotinas: [], executores: criarExecutoresReceitas([definicao]),
+    })
+    expect(await listar()).toMatchObject([{ situacao: 'executada' }])
+    expect(acao).toHaveBeenCalledTimes(1)
+    // A tarefa concluída ainda guarda o código da falha que a criou.
+    expect(await banco.db.select().from(tarefas).where(eq(tarefas.tipo, TIPO_TAREFA_DESPACHAR_RECEITAS)))
+      .toMatchObject([{ situacao: 'feita', dados: { receita: CHAVE, motivo: 'ALVOS_PROVA' } }])
+  })
+
+  it('execução de evento passado entra na fila com a hora do despacho e não fura a vez de outro espaço', async () => {
+    const { acao, definicao } = criarReceita()
+    await ligar()
+    await gerarEvento(brt('2026-03-02', '07:00'))
+    const agora = brt('2026-03-02', '10:00')
+    await despachar(agora, definicao)
+    const [execucao] = await listar()
+    expect(execucao!.executarEm).toEqual(brt('2026-03-02', '07:00'))
+    expect((await tarefaDe(execucao!.id)).proximaTentativaEm).toEqual(agora)
+
+    const outra = vi.fn(async () => undefined)
+    await banco.db.insert(tarefas).values({
+      espacoId: DEMO_IDS.espacoB, tipo: 'prova.outra', chaveIdempotencia: 'prova.outra', proximaTentativaEm: brt('2026-03-02', '09:00'),
+    })
+    await executarRodadaAgendadorNoBanco(banco.db, {
+      gatilho: 'hora', agora, limite: 1, rotinas: [],
+      executores: { ...criarExecutoresReceitas([definicao]), 'prova.outra': outra },
+    })
+    expect(outra).toHaveBeenCalledTimes(1)
+    expect(acao).not.toHaveBeenCalled()
+  })
+
+  it('execução já concluída não roda de novo se a tarefa voltar para a fila', async () => {
+    const { acao, definicao } = criarReceita()
+    await ligar()
+    await gerarEvento(brt('2026-03-02', '09:20'))
+    await rodar(brt('2026-03-02', '10:00'), definicao)
+    const [antes] = await listar()
+    const tarefa = await tarefaDe(antes!.id)
+    await banco.db.update(tarefas).set({ situacao: 'pendente', concluidaEm: null, proximaTentativaEm: brt('2026-03-02', '10:30') })
+      .where(eq(tarefas.id, tarefa.id))
+
+    await rodar(brt('2026-03-02', '11:00'), definicao)
+    expect((await tarefaDe(antes!.id)).situacao).toBe('feita')
+    expect(await listar()).toEqual([antes])
+    expect(acao).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([{ execucaoId: 'invalido' }, {}])('tarefa com dados inválidos (%j) não derruba a fila dos outros espaços', async (dados) => {
+    const outra = vi.fn(async () => undefined)
+    await banco.db.insert(tarefas).values([
+      {
+        espacoId: ESPACO, tipo: TIPO_TAREFA_EXECUTAR_RECEITA, chaveIdempotencia: 'prova.invalida', dados,
+        situacao: 'rodando', tentativas: 3, iniciadaEm: brt('2026-03-02', '09:00'), proximaTentativaEm: brt('2026-03-02', '09:00'),
+      },
+      { espacoId: DEMO_IDS.espacoB, tipo: 'prova.outra', chaveIdempotencia: 'prova.outra', proximaTentativaEm: brt('2026-03-02', '09:00') },
+    ])
+    await executarRodadaAgendadorNoBanco(banco.db, {
+      gatilho: 'hora', agora: brt('2026-03-02', '10:00'), rotinas: [], executores: { 'prova.outra': outra },
+    })
+    expect(outra).toHaveBeenCalledTimes(1)
+    const invalida = () => banco.db.select().from(tarefas).where(eq(tarefas.chaveIdempotencia, 'prova.invalida'))
+    expect(await invalida()).toMatchObject([{ situacao: 'desistiu', ultimoErro: 'EXECUCAO_INTERROMPIDA' }])
+    // O caminho de volta (tentar de novo) usa a mesma conversão.
+    await banco.db.update(tarefas).set({ situacao: 'pendente' }).where(eq(tarefas.chaveIdempotencia, 'prova.invalida'))
+    expect(await invalida()).toMatchObject([{ situacao: 'pendente' }])
   })
 
   it('queda entre criar a execução e rodar a ação: a tarefa interrompida é retomada e a ação roda uma vez', async () => {
