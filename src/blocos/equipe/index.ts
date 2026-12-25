@@ -31,5 +31,10 @@ export {
   type DadosEncerrarContratoEquipe,
 } from './validacao.ts'
 
-export { listarAlocacoes, salvarAlocacao } from './alocacoes.ts'
+export {
+  listarAlocacoes,
+  listarAlocacoesPessoaNoPeriodoNoBanco,
+  salvarAlocacao,
+  type AlocacaoPeriodoGrupoBanco,
+} from './alocacoes.ts'
 export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'

@@ -120,3 +120,11 @@ export {
 } from '../../lib/grupos.ts'
 
 export { gruposParaGravacaoImportacao } from './importacao.ts'
+export {
+  estaDisponivel,
+  estaDisponivelNoBanco,
+  MARGEM_DISPONIBILIDADE_MIN,
+  type AlocacaoDisponibilidade,
+  type ConsultarAlocacoesPessoaNoPeriodo,
+  type OpcoesEstaDisponivel,
+} from './disponibilidade.ts'
