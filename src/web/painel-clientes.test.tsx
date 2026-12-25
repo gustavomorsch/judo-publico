@@ -182,6 +182,19 @@ describe('Painel de clientes (GES.3)', () => {
     )
   })
 
+  it('o total do local mostra a ocupação sem link; cada turma continua com o seu, e "Em risco" do total abre a lista', async () => {
+    abrir([criarDto()])
+    const grupos = within(await screen.findByRole('table', { name: 'Sede' })).getAllByRole('rowgroup')
+    expect(within(grupos[1]!).getByRole('link')).toHaveAttribute('href', `/clientes?grupo=${AZUL.id}&situacao=ativos`)
+    expect(within(grupos[2]!).getByRole('link')).toHaveAttribute('href', `/clientes?grupo=${VERDE.id}&situacao=ativos`)
+    const total = within(grupos[3]!)
+    expect(total.getByRole('rowheader', { name: 'Total do local de aula' })).toBeVisible()
+    expect(total.getByText('15 de 20 (75%)')).toBeVisible()
+    expect(total.queryByRole('link')).not.toBeInTheDocument()
+    fireEvent.click(total.getByRole('button', { name: 'Em risco em Sede: 7' }))
+    expect(nomesDaLista()).toHaveLength(7)
+  })
+
   it('CA4: tocar em "Em risco: 7" abre os 7 com o sinal de cada um, e fechar devolve o foco', async () => {
     abrir([criarDto()])
     const botao = await screen.findByRole('button', { name: 'Em risco: 7' })
@@ -265,11 +278,13 @@ describe('Painel de clientes (GES.3)', () => {
       dicionario: {
         cliente: { singular: 'atleta', plural: 'atletas', genero: 'm' },
         grupo: { singular: 'equipe', plural: 'equipes', genero: 'f' },
+        local: { singular: 'unidade', plural: 'unidades', genero: 'f' },
       },
     })
     expect(await screen.findByRole('heading', { name: 'Painel de atletas', level: 1 })).toBeVisible()
-    expect(screen.getByRole('heading', { name: 'Por equipe e por local' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Por equipe e por unidade' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Troca de equipe: 1' })).toBeVisible()
+    expect(screen.getByRole('rowheader', { name: 'Total da unidade' })).toBeVisible()
     const menu = screen.getByRole('navigation', { name: 'Funções do espaço' })
     expect(within(menu).getByRole('link', { name: 'Painel de atletas' })).toHaveAttribute('href', '/painel/clientes')
     expect(within(menu).getByRole('link', { name: 'Painel' })).toHaveAttribute('href', '/painel/financeiro')

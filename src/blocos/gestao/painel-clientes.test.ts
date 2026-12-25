@@ -86,6 +86,8 @@ describe('GES.3: painel de clientes', () => {
     // Chega a 4 pontos só com o pagamento: é risco para o dono.
     await gravarRisco(banco, antigos[6]!, { frequencia: 2, pagamento: 2 })
     await gravarRisco(banco, antigos[7]!, { frequencia: 3 })
+    // Sem estatísticas depois da carga, o planejador escolhe planos lentos.
+    await banco.pglite.exec('analyze')
 
     const painel = await lerPainel()
     expect({

@@ -44,13 +44,14 @@ O card não define. A regra usada:
 7. **Nome no menu:** "Painel de alunos", ao lado do "Painel" (financeiro), que não mudou. Talvez valha renomear o outro para "Painel financeiro", em outro card.
 8. **A demonstração mostra 0 entradas e 0 saídas.** As matrículas do seed começam em fevereiro e nenhuma foi encerrada. O seed não foi alterado, porque outros testes dependem desses números. "Em risco" funciona na demonstração.
 9. **Dependências novas:** nenhuma. **Migration:** nenhuma.
+10. **O filtro de local em `/clientes` usa o local gravado na matrícula, não o local atual da turma.** Se a turma muda de local depois da matrícula, os dois divergem (caso reproduzido na revisão: 3 pessoas no painel e 0 na lista). Por isso o total do local no painel não tem link; cada turma mantém o seu. O filtro não foi alterado neste card: decidir se ele deve passar a usar o local atual da turma, em outro card.
 
 ## 4. Decisões técnicas
 
 - **Cada bloco entrega a sua consulta, e `gestao` só junta.** `pessoas/movimentacoes.ts` (entradas e saídas), `retencao` (`consultarRiscosAltosNoBanco` e `obterUltimoCalculoRiscosNoBanco`), `agenda` (`listarGrupos`) e `presenca` (`listarFrequenciaGrupos`).
 - **Em risco:** a consulta e o limite de pontos saíram do cartão do Hoje para `consultarRiscosAltosNoBanco`, usada pelo cartão (10 pessoas), pelo painel (todas) e pelo indicador. O comportamento do Hoje não mudou.
 - **Uma resposta só** (`GET /api/painel/clientes`, sem parâmetros) traz os números e as listas. O número tocado e a lista aberta não divergem, e nenhum dado de pessoa vai para o endereço.
-- **Onde cada número abre.** Ativos e ocupação abrem `/clientes` com os filtros que a PES.10 já aceita (`situacao=ativos`, `grupo`, `local`). Entradas, saídas e em risco abrem uma lista dentro do painel, porque a PES.10 não tem esses filtros. `src/web/clientes.tsx` não foi editado.
+- **Onde cada número abre.** Ativos e a ocupação de cada turma abrem `/clientes` com os filtros que a PES.10 já aceita (`situacao=ativos`, `grupo`). A ocupação do total do local é só texto (ver decisão 10). Entradas, saídas e em risco abrem uma lista dentro do painel, porque a PES.10 não tem esses filtros. `src/web/clientes.tsx` não foi editado.
 - **Turma sem limite de vagas** mostra "12 (sem limite de vagas)", sem percentual, e fica fora do percentual do local, com aviso na linha do total.
 - **Frequência do local** é a razão agregada (presenças sobre aulas), como na PRE.7, não a média das médias.
 - **Duas turmas:** a pessoa aparece nas duas linhas e conta uma vez no total do local e no topo.

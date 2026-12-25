@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { formatarDataHoraLocalBr } from '@/lib/automacoes'
 import { formatarDataIsoBr, formatarMesAnoExtenso } from '@/lib/dinheiro'
 import type { FuncaoTradutorTermos } from '@/lib/dicionario'
+import { flexaoGenero } from '@/lib/implantacao'
 import {
   formatarNumero,
   formatarOcupacao,
@@ -234,9 +235,9 @@ export default function TelaPainelClientes({ espaco }: { espaco: EspacoUsuario }
         {cabecalho}
         <Card className="min-w-0">
           <CardContent className="flex min-w-0 flex-col gap-4 pt-6">
-            <h2 className="text-lg font-semibold">Ainda não há {clientes} com matrícula ativa</h2>
+            <h2 className="text-lg font-semibold">Ainda não há {clientes} com {t('vinculo')} {flexaoGenero(t, 'vinculo', 'ativo', 'ativa')}</h2>
             <p className="text-sm text-muted-foreground">
-              Os números aparecem aqui depois da primeira matrícula.
+              Os números aparecem aqui depois {flexaoGenero(t, 'vinculo', 'do primeiro', 'da primeira')} {t('vinculo')}.
             </p>
             <Link
               to="/clientes/novo"
@@ -293,19 +294,24 @@ export default function TelaPainelClientes({ espaco }: { espaco: EspacoUsuario }
 
   const lista = selecao && montarLista(dados, selecao, t)
 
-  function celulas(linha: LinhaPainelClientesDto, filtro: Record<string, string>, gruposIds: string[]) {
+  function celulas(linha: LinhaPainelClientesDto, filtro: { grupo: string } | null, gruposIds: string[]) {
     const { ocupacao, emRisco } = linha
     return (
       <>
-        <td className="py-1 pr-2 align-top">
-          <Link
-            to="/clientes"
-            search={{ ...filtro, situacao: 'ativos' } as never}
-            aria-label={`Ocupação de ${linha.nome}: ${formatarOcupacao(ocupacao)}`}
-            className={CLASSE_NUMERO_TABELA}
-          >
-            {formatarOcupacao(ocupacao)}
-          </Link>
+        <td className={`${filtro ? 'py-1' : 'py-3.5'} pr-2 align-top wrap-anywhere`}>
+          {/* O total do local não abre lista: o filtro de local de /clientes usa o local gravado no vínculo, não o do grupo. */}
+          {filtro ? (
+            <Link
+              to="/clientes"
+              search={{ ...filtro, situacao: 'ativos' } as never}
+              aria-label={`Ocupação de ${linha.nome}: ${formatarOcupacao(ocupacao)}`}
+              className={CLASSE_NUMERO_TABELA}
+            >
+              {formatarOcupacao(ocupacao)}
+            </Link>
+          ) : (
+            formatarOcupacao(ocupacao)
+          )}
           {ocupacao.vagas && ocupacao.gruposSemCapacidade > 0 ? (
             <p className="text-xs text-muted-foreground wrap-anywhere">
               Fora da conta, sem limite de vagas: {ocupacao.gruposSemCapacidade}{' '}
@@ -396,7 +402,7 @@ export default function TelaPainelClientes({ espaco }: { espaco: EspacoUsuario }
         <section aria-labelledby="titulo-por-grupo" className="flex min-w-0 flex-col gap-4">
           <div className="flex min-w-0 flex-col gap-1">
             <h2 id="titulo-por-grupo" className="text-lg font-semibold wrap-anywhere">
-              Por {t('grupo')} e por local
+              Por {t('grupo')} e por {t('local')}
             </h2>
             <p className="text-sm text-muted-foreground wrap-anywhere">
               Quem participa de mais de um horário aparece em cada {t('grupo')}, mas conta uma vez em Ativos e em Em risco.
@@ -432,9 +438,9 @@ export default function TelaPainelClientes({ espaco }: { espaco: EspacoUsuario }
                     {local.gruposDoLocal.length > 1 ? (
                       <tbody className="border-t-2 border-border">
                         <tr>
-                          <th scope="rowgroup" colSpan={colunas} className="pt-2 font-semibold wrap-anywhere">Total do local</th>
+                          <th scope="rowgroup" colSpan={colunas} className="pt-2 font-semibold wrap-anywhere">Total {flexaoGenero(t, 'local', 'do', 'da')} {t('local')}</th>
                         </tr>
-                        <tr>{celulas(local, { local: local.id }, local.gruposDoLocal.map((g) => g.id))}</tr>
+                        <tr>{celulas(local, null, local.gruposDoLocal.map((g) => g.id))}</tr>
                       </tbody>
                     ) : null}
                   </table>
