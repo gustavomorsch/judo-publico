@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { TIPOS_LOCAL } from '../../lib/locais.ts'
-import { ehMotivoCancelamento, MOTIVO_REMARCADA } from '../../lib/agenda.ts'
+import { ehMotivoCancelamentoEscolhivel } from '../../lib/agenda.ts'
 import {
   ANO_MAX_CALENDARIO,
   ANO_MIN_CALENDARIO,
@@ -280,7 +280,7 @@ export const esquemaCancelarCompromisso = z
   .object({
     motivo: z
       .string()
-      .refine((valor) => ehMotivoCancelamento(valor) && valor !== MOTIVO_REMARCADA, 'Escolha um motivo válido.'),
+      .refine(ehMotivoCancelamentoEscolhivel, 'Escolha um motivo válido.'),
   })
   .strict()
 

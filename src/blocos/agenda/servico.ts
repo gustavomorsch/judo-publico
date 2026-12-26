@@ -11,6 +11,7 @@ import {
   organizacoes,
   vinculos,
 } from '../pessoas/index.ts'
+import { travarAgendaNoBanco } from './aplicar-calendario.ts'
 import {
   apagarCompromissosPrevistosFuturosNoBanco,
   gerarCompromissosNoBanco,
@@ -839,6 +840,8 @@ export async function encerrarGrupo(
 
   try {
     return await executar(contexto, async (tx) => {
+      // Antes de travar o grupo: a geração pega a trava da agenda e depois a do grupo (chave estrangeira).
+      await travarAgendaNoBanco(tx, contexto.espacoId)
       const encontrados = await tx
         .select({
           ...COLUNAS_GRUPO,

@@ -16,7 +16,7 @@ import {
 } from '../../servidor/transacao.ts'
 import { cancelarCompromisso, criarCompromissoExtra, remarcarCompromisso } from './acoes-compromisso.ts'
 import { apagarCompromissosPrevistosFuturosNoBanco, gerarCompromissosNoBanco, listarSemanaAgenda } from './compromissos.ts'
-import { compromissos, grupos } from './esquema.ts'
+import { compromissos, excecoesLocal, grupos } from './esquema.ts'
 
 const SEGREDO_TESTE = 'segredo-teste-agd5-cancelar-remarcar-com-mais-de-32-caracteres'
 const DONO_A: ContextoSessao = { usuarioId: DEMO_IDS.donoA, espacoId: DEMO_IDS.espacoA, papel: 'dono' }
@@ -290,6 +290,9 @@ describe('cancelar, remarcar e aula extra (AGD.5)', () => {
   it('a rotina diária e a regeração da turma não recriam nem apagam a aula cancelada nem a extra', async () => {
     banco = await prepararBanco()
     await semearEspacosDemo(banco.db)
+    // Sem o recesso de julho do seed, este grupo tem aulas em qualquer época do ano (AGD.9).
+    await banco.db.delete(excecoesLocal)
+    await gerarCompromissosNoBanco(banco.db, { espacoId: DEMO_IDS.espacoA })
     const executar = criarExecutor(banco)
     // Uma aula futura prevista da seed (gerada pela rotina para o grupo A).
     const [futura] = await banco.db

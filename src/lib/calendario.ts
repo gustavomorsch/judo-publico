@@ -45,6 +45,13 @@ export interface CalendarioDto {
   excecoes: ExcecaoLocalDto[]
 }
 
+// O que cadastrar um período fez com os compromissos já marcados (AGD.9).
+export interface EfeitoCriarExcecaoDto {
+  cancelados: number
+  // Já tinham presença registrada: nunca são cancelados.
+  comPresenca: number
+}
+
 // O calendário de um local tem os períodos dele e os que valem em todos os locais.
 export function excecoesDoLocal(
   excecoes: readonly ExcecaoLocalDto[],

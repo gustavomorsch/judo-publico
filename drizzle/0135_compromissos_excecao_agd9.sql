@@ -1,0 +1,6 @@
+ALTER TABLE "compromissos" DROP CONSTRAINT "compromissos_motivo_cancelamento_valido";--> statement-breakpoint
+ALTER TABLE "compromissos" ADD COLUMN "excecao_id" uuid;--> statement-breakpoint
+ALTER TABLE "compromissos" ADD CONSTRAINT "compromissos_espaco_excecao_fk" FOREIGN KEY ("espaco_id","excecao_id") REFERENCES "public"."excecoes_local"("espaco_id","id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "compromissos_espaco_excecao_idx" ON "compromissos" USING btree ("espaco_id","excecao_id") WHERE "compromissos"."excecao_id" is not null;--> statement-breakpoint
+ALTER TABLE "compromissos" ADD CONSTRAINT "compromissos_excecao_so_em_recesso" CHECK ("compromissos"."excecao_id" is null or ("compromissos"."motivo_cancelamento" is not null and "compromissos"."motivo_cancelamento" = 'recesso'));--> statement-breakpoint
+ALTER TABLE "compromissos" ADD CONSTRAINT "compromissos_motivo_cancelamento_valido" CHECK (("compromissos"."situacao" = 'cancelada' and "compromissos"."motivo_cancelamento" is not null and "compromissos"."motivo_cancelamento" in ('chuva', 'feriado', 'equipe_ausente', 'evento_parceiro', 'outro', 'remarcada', 'recesso')) or ("compromissos"."situacao" <> 'cancelada' and "compromissos"."motivo_cancelamento" is null));

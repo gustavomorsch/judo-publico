@@ -50,11 +50,16 @@ let estado: CalendarioDto
 let pedidos: { metodo: string; url: string; corpo: unknown }[]
 // Resposta forçada para a próxima chamada que casar com "MÉTODO caminho".
 let forcadas: Map<string, () => Response | Promise<Response>>
+// O que o servidor diz que mudou na agenda ao cadastrar e ao apagar um período.
+let efeito: { cancelados: number; comPresenca: number }
+let devolvidos: number
 
 beforeEach(() => {
   estado = calendarioBase()
   pedidos = []
   forcadas = new Map()
+  efeito = { cancelados: 0, comPresenca: 0 }
+  devolvidos = 0
   vi.stubGlobal('fetch', vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
     const url = String(entrada)
     const metodo = init?.method ?? 'GET'
@@ -78,13 +83,14 @@ beforeEach(() => {
       if (metodo === 'POST') {
         const criada = { ...corpo, id: `novo-${estado.excecoes.length}`, localNome: corpo.localId ? COLEGIO.nome : null }
         estado = { ...estado, excecoes: [...estado.excecoes, criada] }
-        return json({ excecao: criada }, 201)
+        return json({ excecao: criada, compromissos: efeito }, 201)
       }
       const data = caminho.split('/').at(-1)
       if (caminho.includes('/feriados-ignorados/')) {
         estado = { ...estado, feriados: estado.feriados.map((dia) => dia.data === data ? { ...dia, ignorado: metodo === 'PUT' } : dia) }
       } else if (metodo === 'DELETE') {
         estado = { ...estado, excecoes: estado.excecoes.filter((item) => item.id !== data) }
+        return json({ id: data, devolvidos })
       } else {
         estado = { ...estado, localizacao: corpo }
       }
@@ -182,6 +188,38 @@ describe('Configurações > Calendário (AGD.8)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar e apagar Recesso geral' }))
     expect(await screen.findByText('Período apagado.')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText(/Coincide com/)).not.toBeInTheDocument())
+  })
+
+  it.each([
+    [{ cancelados: 1, comPresenca: 1 }, 1,
+      'Período "Recesso" cadastrado. 1 aula cancelada.', '1 aula com chamada ficou fora do recesso',
+      'Período apagado. 1 aula voltou para a agenda.'],
+    [{ cancelados: 8, comPresenca: 2 }, 8,
+      'Período "Recesso" cadastrado. 8 aulas canceladas.', '2 aulas com chamada ficaram fora do recesso',
+      'Período apagado. 8 aulas voltaram para a agenda.'],
+  ])('AGD.9 CA4: ao cadastrar %j, diz o que mudou na agenda, e ao apagar, o que voltou', async (aoCadastrar, voltam, cadastrado, aviso, apagado) => {
+    efeito = aoCadastrar
+    devolvidos = voltam
+    abrir()
+    fireEvent.click(await screen.findByRole('button', { name: 'Novo período' }))
+    await waitFor(() => expect(screen.getByLabelText('Vale para')).toBeEnabled())
+    fireEvent.change(screen.getByLabelText('Descrição'), { target: { value: 'Recesso' } })
+    fireEvent.change(screen.getByLabelText('Início'), { target: { value: '2026-07-01' } })
+    fireEvent.change(screen.getByLabelText('Fim'), { target: { value: '2026-07-05' } })
+    // O aviso vem antes de salvar, e só para o tipo que cancela.
+    const antesDeSalvar = 'Ao salvar, as aulas previstas no período são canceladas, menos as que já têm chamada.'
+    expect(screen.getByText(antesDeSalvar)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'horario_especial' } })
+    expect(screen.queryByText(antesDeSalvar)).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'sem_aula' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar período' }))
+    expect(await screen.findByText(cadastrado)).toBeInTheDocument()
+    expect(screen.getByText(aviso)).toHaveAttribute('role', 'status')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Apagar Recesso' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar e apagar Recesso' }))
+    expect(await screen.findByText(apagado)).toBeInTheDocument()
+    expect(screen.queryByText(aviso)).not.toBeInTheDocument()
   })
 
   it('mostra a recusa do servidor no formulário e mantém o que foi digitado', async () => {

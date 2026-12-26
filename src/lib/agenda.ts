@@ -18,6 +18,8 @@ export interface CompromissoDto {
   tipo: TipoCompromisso
   origemId: string | null
   motivoCancelamento: string | null
+  // Descrição do período que cancelou, quando o motivo é "recesso" (AGD.9).
+  motivoDetalhe?: string | null
   // Dia da aula extra criada pela remarcação desta aula (AGD.5).
   remarcadaPara: string | null
 }
@@ -73,10 +75,12 @@ export function formatarCabecalhoDia(dataIso: string): string {
   return `${nomeDia}, ${diaTexto}/${mesTexto}`
 }
 
-// Motivos de cancelamento (AGD.5). O domínio inteiro é conferido no banco; "remarcada" é só do sistema.
-export const MOTIVOS_CANCELAMENTO = ['chuva', 'feriado', 'equipe_ausente', 'evento_parceiro', 'outro', 'remarcada'] as const
+// Motivos de cancelamento (AGD.5). O domínio inteiro é conferido no banco; "remarcada" e "recesso" são só do sistema.
+export const MOTIVOS_CANCELAMENTO = ['chuva', 'feriado', 'equipe_ausente', 'evento_parceiro', 'outro', 'remarcada', 'recesso'] as const
 export type MotivoCancelamento = (typeof MOTIVOS_CANCELAMENTO)[number]
 export const MOTIVO_REMARCADA: MotivoCancelamento = 'remarcada'
+// Cancelamento por período sem aula do calendário (AGD.9).
+export const MOTIVO_RECESSO: MotivoCancelamento = 'recesso'
 export const MOTIVOS_CANCELAMENTO_ESCOLHA: readonly MotivoCancelamento[] = [
   'chuva',
   'feriado',
@@ -90,15 +94,17 @@ export function ehMotivoCancelamento(valor: unknown): valor is MotivoCancelament
   return typeof valor === 'string' && (MOTIVOS_CANCELAMENTO as readonly string[]).includes(valor)
 }
 
+export function ehMotivoCancelamentoEscolhivel(valor: unknown): valor is MotivoCancelamento {
+  return ehMotivoCancelamento(valor) && valor !== MOTIVO_REMARCADA && valor !== MOTIVO_RECESSO
+}
+
 // Motivos que o dono escolhe ao cancelar: os do pacote (configuracao.agenda.motivosCancelamento), dentro do domínio.
 export function obterMotivosCancelamentoPacote(
   pacote?: { configuracao: { agenda?: Readonly<Record<string, unknown>> } },
 ): readonly MotivoCancelamento[] {
   const bruto = pacote?.configuracao.agenda?.motivosCancelamento
   if (!Array.isArray(bruto)) return MOTIVOS_CANCELAMENTO_ESCOLHA
-  const motivos = bruto.filter(
-    (motivo): motivo is MotivoCancelamento => ehMotivoCancelamento(motivo) && motivo !== MOTIVO_REMARCADA,
-  )
+  const motivos = bruto.filter(ehMotivoCancelamentoEscolhivel)
   return motivos.length > 0 ? motivos : MOTIVOS_CANCELAMENTO_ESCOLHA
 }
 
@@ -126,5 +132,7 @@ export function rotuloMotivoCancelamento(
       return 'Outro'
     case 'remarcada':
       return 'Remarcada'
+    case 'recesso':
+      return 'Recesso'
   }
 }

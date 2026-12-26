@@ -9,6 +9,7 @@ import {
   deslocarDataIso,
   formatarCabecalhoDia,
   formatarDataCurta,
+  MOTIVO_RECESSO,
   obterMotivosCancelamentoPacote,
   rotuloMotivoCancelamento,
   ROTULOS_SITUACAO_COMPROMISSO,
@@ -483,7 +484,9 @@ export function TelaDemoAgenda({ espaco }: { espaco: EspacoUsuario }) {
                           <p className="text-sm font-medium text-foreground wrap-anywhere">
                             {item.motivoCancelamento === 'remarcada' && item.remarcadaPara
                               ? `${rotuloRemarcada} para ${formatarDataCurta(item.remarcadaPara)}`
-                              : `${rotuloCancelada}: ${rotuloMotivo(item.motivoCancelamento as MotivoCancelamento).toLowerCase()}`}
+                              : item.motivoCancelamento === MOTIVO_RECESSO && item.motivoDetalhe
+                                ? `${rotuloMotivo(MOTIVO_RECESSO)}: ${item.motivoDetalhe}`
+                                : `${rotuloCancelada}: ${rotuloMotivo(item.motivoCancelamento as MotivoCancelamento).toLowerCase()}`}
                           </p>
                         ) : null}
                         {(() => {

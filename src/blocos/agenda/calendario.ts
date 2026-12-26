@@ -1,14 +1,22 @@
 import { and, asc, eq, gte, isNull, lte, or, sql } from 'drizzle-orm'
-import type { CalendarioDto, ExcecaoLocalDto, FeriadoDiaDto } from '../../lib/calendario.ts'
-import { deslocarDataIso } from '../../lib/agenda.ts'
+import type { CalendarioDto, EfeitoCriarExcecaoDto, ExcecaoLocalDto, FeriadoDiaDto } from '../../lib/calendario.ts'
+import { deslocarDataIso, MOTIVO_RECESSO, TIPO_EVENTO_COMPROMISSO_CANCELADO } from '../../lib/agenda.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import {
   definirLocalizacaoEspacoNoBanco,
   lerConfiguracaoEspacoNoBanco,
   lerLocalizacaoEspacoNoBanco,
   registrarEvento,
+  registrarEventosEmLote,
   type LocalizacaoEspaco,
 } from '../nucleo/index.ts'
+import {
+  apagarPrevistosEmFeriadosNoBanco,
+  cancelarPorExcecaoNoBanco,
+  soltarDaExcecaoNoBanco,
+  travarAgendaNoBanco,
+} from './aplicar-calendario.ts'
+import { gerarCompromissosNoBanco } from './compromissos.ts'
 import { excecoesLocal, feriados, feriadosIgnorados, locais } from './esquema.ts'
 import { obterLocalNoBanco, type ExecutorTransacaoAgenda, type ResultadoServicoAgenda } from './servico.ts'
 import type { DadosCriarExcecaoLocal, DadosLocalizacaoEspaco } from './validacao.ts'
@@ -120,10 +128,18 @@ async function anoAtualNoFuso(tx: TransacaoNodePg, espacoId: string, agora: Date
   return Number(new Intl.DateTimeFormat('en-US', { timeZone: fuso, year: 'numeric' }).format(agora))
 }
 
+// Depois de mudar quais feriados valem, a grade dos próximos dias acompanha sem esperar a rotina diária.
+async function refazerGradeNosFeriados(tx: TransacaoNodePg, espacoId: string, agora: Date): Promise<void> {
+  await travarAgendaNoBanco(tx, espacoId)
+  await apagarPrevistosEmFeriadosNoBanco(tx, { espacoId, agora })
+  await gerarCompromissosNoBanco(tx, { espacoId, agora, somenteHorarioFuturoHoje: true })
+}
+
 export async function definirLocalizacao(
   executar: ExecutorTransacaoAgenda,
   contexto: ContextoSessao,
   dados: DadosLocalizacaoEspaco,
+  opcoes: { agora?: Date } = {},
 ): Promise<LocalizacaoEspaco> {
   return executar(contexto, async (tx) => {
     const atual = await lerLocalizacaoEspacoNoBanco(tx, contexto.espacoId)
@@ -135,16 +151,19 @@ export async function definirLocalizacao(
       alvoId: contexto.espacoId,
       dados: { uf: dados.uf, municipioIbge: dados.municipioIbge },
     })
+    await refazerGradeNosFeriados(tx, contexto.espacoId, opcoes.agora ?? new Date())
     return dados
   })
 }
 
+// Cadastra o período e, se for "sem aula", cancela na mesma transação os compromissos previstos que caem nele (AGD.9).
 export async function criarExcecaoLocal(
   executar: ExecutorTransacaoAgenda,
   contexto: ContextoSessao,
   dados: DadosCriarExcecaoLocal,
-): Promise<ResultadoServicoAgenda<ExcecaoLocalDto>> {
+): Promise<ResultadoServicoAgenda<{ excecao: ExcecaoLocalDto; compromissos: EfeitoCriarExcecaoDto }>> {
   return executar(contexto, async (tx) => {
+    await travarAgendaNoBanco(tx, contexto.espacoId)
     const local = dados.localId ? await obterLocalNoBanco(tx, contexto.espacoId, dados.localId) : null
     if (dados.localId && !local) {
       return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Local não encontrado neste espaço.' }
@@ -170,16 +189,44 @@ export async function criarExcecaoLocal(
       alvoId: criada.id,
       dados: { localId: dados.localId, inicio: dados.inicio, fim: dados.fim, tipo: dados.tipo },
     })
-    return { ok: true, dados: { ...dados, id: criada.id, localNome: local?.nome ?? null } }
+
+    const { cancelados, comPresenca } =
+      dados.tipo === 'sem_aula'
+        ? await cancelarPorExcecaoNoBanco(tx, { ...dados, espacoId: contexto.espacoId, excecaoId: criada.id })
+        : { cancelados: [], comPresenca: 0 }
+    await registrarEventosEmLote(
+      tx,
+      contexto,
+      cancelados.map((alvoId) => ({
+        tipo: TIPO_EVENTO_COMPROMISSO_CANCELADO,
+        alvoTipo: 'compromisso',
+        alvoId,
+        dados: { motivo: MOTIVO_RECESSO, excecaoId: criada.id },
+      })),
+    )
+    return {
+      ok: true,
+      dados: {
+        excecao: { ...dados, id: criada.id, localNome: local?.nome ?? null },
+        compromissos: { cancelados: cancelados.length, comPresenca },
+      },
+    }
   })
 }
 
+// Apaga o período e devolve à agenda os compromissos que ele cancelou (AGD.9). A geração em seguida cria os
+// que a rotina deixou de criar por causa dele.
 export async function apagarExcecaoLocal(
   executar: ExecutorTransacaoAgenda,
   contexto: ContextoSessao,
   id: string,
-): Promise<ResultadoServicoAgenda<{ id: string }>> {
+  opcoes: { agora?: Date } = {},
+): Promise<ResultadoServicoAgenda<{ id: string; devolvidos: number }>> {
+  const agora = opcoes.agora ?? new Date()
+  const { espacoId } = contexto
   return executar(contexto, async (tx) => {
+    await travarAgendaNoBanco(tx, espacoId)
+    const soltos = await soltarDaExcecaoNoBanco(tx, { espacoId, excecaoId: id })
     const [apagada] = await tx
       .delete(excecoesLocal)
       .where(and(eq(excecoesLocal.espacoId, contexto.espacoId), eq(excecoesLocal.id, id)))
@@ -193,7 +240,11 @@ export async function apagarExcecaoLocal(
       alvoId: apagada.id,
       dados: { localId: apagada.localId, inicio: apagada.inicio, fim: apagada.fim, tipo: apagada.tipo },
     })
-    return { ok: true, dados: { id: apagada.id } }
+    const criados =
+      apagada.tipo === 'sem_aula'
+        ? await gerarCompromissosNoBanco(tx, { espacoId, agora, somenteHorarioFuturoHoje: true })
+        : 0
+    return { ok: true, dados: { id: apagada.id, devolvidos: soltos + criados } }
   })
 }
 
@@ -202,6 +253,7 @@ export async function ignorarFeriado(
   executar: ExecutorTransacaoAgenda,
   contexto: ContextoSessao,
   data: string,
+  opcoes: { agora?: Date } = {},
 ): Promise<ResultadoServicoAgenda<{ data: string }>> {
   const { espacoId } = contexto
   return executar(contexto, async (tx) => {
@@ -222,6 +274,7 @@ export async function ignorarFeriado(
         alvoId: criado.id,
         dados: { data },
       })
+      await refazerGradeNosFeriados(tx, espacoId, opcoes.agora ?? new Date())
     }
     return { ok: true, dados: { data } }
   })
@@ -231,6 +284,7 @@ export async function respeitarFeriado(
   executar: ExecutorTransacaoAgenda,
   contexto: ContextoSessao,
   data: string,
+  opcoes: { agora?: Date } = {},
 ): Promise<{ data: string }> {
   return executar(contexto, async (tx) => {
     const [apagado] = await tx
@@ -244,13 +298,14 @@ export async function respeitarFeriado(
         alvoId: apagado.id,
         dados: { data },
       })
+      await refazerGradeNosFeriados(tx, contexto.espacoId, opcoes.agora ?? new Date())
     }
     return { data }
   })
 }
 
 /**
- * Dias sem atividade de um local no intervalo (pontas incluídas), para a AGD.9.
+ * Dias sem atividade de um local no intervalo (pontas incluídas). A geração aplica a mesma regra em SQL (AGD.9).
  * Fecham o dia: feriado que vale para o espaço e não foi ignorado, e período "sem aula" do local
  * ou de todos os locais. "Horário especial" não fecha. Ignorar o feriado não anula o período.
  */
