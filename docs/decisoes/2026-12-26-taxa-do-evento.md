@@ -55,7 +55,7 @@ Já renumeradas uma vez, de `0145` e `0146` para `0146` e `0147`, porque a `0145
 ## 5. Decisões para o Gustavo
 
 1. **Pix pelo provedor não existe ainda (DIN.16).** A cobrança nasce sem Pix. Hoje a taxa é paga por baixa manual. O caminho automático foi provado com o provedor falso.
-2. **Isentar da taxa.** Cancelar a cobrança como "Isenção ou cortesia" não confirma a inscrição. Se isenção deve valer como taxa em dia, é uma regra a acrescentar.
+2. **Isentar da taxa: decidido.** Gustavo decidiu que a isenção conta como taxa paga (registrado na revisão, em 26/12/2026). A implementação fica para um ajuste depois deste card, na EVT.2 ou em card próprio, para não atrasar o PR. Até lá, cancelar a cobrança como "Isenção ou cortesia" não confirma a inscrição.
 3. **Botão para encerrar o aviso de devolução.** A rota existe, mas nenhuma tela a chama, nem para os avisos do provedor. Até lá o cartão fica no Hoje. Sugestão: incluir na EVT.2 ou em um card de cobranças.
 4. **Voltar depois de uma devolução feita por fora.** O sistema não registra a devolução. Se o dono devolveu o dinheiro e encerrou o aviso, a cobrança continua paga e uma nova inscrição a aproveita.
 5. **Aceite depois do pagamento.** O dono confirma. Se preferir confirmar sozinho no aceite, o lugar é o link da EVT.3.
