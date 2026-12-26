@@ -5,6 +5,7 @@ import { demoMarcacoes, espacos, gerarId, linksAcesso, membros } from '../../src
 import { compromissos, grupos, locais } from '../../src/blocos/agenda'
 import { acordos, assinaturas, cobrancaItens, cobrancas, descontos, ofertas, pausas, precosOferta, recebimentos, regrasPeriodo } from '../../src/blocos/dinheiro'
 import { metas } from '../../src/blocos/gestao'
+import { avaliacoes, pedidosAvaliacao } from '../../src/blocos/reputacao'
 import { conexoes } from '../../src/blocos/integracoes'
 import { organizacoes, pessoas, relacoes, vinculos } from '../../src/blocos/pessoas'
 import { extrairCodigoErroBanco } from '../../src/servidor/banco'
@@ -45,6 +46,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'acordos',
       'alocacoes',
       'assinaturas',
+      'avaliacoes',
       'categorias',
       'cobranca_itens',
       'cobrancas',
@@ -78,6 +80,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'organizacoes',
       'pagamentos',
       'pausas',
+      'pedidos_avaliacao',
       'pedidos_titular',
       'pessoas',
       'precos_oferta',
@@ -131,6 +134,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'organizacoes',
       'pagamentos',
       'pausas',
+      'pedidos_avaliacao',
       'pedidos_titular',
       'pessoas',
       'precos_oferta',
@@ -185,9 +189,9 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'riscos_financeiros',
       'tarefas',
     ])
-    // DOC.2 e RET.3: link público lê termos/versões, lê e grava aceites e respostas_saida, sempre presos ao espaço do link.
-    expect(resultado.tabelasPublicoTestadas).toEqual(['aceites', 'respostas_saida', 'termo_versoes', 'termos'])
-    expect(resultado.tabelasPublicoGravaveisTestadas).toEqual(['aceites', 'respostas_saida'])
+    // DOC.2, RET.3 e REP.1: link público lê termos/versões, lê e grava aceites, respostas_saida e avaliacoes, sempre presos ao espaço do link.
+    expect(resultado.tabelasPublicoTestadas).toEqual(['aceites', 'avaliacoes', 'respostas_saida', 'termo_versoes', 'termos'])
+    expect(resultado.tabelasPublicoGravaveisTestadas).toEqual(['aceites', 'avaliacoes', 'respostas_saida'])
     expect(resultado.violacoes).toEqual([])
     expect(resultado.aprovado).toBe(true)
   })
@@ -234,9 +238,9 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
     expect(papel.rows).toEqual([{ rolbypassrls: false, rolsuper: false, rolcanlogin: false }])
 
     const donos = await banco.db.execute<{ tablename: string; tableowner: string }>(
-      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'categorias', 'conexoes', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'criterios_nivel', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'excecoes_local', 'execucoes', 'feriados', 'feriados_ignorados', 'grupos', 'importacoes', 'links_acesso', 'listas_elegibilidade', 'listas_elegibilidade_itens', 'locais', 'membros', 'mensagens', 'metas', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'receitas', 'recebimentos', 'regras_periodo', 'relacoes', 'respostas_saida', 'riscos', 'riscos_financeiros', 'segmentos', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
+      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'avaliacoes', 'categorias', 'conexoes', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'criterios_nivel', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'excecoes_local', 'execucoes', 'feriados', 'feriados_ignorados', 'grupos', 'importacoes', 'links_acesso', 'listas_elegibilidade', 'listas_elegibilidade_itens', 'locais', 'membros', 'mensagens', 'metas', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pedidos_avaliacao', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'receitas', 'recebimentos', 'regras_periodo', 'relacoes', 'respostas_saida', 'riscos', 'riscos_financeiros', 'segmentos', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
     )
-    expect(donos.rows).toHaveLength(53)
+    expect(donos.rows).toHaveLength(55)
     for (const linha of donos.rows) {
       expect(linha.tableowner).not.toBe('app_usuario')
       expect(linha.tableowner).not.toBe('app_sistema')
@@ -634,5 +638,28 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       '42501',
     )
     expect(await banco.db.select().from(metas)).toEqual(metasAntes)
+
+    const pedidosAvaliacaoAntes = await banco.db.select().from(pedidosAvaliacao)
+    const avaliacoesAntes = await banco.db.select().from(avaliacoes)
+    for (const tabela of ['pedidos_avaliacao', 'avaliacoes'] as const) {
+      await esperarErroPg(
+        () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) => tx.execute(sql`alter table public.${sql.identifier(tabela)} disable row level security`)),
+        '42501',
+      )
+      await esperarErroPg(
+        () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) => tx.execute(sql`truncate table public.${sql.identifier(tabela)}`)),
+        '42501',
+      )
+    }
+    await esperarErroPg(
+      () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) => tx.delete(pedidosAvaliacao).where(eq(pedidosAvaliacao.id, DEMO_IDS.pedidoAvaliacaoA))),
+      '42501',
+    )
+    await esperarErroPg(
+      () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) => tx.delete(avaliacoes).where(eq(avaliacoes.id, DEMO_IDS.avaliacaoPessoalA))),
+      '42501',
+    )
+    expect(await banco.db.select().from(pedidosAvaliacao)).toEqual(pedidosAvaliacaoAntes)
+    expect(await banco.db.select().from(avaliacoes)).toEqual(avaliacoesAntes)
   })
 })

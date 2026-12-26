@@ -67,8 +67,13 @@ export const espacos = pgTable('espacos', {
   // Onde o espaço fica, para saber quais feriados valem (AGD.8). Vazio: só os nacionais.
   uf: text('uf'),
   municipioIbge: text('municipio_ibge'),
+  // Identificador curto para páginas públicas do espaço (/e/<apelido>/avaliar, REP.1).
+  apelido: text('apelido'),
+  // Endereço do perfil do Google para avaliações, configurado apenas pela Rahz (REP.1).
+  urlAvaliacaoGoogle: text('url_avaliacao_google'),
   criadoEm: momento('criado_em'),
 }, (t) => [
+  unique('espacos_apelido_unique').on(t.apelido),
   check('espacos_blocos_ligados_validos', sql`case when array_ndims(${t.blocosLigados}) = 1 then
     ${t.blocosLigados} <@ ARRAY['nucleo', 'pessoas', 'agenda', 'presenca', 'niveis', 'documentos', 'equipe', 'dinheiro']::text[]
     and ${t.blocosLigados} @> ARRAY['nucleo']::text[]
@@ -84,6 +89,14 @@ export const espacos = pgTable('espacos', {
   check(
     'espacos_municipio_ibge_valido',
     sql`${t.municipioIbge} is null or (${t.uf} is not null and ${t.municipioIbge} ~ '^[0-9]{7}$')`,
+  ),
+  check(
+    'espacos_apelido_valido',
+    sql`${t.apelido} is null or (char_length(${t.apelido}) between 3 and 60 and ${t.apelido} ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$')`,
+  ),
+  check(
+    'espacos_url_avaliacao_google_valida',
+    sql`${t.urlAvaliacaoGoogle} is null or (btrim(${t.urlAvaliacaoGoogle}) = ${t.urlAvaliacaoGoogle} and char_length(${t.urlAvaliacaoGoogle}) between 12 and 500 and ${t.urlAvaliacaoGoogle} !~ '[[:cntrl:][:space:]]' and ${t.urlAvaliacaoGoogle} ~ '^https://(g\\.page|maps\\.app\\.goo\\.gl|google\\.com|www\\.google\\.com|search\\.google\\.com|maps\\.google\\.com|business\\.google\\.com|google\\.com\\.br|www\\.google\\.com\\.br|maps\\.google\\.com\\.br)(/|\\?|$)' and ${t.urlAvaliacaoGoogle} !~* '^https://[^/?#]+/+(url|amp)(/|\\?|#|$)')`,
   ),
 ])
 
@@ -404,6 +417,7 @@ export const criarTabelaLinksAcesso = (pessoa?: { espacoId: AnyPgColumn; id: Any
     criadoEm: momento('criado_em'),
   },
   (t) => [
+    unique('links_acesso_espaco_id_id_unique').on(t.espacoId, t.id),
     unique('links_acesso_token_hash_unique').on(t.tokenHash),
     foreignKey({
       name: 'links_acesso_espaco_id_espacos_id_fk',
@@ -415,12 +429,12 @@ export const criarTabelaLinksAcesso = (pessoa?: { espacoId: AnyPgColumn; id: Any
       columns: [t.espacoId, t.pessoaId],
       foreignColumns: [pessoa.espacoId, pessoa.id],
     }).onDelete('restrict')] : []),
-    check('links_acesso_finalidade_valida', sql`${t.finalidade} in ('teste', 'documento', 'confirmacao', 'reposicao', 'aceite', 'pesquisa_saida')`),
+    check('links_acesso_finalidade_valida', sql`${t.finalidade} in ('teste', 'documento', 'confirmacao', 'reposicao', 'aceite', 'pesquisa_saida', 'avaliacao')`),
     check('links_acesso_token_hash_valido', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
     check(
       'links_acesso_expira_em_valido',
-      // Links de aceite (DOC.2) e pesquisa de saída (RET.3) valem até 30 dias; os demais, até 90.
-      sql`${t.expiraEm} > ${t.criadoEm} and ${t.expiraEm} <= ${t.criadoEm} + case when ${t.finalidade} in ('aceite', 'pesquisa_saida') then interval '30 days' else interval '90 days' end`,
+      // Links de aceite (DOC.2), pesquisa de saída (RET.3) e avaliação (REP.1) valem até 30 dias; os demais, até 90.
+      sql`${t.expiraEm} > ${t.criadoEm} and ${t.expiraEm} <= ${t.criadoEm} + case when ${t.finalidade} in ('aceite', 'pesquisa_saida', 'avaliacao') then interval '30 days' else interval '90 days' end`,
     ),
     index('links_acesso_espaco_pessoa_idx').on(t.espacoId, t.pessoaId, t.criadoEm.desc(), t.id.desc()),
     index('links_acesso_espaco_ativos_idx')

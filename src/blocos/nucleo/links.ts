@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   FINALIDADES_LINK,
   PRAZO_LINK_ACEITE_DIAS,
+  PRAZO_LINK_AVALIACAO_DIAS,
   PRAZO_LINK_PESQUISA_SAIDA_DIAS,
   PRAZO_MAXIMO_LINK_DIAS,
   PRAZO_PADRAO_LINK_DIAS,
@@ -137,13 +138,15 @@ export async function gerarLink(
   }
 
   const agora = opcoes.agora ?? new Date()
-  // Links de aceite (DOC.2) e pesquisa de saída (RET.3) valem até 30 dias; os demais, até 90.
+  // Links de aceite (DOC.2), pesquisa de saída (RET.3) e avaliação (REP.1) valem até 30 dias; os demais, até 90.
   const prazoFinalidadeCurta =
     validado.data.finalidade === 'aceite'
       ? PRAZO_LINK_ACEITE_DIAS
       : validado.data.finalidade === 'pesquisa_saida'
         ? PRAZO_LINK_PESQUISA_SAIDA_DIAS
-        : null
+        : validado.data.finalidade === 'avaliacao'
+          ? PRAZO_LINK_AVALIACAO_DIAS
+          : null
   const prazoMaximoDias = prazoFinalidadeCurta ?? PRAZO_MAXIMO_LINK_DIAS
   const prazoDias = validado.data.prazoDias ?? (prazoFinalidadeCurta ?? PRAZO_PADRAO_LINK_DIAS)
   if (prazoDias > prazoMaximoDias) {

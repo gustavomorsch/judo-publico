@@ -4,7 +4,9 @@ import { Card, CardContent } from '@/components/ui/card'
 import type { ConteudoAceiteLinkDto } from '@/lib/documentos'
 import type { FinalidadeLink, RespostaResolucaoLink } from '@/lib/links'
 import type { ConteudoPesquisaSaidaLinkDto } from '@/lib/pesquisa-saida'
+import type { ConteudoAvaliacaoPublicaDto } from '@/lib/reputacao'
 import { TelaAceiteLink } from './aceite-link'
+import { TelaAvaliacaoPublica } from './avaliacao-publica'
 import { TelaPesquisaSaidaLink } from './pesquisa-saida-link'
 
 type EstadoLink =
@@ -17,6 +19,7 @@ type EstadoLink =
       finalidade: FinalidadeLink
       aceite?: ConteudoAceiteLinkDto
       pesquisaSaida?: ConteudoPesquisaSaidaLinkDto
+      avaliacao?: ConteudoAvaliacaoPublicaDto
     }
 
 export function TelaLinkPublico({ tokenInicial }: { tokenInicial?: string }) {
@@ -69,6 +72,7 @@ export function TelaLinkPublico({ tokenInicial }: { tokenInicial?: string }) {
           finalidade: dados.finalidade,
           aceite: dados.aceite,
           pesquisaSaida: dados.pesquisaSaida,
+          avaliacao: dados.avaliacao,
         })
         return
       }
@@ -169,6 +173,17 @@ export function TelaLinkPublico({ tokenInicial }: { tokenInicial?: string }) {
         token={tokenAceite}
         conteudo={estado.pesquisaSaida}
         aoLinkInvalido={() => setEstado({ tipo: 'invalido' })}
+      />
+    )
+  }
+
+  if (estado.finalidade === 'avaliacao' && estado.avaliacao) {
+    return (
+      <TelaAvaliacaoPublica
+        modo="pessoal"
+        token={tokenAceite}
+        conteudo={estado.avaliacao}
+        aoIndisponivel={() => setEstado({ tipo: 'invalido' })}
       />
     )
   }

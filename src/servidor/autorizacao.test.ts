@@ -113,7 +113,10 @@ describe('cobertura de autorização das rotas montadas', () => {
     expect(publicas.map(([chave]) => chave).sort()).toEqual([
       'GET /api/saude', 'GET /api/saude/banco', 'POST /api/auth/pedir-codigo',
       'POST /api/auth/segundo-fator/verificar',
-      'POST /api/auth/verificar-codigo', 'POST /api/publico/aceite', 'POST /api/publico/link', 'POST /api/publico/pesquisa-saida', 'POST /webhooks/:origem',
+      'POST /api/auth/verificar-codigo', 'POST /api/publico/aceite',
+      'POST /api/publico/avaliacao', 'POST /api/publico/avaliacao/clique-google',
+      'POST /api/publico/avaliacao/contexto', 'POST /api/publico/avaliacao/geral',
+      'POST /api/publico/link', 'POST /api/publico/pesquisa-saida', 'POST /webhooks/:origem',
     ].sort())
     const semEspaco = Object.entries(CLASSIFICACAO_ROTAS).filter(([, r]) => 'autenticadaSemEspaco' in r)
     expect(semEspaco.map(([chave]) => chave).sort()).toEqual([
@@ -288,5 +291,24 @@ it('RET.3: respostas de saída na ficha exigem dono e preparo demo fica restrito
     bloco: 'pessoas',
     papelMinimo: 'dono',
     ambientes: ['desenvolvimento', 'teste'],
+  })
+})
+
+it('REP.1: rotas de reputação ficam no bloco nucleo, leitura/pedidos exigem dono e configuração exige rahz', () => {
+  expect(CLASSIFICACAO_ROTAS['GET /api/reputacao/avaliacoes']).toEqual({
+    bloco: 'nucleo',
+    papelMinimo: 'dono',
+  })
+  expect(CLASSIFICACAO_ROTAS['POST /api/reputacao/pedidos']).toEqual({
+    bloco: 'nucleo',
+    papelMinimo: 'dono',
+  })
+  expect(CLASSIFICACAO_ROTAS['GET /api/reputacao/configuracao']).toEqual({
+    bloco: 'nucleo',
+    papelMinimo: 'dono',
+  })
+  expect(CLASSIFICACAO_ROTAS['PATCH /api/reputacao/configuracao']).toEqual({
+    bloco: 'nucleo',
+    papelMinimo: 'rahz',
   })
 })

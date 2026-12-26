@@ -94,6 +94,7 @@ const TelaDemoLinksPreguicosa = lazy(() => import('./demo-links'))
 const TelaDemoGruposPreguicosa = lazy(() => import('./demo-grupos'))
 const TelaDemoAgendaPreguicosa = lazy(() => import('./demo-agenda'))
 const TelaLinkPublicoPreguicosa = lazy(() => import('./link-publico'))
+const TelaAvaliacaoGeralPreguicosa = lazy(() => import('./avaliacao-geral'))
 const ConfiguracoesNomesPreguicoso = lazy(() => import('./configuracoes-nomes'))
 const TelaMembrosPreguicosa = lazy(() => import('./membros'))
 const TelaOrganizacoesPreguicosa = lazy(() => import('./organizacoes'))
@@ -187,7 +188,11 @@ function LayoutPrincipal() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const ehLinkPublico = useRouterState({
-    select: (estado) => estado.location.pathname === '/l' || estado.location.pathname.startsWith('/l/'),
+    select: (estado) =>
+      estado.location.pathname === '/l' ||
+      estado.location.pathname.startsWith('/l/') ||
+      estado.location.pathname === '/e' ||
+      estado.location.pathname.startsWith('/e/'),
   })
   const routeIdAtiva = useRouterState({
     select: (estado) => estado.matches.at(-1)?.routeId,
@@ -1804,6 +1809,24 @@ function PaginaLinkPublico() {
   )
 }
 
+function PaginaAvaliacaoGeral() {
+  const { apelido } = avaliacaoGeralRota.useParams()
+  return (
+    <Suspense
+      fallback={
+        <Card aria-busy="true" aria-label="Carregando página de avaliação">
+          <CardContent className="flex flex-col gap-3 pt-6">
+            <div className="h-7 w-48 max-w-full animate-pulse rounded bg-muted" />
+            <div className="h-12 w-full animate-pulse rounded bg-muted" />
+          </CardContent>
+        </Card>
+      }
+    >
+      <TelaAvaliacaoGeralPreguicosa apelido={apelido} />
+    </Suspense>
+  )
+}
+
 function PaginaImplantacao() {
   return (
     <RotaAutenticada>
@@ -2189,6 +2212,12 @@ const linkPublicoComToken = createRoute({
   component: () => null,
 })
 
+const avaliacaoGeralRota = createRoute({
+  getParentRoute: () => raiz,
+  path: '/e/$apelido/avaliar',
+  component: PaginaAvaliacaoGeral,
+})
+
 const arvore = raiz.addChildren([
   importarRota,
   inicio,
@@ -2209,6 +2238,7 @@ const arvore = raiz.addChildren([
   cobrancasAtrasosRota,
   entrar,
   linkPublicoRaiz.addChildren([linkPublicoSemToken, linkPublicoComToken]),
+  avaliacaoGeralRota,
 ])
 
 export function criarRoteador(history?: RouterHistory) {

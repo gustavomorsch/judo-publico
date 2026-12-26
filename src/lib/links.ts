@@ -1,7 +1,8 @@
 import type { ConteudoAceiteLinkDto } from './documentos.ts'
 import type { ConteudoPesquisaSaidaLinkDto } from './pesquisa-saida.ts'
+import type { ConteudoAvaliacaoPublicaDto } from './reputacao.ts'
 
-export const FINALIDADES_LINK = ['teste', 'documento', 'confirmacao', 'reposicao', 'aceite', 'pesquisa_saida'] as const
+export const FINALIDADES_LINK = ['teste', 'documento', 'confirmacao', 'reposicao', 'aceite', 'pesquisa_saida', 'avaliacao'] as const
 
 export type FinalidadeLink = (typeof FINALIDADES_LINK)[number]
 
@@ -11,6 +12,8 @@ export const PRAZO_MAXIMO_LINK_DIAS = 90
 export const PRAZO_LINK_ACEITE_DIAS = 30
 // Link de pesquisa de saída (RET.3): válido por 30 dias.
 export const PRAZO_LINK_PESQUISA_SAIDA_DIAS = 30
+// Link de avaliação (REP.1): válido por 30 dias.
+export const PRAZO_LINK_AVALIACAO_DIAS = 30
 
 export const MENSAGEM_LINK_INVALIDO = 'Link inválido ou expirado.'
 
@@ -30,4 +33,6 @@ export interface RespostaResolucaoLink {
   aceite?: ConteudoAceiteLinkDto
   // Só na finalidade pesquisa_saida: a escola, o primeiro nome da pessoa que saiu e os motivos do pacote.
   pesquisaSaida?: ConteudoPesquisaSaidaLinkDto
+  // Só na finalidade avaliacao (REP.1): marca do espaço e se já foi respondida.
+  avaliacao?: ConteudoAvaliacaoPublicaDto
 }

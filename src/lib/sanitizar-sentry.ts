@@ -277,6 +277,15 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'retencao',
   'pesquisa-saida',
   'respostas-saida',
+  'e',
+  'avaliar',
+  'avaliacao',
+  'avaliacoes',
+  'contexto',
+  'geral',
+  'clique-google',
+  'reputacao',
+  'configuracao',
 ])
 
 export interface FrameSentryGenerico {
