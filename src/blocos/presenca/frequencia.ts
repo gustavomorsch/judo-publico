@@ -701,12 +701,10 @@ export async function obterFrequenciaMediaEspacoNoBanco(
     realizadas: number
     presencas: number
   }>(sql`
-    with compromissos_elegiveis as (
-      select
-        c.id as compromisso_id,
-        c.espaco_id,
-        c.grupo_id,
-        c.dia
+    -- Mesmo cuidado de obterFrequenciaPessoasNoBanco: cada tabela é lida uma vez só. Juntar direto com
+    -- presenca_atual pode refazer a visão inteira, com as políticas de acesso, para cada par de pessoa e aula.
+    with compromissos_do_periodo as materialized (
+      select c.id, c.grupo_id, c.dia
       from public.compromissos c
       inner join public.grupos g
         on g.espaco_id = c.espaco_id
@@ -716,44 +714,57 @@ export async function obterFrequenciaMediaEspacoNoBanco(
         and c.dia >= ${periodo.inicio}::date
         and c.dia <= ${periodo.fim}::date
         and privado.pode_acessar_grupo(g.id)
-        and not (
-          exists (
-            select 1
-            from public.presenca_atual pa_any
-            where pa_any.espaco_id = c.espaco_id
-              and pa_any.compromisso_id = c.id
-          )
-          and not exists (
-            select 1
-            from public.presenca_atual pa_reg
-            where pa_reg.espaco_id = c.espaco_id
-              and pa_reg.compromisso_id = c.id
-              and pa_reg.situacao in ('presente', 'falta', 'falta_justificada')
-          )
-        )
     ),
-    pares_ativos as (
-      select distinct
-        ce.espaco_id,
-        ce.compromisso_id,
-        v.pessoa_id
+    marcacoes as materialized (
+      select pa.compromisso_id, pa.pessoa_id, pa.situacao
+      from public.presenca_atual pa
+      where pa.espaco_id = ${espacoId}::uuid
+        and pa.compromisso_id = any (array(select id from compromissos_do_periodo))
+    ),
+    vinculos_do_periodo as materialized (
+      select v.pessoa_id, v.grupo_id, v.inicio_em, v.fim_em
+      from public.vinculos v
+      where v.espaco_id = ${espacoId}::uuid
+        and v.inicio_em <= ${periodo.fim}::date
+        and (v.fim_em is null or v.fim_em > ${periodo.inicio}::date)
+    ),
+    -- Fica de fora o compromisso que só tem experimental ou visitante.
+    compromissos_elegiveis as (
+      select c.id, c.grupo_id, c.dia
+      from compromissos_do_periodo c
+      left join (
+        select compromisso_id, bool_or(situacao in ('presente', 'falta', 'falta_justificada')) as regular
+        from marcacoes
+        group by compromisso_id
+      ) m on m.compromisso_id = c.id
+      where coalesce(m.regular, true)
+    ),
+    -- União agrupada no lugar de junção: sem estatísticas do espaço, o banco estima uma linha em marcacoes e
+    -- compararia cada par com cada marcação.
+    pares_e_marcacoes as (
+      select ce.id as compromisso_id, v.pessoa_id, null::text as situacao, true as par
       from compromissos_elegiveis ce
-      inner join public.vinculos v
-        on v.espaco_id = ce.espaco_id
-       and v.grupo_id = ce.grupo_id
+      inner join vinculos_do_periodo v
+        on v.grupo_id = ce.grupo_id
        and v.inicio_em <= ce.dia
        and (v.fim_em is null or v.fim_em > ce.dia)
+      union all
+      select compromisso_id, pessoa_id, situacao, false
+      from marcacoes
+      where pessoa_id is not null
+    ),
+    pares_ativos as (
+      select max(situacao) as situacao
+      from pares_e_marcacoes
+      group by compromisso_id, pessoa_id
+      having bool_or(par)
     )
     select
       count(*)::int as realizadas,
-      count(*) filter (where pa.situacao = 'presente')::int as presencas
-    from pares_ativos p
-    left join public.presenca_atual pa
-      on pa.espaco_id = p.espaco_id
-     and pa.compromisso_id = p.compromisso_id
-     and pa.pessoa_id = p.pessoa_id
-    where pa.situacao is null
-       or pa.situacao not in ('experimental', 'visitante')
+      count(*) filter (where situacao = 'presente')::int as presencas
+    from pares_ativos
+    where situacao is null
+       or situacao not in ('experimental', 'visitante')
   `)
 
   const linha = res.rows[0]
@@ -812,26 +823,34 @@ export async function obterFrequenciaPessoasNoBanco(
       ) m on m.compromisso_id = c.id
       where coalesce(m.regular, true)
     ),
-    pares as (
-      select distinct ce.id as compromisso_id, ce.grupo_id, vp.pessoa_id
+    -- União agrupada no lugar de junção, como em obterFrequenciaMediaEspacoNoBanco.
+    pares_e_marcacoes as (
+      select ce.id as compromisso_id, vp.pessoa_id, null::text as situacao, true as par, ce.grupo_id is not null as com_grupo
       from vinculos_pedidos vp
       inner join compromissos_elegiveis ce
         on ce.dia >= vp.inicio
        and vp.inicio_em <= ce.dia
        and (vp.fim_em is null or vp.fim_em > ce.dia)
        and (ce.grupo_id is null or ce.grupo_id = vp.grupo_id)
+      union all
+      select compromisso_id, pessoa_id, situacao, false, false
+      from marcacoes
+      where pessoa_id is not null
+    ),
+    pares as (
+      select pessoa_id, max(situacao) as situacao, bool_or(com_grupo) as com_grupo
+      from pares_e_marcacoes
+      group by compromisso_id, pessoa_id
+      having bool_or(par)
     )
     select
-      p.pessoa_id::text as pessoa_id,
+      pessoa_id::text as pessoa_id,
       count(*)::int as realizadas,
-      count(*) filter (where pa.situacao = 'presente')::int as presencas
-    from pares p
-    left join marcacoes pa
-      on pa.compromisso_id = p.compromisso_id
-     and pa.pessoa_id = p.pessoa_id
-    where pa.situacao in ('presente', 'falta', 'falta_justificada')
-       or (pa.situacao is null and p.grupo_id is not null)
-    group by p.pessoa_id
+      count(*) filter (where situacao = 'presente')::int as presencas
+    from pares
+    where situacao in ('presente', 'falta', 'falta_justificada')
+       or (situacao is null and com_grupo)
+    group by pessoa_id
   `)
   return new Map(
     res.rows.map((l) => [l.pessoa_id, { presencas: Number(l.presencas), realizadas: Number(l.realizadas) }]),
