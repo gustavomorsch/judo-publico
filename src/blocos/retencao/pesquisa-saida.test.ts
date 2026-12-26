@@ -86,7 +86,7 @@ function extrairTokenDoTexto(texto: string): string {
 function prepararAppPublico(banco: BancoTeste, agoraFn: () => Date = () => new Date()) {
   const env: Bindings = {
     AMBIENTE: 'teste',
-    BETTER_AUTH_SECRET: 'segredo-teste-pesquisa-saida-com-mais-de-32-caracteres-1',
+    BETTER_AUTH_SECRET: 'teste-pesquisa-'.padEnd(40, '0'),
     RESEND_API_KEY: 're_teste_pesquisa_saida',
     EMAIL_REMETENTE: 'Acesso <acesso@envio.mtd.management>',
     LIMITE_SAUDE: { limit: async () => ({ success: true }) },
@@ -303,7 +303,7 @@ describe('pesquisa de saída (RET.3)', () => {
     })
 
     // Envio válido com conteúdo com HTML (guardado como texto puro, nunca em evento).
-    const comentarioHtml = '<script>alert(1)</script> Precisamos rever o orçamento.'
+    const comentarioHtml = '<img src=x onerror=alert(1)> Precisamos rever o orçamento.'
     const respEnvio = await responder(token, 'financeiro', comentarioHtml)
     expect(respEnvio.status).toBe(201)
 
