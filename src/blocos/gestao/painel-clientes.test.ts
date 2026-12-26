@@ -26,8 +26,8 @@ import {
   type TransacaoNodePg,
 } from '../../servidor/transacao.ts'
 import { INDICADORES_PRODUCAO } from '../../indicadores/index.ts'
-import { espacos } from '../nucleo/index.ts'
-import { calcularIndicadores, obterPainelClientes } from './index.ts'
+import { espacos, gerarId } from '../nucleo/index.ts'
+import { calcularIndicadores, metas, obterPainelClientes } from './index.ts'
 
 const DONO_A: ContextoSessao = { usuarioId: DEMO_IDS.donoA, espacoId: DEMO_IDS.espacoA, papel: 'dono' }
 const EQUIPE_A: ContextoSessao = { usuarioId: DEMO_IDS.equipeA, espacoId: DEMO_IDS.espacoA, papel: 'equipe' }
@@ -48,7 +48,10 @@ describe('GES.3: painel de clientes', () => {
   const executar = <T,>(contexto: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
     comTransacaoLeituraNoBanco(banco.db, contexto, (tx) => fn(tx as unknown as TransacaoNodePg))
   async function lerPainel(agora = AGORA_PAINEL): Promise<RespostaPainelClientesDto> {
-    const resultado = await obterPainelClientes(executar, DONO_A, { agora: () => agora })
+    const resultado = await obterPainelClientes(executar, DONO_A, {
+      indicadores: INDICADORES_PRODUCAO,
+      agora: () => agora,
+    })
     if (!resultado.ok) throw new Error(resultado.message)
     return resultado.dados
   }
@@ -278,6 +281,123 @@ describe('GES.3: painel de clientes', () => {
       const registrado = JSON.stringify(logs.flatMap((espiao) => espiao.mock.calls))
       logs.forEach((espiao) => espiao.mockRestore())
       expect(registrado).not.toMatch(/Sigiloso|Pagamento atrasado/)
+    })
+  })
+
+  describe('GES.4 CA3: realizado contra a meta no painel', () => {
+    it('sem meta devolve lista vazia; com metas devolve só os indicadores do painel na mesma transação e respeita bloco desligado', async () => {
+      const grupo = await criarGrupo(banco, { nome: 'Azul', capacidade: 20 })
+      const [ana] = await criarPessoas(banco, [
+        { nome: 'Ana', vinculos: [{ grupo, de: '2026-11-05' }] },
+      ])
+      await lancarAula(banco, grupo, '2026-11-06', [[ana!, 'presente']])
+
+      // Sem nenhuma meta ativa no espaço A.
+      await banco.db.delete(metas).where(eq(metas.espacoId, DEMO_IDS.espacoA))
+      const semMetas = await lerPainel()
+      expect(semMetas.metas).toEqual([])
+
+      // Cria metas para indicadores do painel (ativos, entradas, frequência) e uma meta financeira que não aparece neste painel.
+      await banco.db.insert(metas).values([
+        {
+          id: gerarId(),
+          espacoId: DEMO_IDS.espacoA,
+          indicadorId: 'pessoas.clientes_ativos',
+          inicio: '2026-10-15',
+          fim: '2027-02-15',
+          valorInicial: 0,
+          valorAlvo: 20,
+          ativa: true,
+          criadoPor: DEMO_IDS.donoA,
+        },
+        {
+          id: gerarId(),
+          espacoId: DEMO_IDS.espacoA,
+          indicadorId: 'pessoas.entradas',
+          inicio: '2026-11-01',
+          fim: '2026-11-30',
+          valorInicial: 0,
+          valorAlvo: 4,
+          ativa: true,
+          criadoPor: DEMO_IDS.donoA,
+        },
+        {
+          id: gerarId(),
+          espacoId: DEMO_IDS.espacoA,
+          indicadorId: 'presenca.frequencia_media',
+          inicio: '2026-10-15',
+          fim: '2027-02-15',
+          valorInicial: 70,
+          valorAlvo: 90,
+          ativa: true,
+          criadoPor: DEMO_IDS.donoA,
+        },
+        {
+          id: gerarId(),
+          espacoId: DEMO_IDS.espacoA,
+          indicadorId: 'dinheiro.em_atraso',
+          inicio: '2026-10-15',
+          fim: '2027-02-15',
+          valorInicial: 100_000,
+          valorAlvo: 20_000,
+          ativa: true,
+          criadoPor: DEMO_IDS.donoA,
+        },
+      ])
+
+      const comMetas = await lerPainel()
+      const porIndicador = new Map(comMetas.metas.map((m) => [m.indicadorId, m]))
+      expect([...porIndicador.keys()].sort()).toEqual([
+        'pessoas.clientes_ativos',
+        'pessoas.entradas',
+        'presenca.frequencia_media',
+      ])
+      expect(porIndicador.get('pessoas.clientes_ativos')).toMatchObject({
+        valorAtual: 1,
+        valorAlvo: 20,
+        situacao: 'abaixo_do_ritmo',
+      })
+      expect(porIndicador.get('pessoas.entradas')).toMatchObject({
+        valorAtual: 1,
+        valorAlvo: 4,
+        tipoRitmo: 'fluxo_mensal',
+      })
+      expect(porIndicador.get('presenca.frequencia_media')).toMatchObject({
+        valorAtual: 100,
+        valorAlvo: 90,
+        situacao: 'atingida',
+      })
+
+      // Com presença desligada, a meta de frequência média não aparece no painel.
+      await banco.db
+        .update(espacos)
+        .set({ blocosLigados: BLOCOS.filter((b) => b !== 'presenca') as never })
+        .where(eq(espacos.id, DEMO_IDS.espacoA))
+      const semPresenca = await lerPainel()
+      expect(semPresenca.metas.map((m) => m.indicadorId).sort()).toEqual([
+        'pessoas.clientes_ativos',
+        'pessoas.entradas',
+      ])
+
+      // HTTP: dono e rahz recebem as metas; equipe recebe 403.
+      await banco.db.update(espacos).set({ blocosLigados: [...BLOCOS] }).where(eq(espacos.id, DEMO_IDS.espacoA))
+      const { pedir, autenticar } = prepararAppHttp(banco)
+      const respDono = await pedir('/api/painel/clientes', await autenticar(DEMO_EMAILS.donoA))
+      expect(respDono.status).toBe(200)
+      const corpoDono = (await respDono.json()) as RespostaPainelClientesDto
+      expect(corpoDono.metas.map((m) => m.indicadorId).sort()).toEqual([
+        'pessoas.clientes_ativos',
+        'pessoas.entradas',
+        'presenca.frequencia_media',
+      ])
+
+      const respRahz = await pedir('/api/painel/clientes', await autenticar(DEMO_EMAILS.membroAmbos))
+      expect(respRahz.status).toBe(200)
+      const corpoRahz = (await respRahz.json()) as RespostaPainelClientesDto
+      expect(corpoRahz.metas).toHaveLength(3)
+
+      const respEquipe = await pedir('/api/painel/clientes', await autenticar(DEMO_EMAILS.equipeA))
+      expect(respEquipe.status).toBe(403)
     })
   })
 })

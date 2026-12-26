@@ -1,5 +1,5 @@
 import type { Indicador } from '../../indicadores/tipos.ts'
-import { calcularPercentualInteiro } from '../../lib/indicadores.ts'
+import { calcularPercentualInteiro, obterProximoMesIso } from '../../lib/indicadores.ts'
 import {
   obterContagemPagosAteVencimentoNoBanco,
   obterRecebidoNoMesNoBanco,
@@ -50,7 +50,7 @@ export const INDICADORES_DINHEIRO: readonly Indicador[] = [
         contexto.tx,
         contexto.espacoId,
         periodo.inicio,
-        periodo.proximoMes,
+        obterProximoMesIso(periodo.mes),
         periodo.dataReferencia,
         contexto.fuso,
       )

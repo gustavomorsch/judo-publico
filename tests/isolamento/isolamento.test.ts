@@ -4,6 +4,7 @@ import { DEMO_IDS, semearEspacosDemo } from '../../scripts/seed-demo.ts'
 import { demoMarcacoes, espacos, gerarId, linksAcesso, membros } from '../../src/blocos/nucleo'
 import { compromissos, grupos, locais } from '../../src/blocos/agenda'
 import { acordos, assinaturas, cobrancaItens, cobrancas, descontos, ofertas, pausas, precosOferta, recebimentos, regrasPeriodo } from '../../src/blocos/dinheiro'
+import { metas } from '../../src/blocos/gestao'
 import { conexoes } from '../../src/blocos/integracoes'
 import { organizacoes, pessoas, relacoes, vinculos } from '../../src/blocos/pessoas'
 import { extrairCodigoErroBanco } from '../../src/servidor/banco'
@@ -66,6 +67,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'locais',
       'membros',
       'mensagens',
+      'metas',
       'modelos_mensagem',
       'niveis',
       'observacoes',
@@ -114,6 +116,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'links_acesso',
       'locais',
       'mensagens',
+      'metas',
       'modelos_mensagem',
       'niveis',
       'observacoes',
@@ -222,9 +225,9 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
     expect(papel.rows).toEqual([{ rolbypassrls: false, rolsuper: false, rolcanlogin: false }])
 
     const donos = await banco.db.execute<{ tablename: string; tableowner: string }>(
-      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'categorias', 'conexoes', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'excecoes_local', 'execucoes', 'feriados', 'feriados_ignorados', 'grupos', 'importacoes', 'links_acesso', 'locais', 'membros', 'mensagens', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'receitas', 'recebimentos', 'regras_periodo', 'relacoes', 'riscos', 'riscos_financeiros', 'segmentos', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
+      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'categorias', 'conexoes', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'excecoes_local', 'execucoes', 'feriados', 'feriados_ignorados', 'grupos', 'importacoes', 'links_acesso', 'locais', 'membros', 'mensagens', 'metas', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'receitas', 'recebimentos', 'regras_periodo', 'relacoes', 'riscos', 'riscos_financeiros', 'segmentos', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
     )
-    expect(donos.rows).toHaveLength(48)
+    expect(donos.rows).toHaveLength(49)
     for (const linha of donos.rows) {
       expect(linha.tableowner).not.toBe('app_usuario')
       expect(linha.tableowner).not.toBe('app_sistema')
@@ -607,5 +610,20 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       '42501',
     )
     expect(await banco.db.select().from(conexoes)).toEqual(conexoesAntes)
+
+    const metasAntes = await banco.db.select().from(metas)
+    await esperarErroPg(
+      () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) => tx.execute(sql`alter table public.metas disable row level security`)),
+      '42501',
+    )
+    await esperarErroPg(
+      () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) => tx.delete(metas).where(eq(metas.id, DEMO_IDS.metaAbaixoA))),
+      '42501',
+    )
+    await esperarErroPg(
+      () => comTransacaoNoBanco(banco!.db, CENARIO_DEMO.donoA, (tx) => tx.execute(sql`truncate table public.metas`)),
+      '42501',
+    )
+    expect(await banco.db.select().from(metas)).toEqual(metasAntes)
   })
 })

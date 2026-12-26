@@ -28,6 +28,15 @@ describe('cobertura de autorização das rotas montadas', () => {
     expect(CLASSIFICACAO_ROTAS['GET /api/painel/clientes']).toEqual({ bloco: 'pessoas', papelMinimo: 'dono' })
   })
 
+  it('GES.4 exige dono e bloco nucleo para todas as rotas de metas', () => {
+    for (const rota of ['GET /api/metas', 'POST /api/metas', 'PATCH /api/metas/:id']) {
+      expect(CLASSIFICACAO_ROTAS[rota]).toEqual({
+        bloco: 'nucleo',
+        papelMinimo: 'dono',
+      })
+    }
+  })
+
   it('INT.3 exige dono e bloco dinheiro para conferir pendência do provedor', () => {
     expect(CLASSIFICACAO_ROTAS['POST /api/cobrancas/:id/conferir-pendencia']).toEqual({
       bloco: 'dinheiro',

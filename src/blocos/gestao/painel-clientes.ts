@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm'
+import type { ContextoIndicador, Indicador } from '../../indicadores/tipos.ts'
 import { calcularPercentualFrequencia, type FrequenciaGrupoDto } from '../../lib/frequencia.ts'
 import { somarDiasIso } from '../../lib/dinheiro.ts'
 import { resolverPeriodoIndicador } from '../../lib/indicadores.ts'
@@ -9,7 +10,7 @@ import {
   type RespostaPainelClientesDto,
   type RiscoPainelDto,
 } from '../../lib/painel-clientes.ts'
-import type { MotivoSaidaVinculo } from '../../pacotes/tipos.ts'
+import type { BlocoId, MotivoSaidaVinculo } from '../../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { listarGrupos, type GrupoComOcupacao } from '../agenda/index.ts'
 import { criarTradutorDoEspaco, espacos, papelAtendeMinimo, sanitizarTrocasDicionario } from '../nucleo/index.ts'
@@ -21,6 +22,7 @@ import {
 } from '../pessoas/index.ts'
 import { listarFrequenciaGrupos } from '../presenca/index.ts'
 import { consultarRiscosAltosNoBanco, descreverSinal, obterUltimoCalculoRiscosNoBanco } from '../retencao/index.ts'
+import { obterRealizadoContraMetasNoBanco } from './metas.ts'
 import type { ExecutorTransacaoGestao, ResultadoServicoGestao } from './servico.ts'
 
 function contarPorMotivo(saidas: readonly { motivo: MotivoSaidaVinculo }[]) {
@@ -76,7 +78,7 @@ function montarLocais(
 export async function obterPainelClientes(
   executar: ExecutorTransacaoGestao,
   contexto: ContextoSessao,
-  opcoes: { agora?: () => Date } = {},
+  opcoes: { indicadores?: readonly Indicador[]; agora?: () => Date } = {},
 ): Promise<ResultadoServicoGestao<RespostaPainelClientesDto>> {
   if (!papelAtendeMinimo(contexto.papel, 'dono')) {
     return {
@@ -155,6 +157,30 @@ export async function obterPainelClientes(
       })),
     }
 
+    const indicadoresDoPainel: string[] = ['pessoas.clientes_ativos', 'pessoas.entradas']
+    if (frequenciaDisponivel) {
+      indicadoresDoPainel.push('presenca.frequencia_media')
+    }
+    const contextoIndicador: ContextoIndicador = {
+      tx,
+      espacoId,
+      usuarioId: contexto.usuarioId,
+      papel: contexto.papel,
+      blocosLigados: blocosLigados as BlocoId[],
+      fuso: espaco.fuso,
+      agora,
+      dataHoje: hoje,
+      t,
+    }
+    const metasPainel = opcoes.indicadores
+      ? (
+          await obterRealizadoContraMetasNoBanco(contextoIndicador, resolvido.periodo, {
+            indicadores: opcoes.indicadores,
+            indicadorIds: indicadoresDoPainel,
+          })
+        ).filter((item) => item.disponibilidade === 'disponivel')
+      : []
+
     return {
       ok: true as const,
       dados: {
@@ -176,6 +202,7 @@ export async function obterPainelClientes(
             frequencias?.dados.grupos ?? [],
             ultimoCalculo ? gruposEmRisco : null,
           ),
+        metas: metasPainel,
       },
     }
   })

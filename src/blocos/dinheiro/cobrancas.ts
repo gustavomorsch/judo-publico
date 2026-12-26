@@ -2215,12 +2215,14 @@ export async function obterContagemPagosAteVencimentoNoBanco(
              cm.situacao = 'paga'
              and q.quitado_em_local is not null
              and q.quitado_em_local <= cm.vencimento
+             and q.quitado_em_local <= ${dataReferencia}::date
            )
       )::int as total,
       count(*) filter (
         where cm.situacao = 'paga'
           and q.quitado_em_local is not null
           and q.quitado_em_local <= cm.vencimento
+          and q.quitado_em_local <= ${dataReferencia}::date
       )::int as pagas_no_prazo
     from cobrancas_mes cm
     left join quitacao q on q.cobranca_id = cm.id
