@@ -3,6 +3,14 @@ import type { PgliteDatabase } from 'drizzle-orm/pglite'
 
 // IDs determinísticos só para demonstração e testes locais; nunca usados em produção.
 export const DEMO_IDS = {
+  execucaoRegistroPreparada: '019a0000-0000-7000-8000-000000003501',
+  execucaoRegistroIgnorada: '019a0000-0000-7000-8000-000000003502',
+  execucaoRegistroCancelada: '019a0000-0000-7000-8000-000000003503',
+  execucaoRegistroFalhou: '019a0000-0000-7000-8000-000000003504',
+  execucaoRegistroAprovacao: '019a0000-0000-7000-8000-000000003505',
+  execucaoRegistroAgendada: '019a0000-0000-7000-8000-000000003506',
+  execucaoRegistroBloqueada: '019a0000-0000-7000-8000-000000003507',
+  execucaoRegistroRemovida: '019a0000-0000-7000-8000-000000003508',
   receitaCuidadoA: '019a0000-0000-7000-8000-000000002501',
   lancamentoA: '019a0000-0000-7000-8000-000000001801',
   lancamentoB: '019a0000-0000-7000-8000-000000001802',

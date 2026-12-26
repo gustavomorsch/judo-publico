@@ -32,6 +32,7 @@ import { criarRotasAgenda, criarRotasCalendario, criarRotasCompromissos, criarRo
 import {
   criarRotasAutomacoes,
   criarRotasReceitas,
+  criarRotasRegistroAutomacoes,
   criarRotasDemoAutomacoes,
   criarRotasRahzRotinas,
   type ExecutorResumoFalhasRotinasComEnv,
@@ -2292,6 +2293,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     }),
   )
   app.route('/api/automacoes', criarRotasReceitas({ executarTransacao }))
+  app.route('/api/automacoes', criarRotasRegistroAutomacoes({ executarTransacao: executarTransacaoLeitura, agora }))
   app.route(
     '/api/rahz/rotinas',
     criarRotasRahzRotinas({
