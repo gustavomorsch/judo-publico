@@ -7,6 +7,7 @@ import { exigirPapel, type EspacoDoUsuario } from '../nucleo/index.ts'
 import type { FiltroListaPessoas } from './filtros.ts'
 import { criarRotasObservacoes } from './observacoes-rotas.ts'
 import { listarPessoasFiltradas } from './lista.ts'
+import { apagarSegmento, criarSegmento, listarSegmentos } from './segmentos.ts'
 import { buscarResponsavelPorTelefone, cadastrarCliente } from './cadastro-rapido.ts'
 import type { EntradaCadastroRapido } from './validacao.ts'
 import {
@@ -366,6 +367,85 @@ export function criarRotasPessoas(dependencias: {
       }
     },
   )
+
+  // Papel mínimo: equipe. Listas salvas do espaço, com o que deixou de valer em cada uma (PES.10).
+  rotas.get('/segmentos', exigirPapel('equipe'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    const executarLeitura = dependencias.executarTransacaoLeitura ?? dependencias.executarTransacao
+    try {
+      const resultado = await listarSegmentos((ctx, fn) => executarLeitura(c.env, ctx, fn), contexto, {
+        blocosLigados: c.get('espacoAtivo')?.blocosLigados ?? [],
+        filtrosExternos: dependencias.filtrosExternos,
+        agora: dependencias.agora,
+      })
+      return c.json({ segmentos: resultado }, 200)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/pessoas/segmentos', erro, contexto)
+      return c.json(
+        { error: { code: 'INTERNAL', message: 'Não foi possível consultar as listas salvas no momento.' } },
+        500,
+      )
+    }
+  })
+
+  // Papel mínimo: dono. Salva os filtros como lista (PES.10).
+  rotas.post('/segmentos', exigirPapel('dono'), async (c) => {
+    const contexto = c.get('contexto')
+    let corpo: unknown
+    try {
+      corpo = await c.req.json()
+    } catch {
+      return c.json({ error: { code: 'VALIDATION_FAILED', message: 'Formato JSON inválido.' } }, 400)
+    }
+    try {
+      const resultado = await criarSegmento(
+        (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
+        contexto,
+        corpo,
+        {
+          blocosLigados: c.get('espacoAtivo')?.blocosLigados ?? [],
+          filtrosExternos: dependencias.filtrosExternos,
+          agora: dependencias.agora,
+        },
+      )
+      if (!resultado.ok) {
+        return c.json(
+          { error: { code: resultado.code, message: resultado.message, details: resultado.details } },
+          resultado.status,
+        )
+      }
+      return c.json({ segmento: resultado.dados }, 201)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/pessoas/segmentos', erro, contexto)
+      return c.json(
+        { error: { code: 'INTERNAL', message: 'Não foi possível salvar a lista no momento.' } },
+        500,
+      )
+    }
+  })
+
+  // Papel mínimo: dono. Apaga só a lista; nenhum cadastro muda (PES.10).
+  rotas.delete('/segmentos/:id', exigirPapel('dono'), async (c) => {
+    const contexto = c.get('contexto')
+    try {
+      const resultado = await apagarSegmento(
+        (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
+        contexto,
+        c.req.param('id'),
+      )
+      if (!resultado.ok) {
+        return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
+      }
+      return c.json({ ok: true }, 200)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/pessoas/segmentos/:id', erro, contexto)
+      return c.json(
+        { error: { code: 'INTERNAL', message: 'Não foi possível apagar a lista no momento.' } },
+        500,
+      )
+    }
+  })
 
   // Papel mínimo: equipe. Obtém pessoa do espaço ativo por ID (404 se fora do espaço).
   rotas.get(

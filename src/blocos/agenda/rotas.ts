@@ -11,6 +11,14 @@ import {
   remarcarCompromisso,
   type ResultadoAcaoCompromisso,
 } from './acoes-compromisso.ts'
+import {
+  apagarExcecaoLocal,
+  criarExcecaoLocal,
+  definirLocalizacao,
+  ignorarFeriado,
+  obterCalendario,
+  respeitarFeriado,
+} from './calendario.ts'
 import { listarSemanaAgenda } from './compromissos.ts'
 import {
   atualizarGrupo,
@@ -25,7 +33,12 @@ import {
 import {
   esquemaAtualizarLocal,
   esquemaCancelarCompromisso,
+  esquemaConsultaCalendario,
   esquemaCriarCompromissoExtra,
+  esquemaCriarExcecaoLocal,
+  esquemaLocalizacaoEspaco,
+  esquemaParametroDataFeriado,
+  esquemaParametroIdExcecao,
   esquemaParametroIdCompromisso,
   esquemaRemarcarCompromisso,
   esquemaCriarGrupo,
@@ -562,6 +575,149 @@ export function criarRotasCompromissos(dependencias: { executarTransacao: Execut
       return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível remarcar no momento.' } }, 500)
     }
   })
+
+  return rotas
+}
+
+export function criarRotasCalendario(dependencias: {
+  executarTransacao: ExecutorTransacaoAgendaComEnv
+  agora?: () => Date
+}) {
+  const obterAgora = dependencias.agora ?? (() => new Date())
+  const rotas = new Hono<{ Bindings: Bindings; Variables: VariaveisRotasAgenda }>()
+
+  const validar = <Alvo extends 'json' | 'param' | 'query', Esquema extends z.ZodType>(alvo: Alvo, esquema: Esquema) =>
+    zValidator(alvo, esquema, (resultado, c) => {
+      if (!resultado.success) {
+        return c.json(
+          {
+            error: {
+              code: 'VALIDATION_FAILED',
+              message: 'Verifique os dados informados.',
+              details: formatarDetalhes(resultado.error.issues),
+            },
+          },
+          400,
+        )
+      }
+      return undefined
+    })
+
+  // Papel mínimo: dono. Feriados e períodos do ano (padrão: o ano atual no fuso do espaço).
+  rotas.get('/', exigirPapel('dono'), validar('query', esquemaConsultaCalendario), async (c) => {
+    const contexto = c.get('contexto')
+    try {
+      const calendario = await obterCalendario(
+        (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
+        contexto,
+        { ano: c.req.valid('query').ano, agora: obterAgora() },
+      )
+      return c.json({ calendario }, 200)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/calendario', erro, contexto)
+      return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível carregar o calendário no momento.' } }, 500)
+    }
+  })
+
+  // Papel mínimo: dono. Estado e cidade do espaço, que definem quais feriados valem.
+  rotas.put('/localizacao', exigirPapel('dono'), validar('json', esquemaLocalizacaoEspaco), async (c) => {
+    const contexto = c.get('contexto')
+    try {
+      const localizacao = await definirLocalizacao(
+        (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
+        contexto,
+        c.req.valid('json'),
+      )
+      return c.json({ localizacao }, 200)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/calendario/localizacao', erro, contexto)
+      return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível salvar no momento.' } }, 500)
+    }
+  })
+
+  // Papel mínimo: dono. Cadastra férias, recesso ou horário especial de um local ou de todos.
+  rotas.post('/excecoes', exigirPapel('dono'), validar('json', esquemaCriarExcecaoLocal), async (c) => {
+    const contexto = c.get('contexto')
+    try {
+      const resultado = await criarExcecaoLocal(
+        (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
+        contexto,
+        c.req.valid('json'),
+      )
+      if (!resultado.ok) {
+        return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
+      }
+      return c.json({ excecao: resultado.dados }, 201)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/calendario/excecoes', erro, contexto)
+      return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível salvar no momento.' } }, 500)
+    }
+  })
+
+  // Papel mínimo: dono. Apaga o período.
+  rotas.delete('/excecoes/:id', exigirPapel('dono'), validar('param', esquemaParametroIdExcecao), async (c) => {
+    const contexto = c.get('contexto')
+    const { id } = c.req.valid('param')
+    try {
+      const resultado = await apagarExcecaoLocal(
+        (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
+        contexto,
+        id,
+      )
+      if (!resultado.ok) {
+        return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
+      }
+      return c.json(resultado.dados, 200)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/calendario/excecoes/:id', erro, contexto, id)
+      return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível apagar no momento.' } }, 500)
+    }
+  })
+
+  // Papel mínimo: dono. "Temos aula neste feriado", por data e para o espaço inteiro.
+  rotas.put(
+    '/feriados-ignorados/:data',
+    exigirPapel('dono'),
+    validar('param', esquemaParametroDataFeriado),
+    async (c) => {
+      const contexto = c.get('contexto')
+      try {
+        const resultado = await ignorarFeriado(
+          (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
+          contexto,
+          c.req.valid('param').data,
+        )
+        if (!resultado.ok) {
+          return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
+        }
+        return c.json(resultado.dados, 200)
+      } catch (erro) {
+        registrarErroSemDadoPessoal('/api/calendario/feriados-ignorados/:data', erro, contexto)
+        return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível salvar no momento.' } }, 500)
+      }
+    },
+  )
+
+  // Papel mínimo: dono. Desfaz a marcação: o feriado volta a valer.
+  rotas.delete(
+    '/feriados-ignorados/:data',
+    exigirPapel('dono'),
+    validar('param', esquemaParametroDataFeriado),
+    async (c) => {
+      const contexto = c.get('contexto')
+      try {
+        const dados = await respeitarFeriado(
+          (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
+          contexto,
+          c.req.valid('param').data,
+        )
+        return c.json(dados, 200)
+      } catch (erro) {
+        registrarErroSemDadoPessoal('/api/calendario/feriados-ignorados/:data', erro, contexto)
+        return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível salvar no momento.' } }, 500)
+      }
+    },
+  )
 
   return rotas
 }

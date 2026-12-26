@@ -505,6 +505,8 @@ async function verificarEscritaTabela(
       dadosBaseA = { ...amostraA.dados, conta_id: conta.rows[0]!.id }
     } else if (item.tabela === 'categorias') {
       dadosBaseA = { ...amostraA.dados, nome: `Categoria ${gerarId()}`, chave_pacote: null }
+    } else if (item.tabela === 'segmentos') {
+      dadosBaseA = { ...amostraA.dados, nome: `Lista ${gerarId()}` }
     } else if (item.tabela === 'precos_oferta') {
       // Data estritamente posterior à maior vigência da oferta para não colidir com a UNIQUE (espaco_id, oferta_id, vale_desde).
       const proxima = await banco.db.execute<{ vale_desde: string }>(sql`

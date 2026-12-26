@@ -543,3 +543,11 @@ it('AUT.3 preserva receitas e remove chave, parâmetros e texto livre dos diagn�
   expect(JSON.stringify(evento)).not.toContain('conteudo_privado_aut3')
   expect(JSON.stringify(evento)).not.toContain('faltasSeguidas')
 })
+
+it('AGD.8 normaliza rotas do calendário mascarando UUIDs e datas', () => {
+  expect(normalizarCaminhoRota('/configuracoes/calendario')).toBe('/configuracoes/calendario')
+  expect(normalizarCaminhoRota('/api/calendario?ano=2026')).toBe('/api/calendario')
+  expect(normalizarCaminhoRota('/api/calendario/localizacao')).toBe('/api/calendario/localizacao')
+  expect(normalizarCaminhoRota('/api/calendario/excecoes/019a0000-0000-7000-8000-000000001801')).toBe('/api/calendario/excecoes/:param')
+  expect(normalizarCaminhoRota('/api/calendario/feriados-ignorados/2026-11-20')).toBe('/api/calendario/feriados-ignorados/:param')
+})

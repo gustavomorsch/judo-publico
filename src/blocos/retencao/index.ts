@@ -1,5 +1,8 @@
 export { riscos, riscosFinanceiros } from './esquema.ts'
 export { calcularRiscosDoEspacoNoBanco } from './servico.ts'
+export { consultarRiscosAltosNoBanco, obterUltimoCalculoRiscosNoBanco } from './servico.ts'
+export { INDICADORES_RETENCAO } from './indicadores.ts'
+export { descreverSinal } from './encaixes.ts'
 export { ENCAIXES_RETENCAO, ID_ENCAIXE_RISCO_AFASTAMENTO } from './encaixes.ts'
 export { EXECUTORES_RETENCAO, ROTINAS_RETENCAO, TIPO_TAREFA_CALCULAR_RISCOS } from './rotinas.ts'
 export { apagarDadosDaPessoa, dadosDaPessoa } from './dados-titular.ts'

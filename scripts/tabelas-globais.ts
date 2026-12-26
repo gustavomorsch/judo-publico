@@ -4,4 +4,6 @@ export interface TabelaGlobal {
 }
 
 // Tabelas do schema public dispensadas de espaco_id e RLS (AGENTS.md, seção 3).
-export const tabelasGlobais: readonly TabelaGlobal[] = []
+export const tabelasGlobais: readonly TabelaGlobal[] = [
+  { nome: 'feriados', motivo: 'Feriados oficiais (AGD.8): dado de referência, só leitura, igual para todos os espaços.' },
+]

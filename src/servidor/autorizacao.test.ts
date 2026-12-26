@@ -24,6 +24,10 @@ describe('cobertura de autorização das rotas montadas', () => {
     })
   })
 
+  it('GES.3 exige dono e bloco pessoas para o painel de clientes', () => {
+    expect(CLASSIFICACAO_ROTAS['GET /api/painel/clientes']).toEqual({ bloco: 'pessoas', papelMinimo: 'dono' })
+  })
+
   it('INT.3 exige dono e bloco dinheiro para conferir pendência do provedor', () => {
     expect(CLASSIFICACAO_ROTAS['POST /api/cobrancas/:id/conferir-pendencia']).toEqual({
       bloco: 'dinheiro',

@@ -90,6 +90,8 @@ async function subirServidorClientesE2e(alocarEquipe = false) {
   const banco: BancoTeste = await prepararBanco()
   await semearEspacosDemo(banco.db, { ambiente: 'teste' })
   await semearVolumePessoas(banco.db, { ambiente: 'teste' })
+  // O banco de teste não tem autovacuum: sem estatísticas, o filtro por turma escolhe um plano dezenas de vezes mais lento.
+  await banco.db.execute(sql`analyze`)
   if (alocarEquipe) {
     // EQP.2: a equipe de volume precisa de contrato e alocações explícitas para ler os grupos da fixture.
     await banco.db.execute(sql`insert into public.pessoas(id,espaco_id,nome) values ('019b0000-0000-7000-8000-000000900001',${DEMO_VOLUME_IDS.espaco}::uuid,'Rodolfo Volume')`)
@@ -212,7 +214,7 @@ test('PES.5 (375px + Slow 4G): 500 alunos em <= 2s, busca por nome/responsável,
     })
 
     const inicioSlow4g = Date.now()
-    await page.getByRole('link', { name: 'Alunos' }).click()
+    await page.getByRole('link', { name: 'Alunos', exact: true }).click()
     const lista = page.getByRole('list', { name: 'Lista de alunos' })
     await expect(page.getByText(`${CONTAGENS_VOLUME.total} alunos (mostrando 1 a 50)`)).toBeVisible()
     await expect(lista.getByRole('listitem')).toHaveCount(50)
@@ -284,12 +286,57 @@ test('PES.5 (375px): equipe acessa /clientes e enxerga a lista sem overflow hori
     await ambiente.autenticarNaTela(page, DEMO_VOLUME_EMAILS.equipe)
     await expect(page.getByRole('heading', { name: 'Hoje', exact: true })).toBeVisible()
 
-    await page.getByRole('link', { name: 'Alunos' }).click()
+    await page.getByRole('link', { name: 'Alunos', exact: true }).click()
     await expect(page).toHaveURL(/\/clientes$/)
     await expect(page.getByRole('heading', { name: 'Alunos' })).toBeVisible()
     // EQP.2: 375 matrículas vigentes e 1 contato familiar permitido. Os demais cadastros ficam fora do escopo.
     await expect(page.getByText(`${CONTAGENS_VOLUME.ativos + 1} alunos (mostrando 1 a 50)`)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  } finally {
+    await ambiente.fechar()
+  }
+})
+
+test('PES.10 (375px): dono salva "Faixas amarelas", abre a lista depois de recarregar e apaga sem perder alunos', async ({
+  page,
+}) => {
+  const ambiente = await subirServidorClientesE2e()
+  const semRolagem = async () =>
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  try {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await ambiente.autenticarNaTela(page, DEMO_VOLUME_EMAILS.dono)
+    await page.getByRole('link', { name: 'Alunos', exact: true }).click()
+    await expect(page.getByText(/Nenhuma lista salva ainda/)).toBeVisible()
+
+    await page.getByLabel('Faixa', { exact: true }).selectOption({ label: 'Amarela' })
+    await page.getByLabel('Situação', { exact: true }).selectOption('ativos')
+    await expect(page).toHaveURL(/nivel=.*situacao=ativos|situacao=ativos.*nivel=/)
+    const contagem = page.getByRole('status').filter({ hasText: /^\d+ alunos?/ })
+    await expect(contagem).not.toContainText('500')
+    const totalFiltrado = await contagem.textContent()
+
+    await page.getByRole('button', { name: 'Salvar como lista' }).click()
+    await page.getByLabel('Nome da lista').fill('Faixas amarelas')
+    await page.getByRole('button', { name: 'Salvar', exact: true }).click()
+    await expect(page.getByText('Lista "Faixas amarelas" salva.')).toBeVisible()
+    await semRolagem()
+
+    await page.getByRole('button', { name: 'Limpar filtros' }).first().click()
+    await expect(contagem).toContainText('500')
+    await page.reload()
+    await page.getByLabel('Listas salvas', { exact: true }).selectOption({ label: 'Faixas amarelas' })
+    await expect(contagem).toHaveText(totalFiltrado!)
+
+    await page.getByRole('button', { name: 'Apagar lista' }).click()
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px'
+    })
+    await semRolagem()
+    await page.getByRole('button', { name: 'Apagar', exact: true }).click()
+    await expect(page.getByText('Lista "Faixas amarelas" apagada.')).toBeVisible()
+    await page.getByRole('button', { name: 'Limpar filtros' }).first().click()
+    await expect(contagem).toContainText('500')
   } finally {
     await ambiente.fechar()
   }

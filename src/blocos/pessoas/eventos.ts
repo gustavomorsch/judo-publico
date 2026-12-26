@@ -19,6 +19,11 @@ export const TIPOS_EVENTO_VINCULO = {
   grupoTrocado: 'pessoas.grupo_trocado',
 } as const
 
+export const TIPOS_EVENTO_SEGMENTO = {
+  criado: 'pessoas.segmento_criado',
+  apagado: 'pessoas.segmento_apagado',
+} as const
+
 // Só os nomes dos campos entram no histórico, nunca os seus valores.
 export const CAMPOS_EVENTO_PESSOA = [
   'nome',

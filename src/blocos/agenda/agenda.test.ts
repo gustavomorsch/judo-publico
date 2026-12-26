@@ -505,3 +505,58 @@ describe('bloco agenda: locais de aula (AGD.1)', () => {
     expect(patchDesligado.status).toBe(404)
   })
 })
+
+describe('calendário por HTTP (AGD.8)', () => {
+  it('dono usa todas as rotas, equipe recebe 403 em cada uma e entrada inválida recebe 400', async () => {
+    const banco = await prepararBanco()
+    try {
+      await semearEspacosDemo(banco.db)
+      await banco.db.execute(sql`delete from public.feriados_ignorados`)
+      await banco.db.execute(sql`delete from public.excecoes_local`)
+      const { app, env, autenticar } = await prepararAppHttp(banco)
+      const dono = await autenticar(DEMO_EMAILS.donoA, DEMO_IDS.espacoA)
+      const equipe = await autenticar(DEMO_EMAILS.equipeA, DEMO_IDS.espacoA)
+      const pedir = (cookie: string, metodo: string, caminho: string, corpo?: unknown) =>
+        app.request(`http://localhost/api/calendario${caminho}`, {
+          method: metodo,
+          headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+          ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
+        }, env)
+      const ferias = {
+        localId: DEMO_IDS.localColegioX, inicio: '2026-07-01', fim: '2026-07-31', tipo: 'sem_aula', descricao: 'Férias do Colégio X',
+      }
+
+      const criada = await pedir(dono, 'POST', '/excecoes', ferias)
+      expect(criada.status).toBe(201)
+      const { excecao } = (await criada.json()) as { excecao: { id: string } }
+      const rotas: [string, string, unknown?][] = [
+        ['GET', '?ano=2026'],
+        ['PUT', '/localizacao', { uf: 'RJ', municipioIbge: '3304557' }],
+        ['PUT', '/feriados-ignorados/2026-11-20'],
+        ['DELETE', '/feriados-ignorados/2026-11-20'],
+        ['POST', '/excecoes', { ...ferias, inicio: '2026-08-01', fim: '2026-08-02' }],
+        ['DELETE', `/excecoes/${excecao.id}`],
+      ]
+      for (const [metodo, caminho, corpo] of rotas) {
+        expect((await pedir(equipe, metodo, caminho, corpo)).status, `${metodo} ${caminho}`).toBe(403)
+        expect((await pedir('', metodo, caminho, corpo)).status, `${metodo} ${caminho}`).toBe(401)
+      }
+      const leitura = await pedir(dono, 'GET', '?ano=2026')
+      expect(await leitura.json()).toMatchObject({ calendario: { ano: 2026, excecoes: [ferias] } })
+      for (const [metodo, caminho, corpo] of rotas) {
+        expect((await pedir(dono, metodo, caminho, corpo)).status, `${metodo} ${caminho}`).toBe(metodo === 'POST' ? 201 : 200)
+      }
+
+      const invertido = await pedir(dono, 'POST', '/excecoes', { ...ferias, fim: '2026-06-30' })
+      expect(invertido.status).toBe(400)
+      expect(await invertido.json()).toMatchObject({ error: { details: { fim: ['A data final não pode ser antes da inicial.'] } } })
+      expect((await pedir(dono, 'GET', '?ano=abc')).status).toBe(400)
+      expect((await pedir(dono, 'PUT', '/feriados-ignorados/2026-02-30')).status).toBe(400)
+      expect((await pedir(dono, 'DELETE', '/excecoes/nao-e-uuid')).status).toBe(400)
+      expect((await pedir(dono, 'PUT', '/localizacao', { uf: 'SP', municipioIbge: '3304557' })).status).toBe(400)
+      expect((await pedir(dono, 'PUT', '/feriados-ignorados/2026-03-10')).status).toBe(404)
+    } finally {
+      await banco.fechar()
+    }
+  })
+})

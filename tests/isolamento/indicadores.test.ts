@@ -49,7 +49,7 @@ describe('isolamento entre espaços no catálogo de indicadores (GES.1)', () => 
     banco = undefined
   })
 
-  it('isola os 7 indicadores entre espaço A e espaço B para os quatro usuários (dono A, equipe A, dono B e membro dos dois)', async () => {
+  it('isola os 10 indicadores entre espaço A e espaço B para os quatro usuários (dono A, equipe A, dono B e membro dos dois)', async () => {
     banco = await prepararBanco()
     await semearEspacosDemo(banco.db)
 
@@ -254,11 +254,14 @@ describe('isolamento entre espaços no catálogo de indicadores (GES.1)', () => 
     expect(mapaB).toEqual({
       'gestao.clientes_ativos_em_dia': 2,
       'pessoas.clientes_ativos': 2,
+      'pessoas.entradas': 0,
+      'pessoas.saidas': 0,
       'presenca.compromissos_com_presenca': 50,
       'presenca.frequencia_media': 50,
       'dinheiro.recebido': 7_700,
       'dinheiro.em_atraso': 0,
       'dinheiro.pagos_ate_vencimento': 100,
+      'retencao.em_risco': 0,
     })
 
     // 3) Membro dos dois espaços vê exatamente A quando A está ativo e exatamente B quando B está ativo.
