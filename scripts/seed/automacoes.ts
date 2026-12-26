@@ -16,6 +16,12 @@ export const seedAutomacoes: SeedBloco = {
       ])
       .onConflictDoNothing()
 
+    // Exemplo de ajuste do dono: três faltas, sem ligar a receita indisponível.
+    await db.insert(receitas).values({
+      id: DEMO_IDS.receitaCuidadoA, espacoId: DEMO_IDS.espacoA, chave: 'retencao.cuidado',
+      ligada: false, modo: 'aprovacao', parametros: { faltasSeguidas: 3 },
+    }).onConflictDoNothing()
+
     const exemplo = {
       gatilhoTipo: TIPOS_EVENTO_PESSOA.criada,
       executarEm: ctx.momentoSeed,

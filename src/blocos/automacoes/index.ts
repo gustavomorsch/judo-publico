@@ -53,3 +53,6 @@ export {
   type DefinicaoReceita,
 } from './receitas.ts'
 export { criarRotasDemoAutomacoes, TIPO_EVENTO_TESTE_AUTOMACOES } from './rotas-demo.ts'
+
+export { criarRotasReceitas } from './rotas-receitas.ts'
+export { ajustarReceitaPacoteNoBanco, listarReceitasPacoteNoBanco } from './receitas-pacote.ts'

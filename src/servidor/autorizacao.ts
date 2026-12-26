@@ -64,6 +64,8 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'POST /api/rahz/rotinas/resumo-diario': { operadorRahz: true, motivo: 'Disparo manual idempotente do resumo diário de falhas restrito a operadores da Rahz.' },
   'POST /api/rahz/teste/cobrancas': { operadorRahz: true, ambientes: ['desenvolvimento', 'teste'], motivo: 'Criação de cobrança de teste no provedor falso restrita a operadores da Rahz fora da produção (INT.1).' },
   'POST /api/rahz/teste/pagar/:id': { operadorRahz: true, ambientes: ['desenvolvimento', 'teste'], motivo: 'Simulação de pagamento do provedor falso via webhook restrita a operadores da Rahz fora da produção (INT.1).' },
+  'GET /api/automacoes/receitas': { bloco: 'nucleo', papelMinimo: 'dono' },
+  'PATCH /api/automacoes/receitas/:chave': { bloco: 'nucleo', papelMinimo: 'dono' },
   'GET /api/automacoes/rotinas': { bloco: 'nucleo', papelMinimo: 'dono' },
   'GET /api/espacos/ativo': { bloco: 'nucleo', papelMinimo: 'equipe' },
   'GET /api/hoje': { bloco: 'nucleo', papelMinimo: 'equipe' },

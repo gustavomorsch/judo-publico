@@ -1,3 +1,4 @@
+import type { ReceitaPacote } from '../lib/receitas.ts'
 import type { DefinicaoModeloMensagemPacote } from '../lib/comunicacao.ts'
 
 export const BLOCOS = ['nucleo', 'pessoas', 'agenda', 'presenca', 'niveis', 'documentos', 'equipe', 'dinheiro'] as const
@@ -178,5 +179,6 @@ export interface Pacote<Configuracao extends ConfiguracaoBlocos = ConfiguracaoBl
   readonly blocos: readonly BlocoId[]
   readonly dicionario: DicionarioPacote
   readonly configuracao: Configuracao
+  readonly receitas?: readonly ReceitaPacote[]
   readonly camposExtras?: CamposExtrasPacote
 }
