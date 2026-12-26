@@ -109,6 +109,7 @@ const TelaSuporteEspacoRahzPreguicosa = lazy(() =>
 )
 const TelaRotinasRahzPreguicosa = lazy(() => import('./rahz-rotinas'))
 const TelaConfiguracoesAutomacoesPreguicosa = lazy(() => import('./configuracoes-automacoes'))
+const TelaRegistroAutomacoesPreguicosa = lazy(() => import('./registro-automacoes'))
 const TelaAcessosRahzPreguicosa = lazy(() => import('./acessos-rahz'))
 const TelaImplantacaoPreguicosa = lazy(() => import('./implantacao'))
 const TelaInstalarPreguicosa = lazy(() => import('./instalar'))
@@ -1895,6 +1896,14 @@ function PaginaConfiguracoesAutomacoes() {
   )
 }
 
+function PaginaRegistroAutomacoes() {
+  return <RotaAutenticada><ConteudoComEspaco papelMinimo="dono">
+    {({ espaco }) => <Suspense fallback={<Card aria-busy="true" aria-label="Carregando registro"><CardContent className="pt-6"><div className="h-32 animate-pulse rounded bg-muted" /></CardContent></Card>}>
+      <TelaRegistroAutomacoesPreguicosa key={espaco.id} espaco={espaco} />
+    </Suspense>}
+  </ConteudoComEspaco></RotaAutenticada>
+}
+
 function PaginaRahzRotinas() {
   return (
     <RotaAutenticada>
@@ -2045,6 +2054,7 @@ const componentesBlocos = {
   'mensagens-enviar': PaginaMensagensEnviar,
   'configuracoes-seguranca': PaginaConfiguracoesSeguranca,
   'configuracoes-automacoes': PaginaConfiguracoesAutomacoes,
+  'registro-automacoes': PaginaRegistroAutomacoes,
   'acessos-rahz': PaginaAcessosRahz,
   implantacao: PaginaImplantacao,
   'demo-operacao': PaginaDemoOperacao,

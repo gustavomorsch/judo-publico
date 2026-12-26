@@ -7,6 +7,11 @@ import { prepararBanco, type BancoTeste } from '../banco/preparar'
 import { CENARIO_DEMO } from './motor'
 
 describe('AUT.2: isolamento de receitas e execuções', () => {
+  const idsRegistroA = [
+    DEMO_IDS.execucaoRegistroPreparada, DEMO_IDS.execucaoRegistroIgnorada, DEMO_IDS.execucaoRegistroCancelada,
+    DEMO_IDS.execucaoRegistroFalhou, DEMO_IDS.execucaoRegistroAprovacao, DEMO_IDS.execucaoRegistroAgendada,
+    DEMO_IDS.execucaoRegistroBloqueada, DEMO_IDS.execucaoRegistroRemovida, DEMO_IDS.execucaoTesteA,
+  ].map((id) => ({ id }))
   let banco: BancoTeste
   beforeAll(async () => {
     banco = await prepararBanco()
@@ -27,7 +32,7 @@ describe('AUT.2: isolamento de receitas e execuções', () => {
   it('dono lê só o próprio espaço, equipe não lê nada e o membro dos dois vê um espaço por vez', async () => {
     const { donoA, equipeA, donoB } = CENARIO_DEMO
     const ambos = (espacoId: string): ContextoSessao => ({ usuarioId: DEMO_IDS.membroAmbos, espacoId, papel: 'rahz' }) as ContextoSessao
-    const doA = [[{ id: DEMO_IDS.receitaTesteA }, { id: DEMO_IDS.receitaCuidadoA }], [{ id: DEMO_IDS.execucaoTesteA }]]
+    const doA = [[{ id: DEMO_IDS.receitaTesteA }, { id: DEMO_IDS.receitaCuidadoA }], idsRegistroA]
     const doB = [[{ id: DEMO_IDS.receitaTesteB }], [{ id: DEMO_IDS.execucaoTesteB }]]
     const ver = async (contexto: ContextoSessao) => [await usuario(contexto, lerReceitas), await usuario(contexto, lerExecucoes)]
 
@@ -78,7 +83,7 @@ describe('AUT.2: isolamento de receitas e execuções', () => {
     expect(await sistema(DEMO_IDS.espacoA, sql`update public.receitas set cursor_em = now() returning id::text as id`))
       .toEqual([{ id: DEMO_IDS.receitaTesteA }, { id: DEMO_IDS.receitaCuidadoA }])
     expect(await sistema(DEMO_IDS.espacoA, sql`update public.execucoes set resultado = '{}'::jsonb returning id::text as id`))
-      .toEqual([{ id: DEMO_IDS.execucaoTesteA }])
+      .toEqual(idsRegistroA)
   })
 
   it('a execução não aponta para receita de outro espaço', async () => {

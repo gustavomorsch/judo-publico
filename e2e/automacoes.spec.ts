@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm'
 import { expect, test, type Page } from '@playwright/test'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../scripts/seed-demo.ts'
 import { tarefas } from '../src/blocos/nucleo/index.ts'
+import { execucoes } from '../src/blocos/automacoes/index.ts'
 import { MENSAGEM_ENVIO_CODIGO } from '../src/lib/validacao-auth.ts'
 import { criarApp } from '../src/servidor/app.ts'
 import { comBancoAuthNoBanco, type TransacaoAuth } from '../src/servidor/autenticacao.ts'
@@ -197,6 +198,82 @@ async function entrarComCodigo(
     email,
   })
 }
+
+test('AUT.5: registro real, filtros, páginas e estados em 320 e 375 px', async ({ browser }) => {
+  const srv = await subirServidorAutomacoesE2e()
+  const contexto = await browser.newContext({ viewport: { width: 375, height: 812 } })
+  try {
+    const page = await contexto.newPage()
+    await entrarComCodigo(page, srv.urlBase, DEMO_EMAILS.donoA, srv.aguardarCodigo, srv.banco)
+    await page.goto(`${srv.urlBase}/configuracoes/automacoes`)
+    await page.getByRole('link', { name: 'Ver registro de automações' }).click()
+    await expect(page.getByRole('heading', { name: 'Registro de automações', exact: true })).toBeVisible()
+    await expect(page.getByText('Mensagem enviada, conforme confirmação do dono', { exact: true })).toBeVisible()
+    await page.getByLabel('De', { exact: true }).fill('2026-11-20')
+    await page.getByLabel('Até', { exact: true }).fill('2026-12-21')
+    await page.getByRole('button', { name: 'Filtrar registro' }).click()
+    const lista = page.getByRole('list', { name: 'Execuções das automações' })
+    await expect(lista.getByRole('listitem')).toHaveCount(9)
+    await expect(lista.getByText(/Dados removidos/).first()).toBeVisible()
+    await expect(lista.getByText('Mensagem preparada', { exact: true })).toBeVisible()
+    await expect(lista.getByText('Bloqueada. Motivo não disponível', { exact: true })).toBeVisible()
+    expect(await lista.textContent()).not.toContain('respondida')
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 812 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
+    }
+    await page.getByLabel('Receita', { exact: true }).selectOption('retencao.cuidado')
+    await page.getByRole('button', { name: 'Filtrar registro' }).click()
+    await expect(page.getByText('Nenhuma execução neste período')).toBeVisible()
+    await expect(page.getByText(/As receitas do pacote ainda não podem ser ligadas/)).toBeVisible()
+
+    const data = new Date('2026-12-20T13:00:00Z')
+    await srv.banco.db.insert(execucoes).values(Array.from({ length: 22 }, (_, i) => ({
+      espacoId: DEMO_IDS.espacoA, receitaId: DEMO_IDS.receitaTesteA, gatilhoTipo: 'horario',
+      gatilhoId: DEMO_IDS.eventoA, chaveIdempotencia: `teste-registro-${i}`, situacao: 'executada' as const,
+      resultado: {}, executarEm: data, criadoEm: data, concluidaEm: data,
+    })))
+    await page.getByLabel('Receita', { exact: true }).selectOption('teste.evento_prepara_mensagem')
+    await page.getByRole('button', { name: 'Filtrar registro' }).click()
+    await expect(lista.getByRole('listitem')).toHaveCount(20)
+    await page.getByRole('button', { name: 'Próxima' }).click()
+    await expect(page.getByText('Página 2', { exact: true })).toBeVisible()
+    await expect(lista.getByRole('listitem')).toHaveCount(11)
+    await expect(page.getByRole('button', { name: 'Próxima' })).toBeDisabled()
+
+    await page.route('**/api/automacoes/registro?*', (rota) => rota.fulfill({ status: 500, json: {} }))
+    await page.reload()
+    await expect(page.getByRole('alert')).toContainText('Não foi possível carregar o registro de automações.')
+    expect(await page.getByText('Nenhuma execução neste período').count()).toBe(0)
+    await page.unroute('**/api/automacoes/registro?*')
+    let liberar: () => void = () => undefined
+    const espera = new Promise<void>((resolve) => { liberar = resolve })
+    await page.route('**/api/automacoes/registro?*', async (rota) => { await espera; await rota.continue() })
+    try {
+      await page.getByRole('button', { name: 'Tentar de novo' }).click()
+      await expect(page.getByLabel('Carregando registro')).toBeVisible()
+    } finally { liberar() }
+    await expect(lista).toBeVisible()
+    await page.unroute('**/api/automacoes/registro?*')
+
+    // Texto sem espaços, sem trocar a API nem criar rota de demonstração.
+    const consulta = await page.request.get(`${srv.urlBase}/api/automacoes/registro?inicio=2026-12-14&fim=2026-12-21`)
+    const corpo = await consulta.json()
+    const longo = 'teste-registro-'.padEnd(40, '0')
+    corpo.execucoes = [{ ...corpo.execucoes[0], receita: longo, destinatario: longo }]
+    corpo.receitas = [{ chave: 'retencao.cuidado', nome: longo }]
+    await page.route('**/api/automacoes/registro?*', (rota) => rota.fulfill({ json: corpo }))
+    await page.reload()
+    await expect(lista.getByRole('listitem')).toHaveCount(1)
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 812 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
+    }
+  } finally {
+    await contexto.close()
+    await srv.fechar()
+  }
+})
 
 test('AUT.1: operador vê /rahz/rotinas, dispara resumo e usa Tentar de novo; dono vê Configurações > Automações; equipe e não operador são bloqueados em 375 px', async ({
   browser,

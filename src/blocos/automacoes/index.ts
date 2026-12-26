@@ -56,3 +56,5 @@ export { criarRotasDemoAutomacoes, TIPO_EVENTO_TESTE_AUTOMACOES } from './rotas-
 
 export { criarRotasReceitas } from './rotas-receitas.ts'
 export { ajustarReceitaPacoteNoBanco, listarReceitasPacoteNoBanco } from './receitas-pacote.ts'
+export { criarRotasRegistroAutomacoes } from './rotas-registro.ts'
+export { listarRegistroNoBanco, resumoDoPeriodo, resumoDoPeriodoNoBanco } from './registro.ts'

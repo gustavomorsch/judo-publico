@@ -131,6 +131,7 @@ export default function TelaConfiguracoesAutomacoes({ espaco }: { espaco: Espaco
         </p>
       </div>
 
+      <a href="/configuracoes/automacoes/registro" className="inline-flex min-h-11 items-center text-primary underline">Ver registro de automações</a>
       {consulta.isError && <Card><CardContent role="alert" className="flex flex-col gap-3 pt-6">
         <p>Não foi possível atualizar as rotinas. Os últimos dados continuam disponíveis.</p>
         <Button type="button" variant="outline" className="min-h-11" onClick={() => void consulta.refetch()}>Tentar atualizar rotinas de novo</Button>
