@@ -76,6 +76,7 @@ const TABELAS_SEMEADAS = [
   'public.eventos_espaco',
   'public.inscricoes',
   'privado.avisos_recebidos',
+  'privado.avisos_ignorados',
 ] as const
 
 async function contarLinhasTabelas(banco: BancoTeste): Promise<Record<string, number>> {

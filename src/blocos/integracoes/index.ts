@@ -1,6 +1,7 @@
 export {
   conexoes,
   PROVEDOR_PAGAMENTO_FALSO_ID,
+  PROVEDOR_WHATSAPP_META_ID,
   SITUACOES_CONEXAO,
   TIPOS_CONEXAO,
   type Conexao,
@@ -75,6 +76,15 @@ export {
   type ContextoAvisoPagamentoRecebido,
   type OpcoesOrigemWebhookPagamento,
 } from './pagamento/webhook.ts'
+export type { BuscarGraph } from './whatsapp/graph.ts'
+export { criarRotasConexoesRahz } from './whatsapp/rotas.ts'
+export { criarExecutoresWhatsapp, TIPO_TAREFA_MENSAGEM_TESTE } from './whatsapp/servico.ts'
+export {
+  CABECALHO_ASSINATURA_META,
+  criarOrigemWebhookWhatsapp,
+  NOME_ORIGEM_WEBHOOK_WHATSAPP,
+  resumirIdentificadorMeta,
+} from './whatsapp/webhook.ts'
 export {
   criarRotasRahzTesteIntegracoes,
   type DespachanteWebhookInterno,

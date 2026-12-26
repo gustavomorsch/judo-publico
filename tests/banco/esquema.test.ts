@@ -9,7 +9,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0142_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0144_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
   expect(atual.tables['public.espacos']?.columns.apelido).toBeDefined()
   expect(atual.tables['public.espacos']?.columns.url_avaliacao_google).toBeDefined()
@@ -89,6 +89,10 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.conexoes']?.checkConstraints.conexoes_provedor_valido).toBeDefined()
   expect(atual.tables['public.conexoes']?.checkConstraints.conexoes_situacao_valida).toBeDefined()
   expect(atual.tables['public.conexoes']?.checkConstraints.conexoes_credencial_cifrada_formato).toBeDefined()
+  expect(atual.tables['public.conexoes']?.indexes.conexoes_numero_externo_ativo_uidx).toBeDefined()
+  expect(atual.tables['public.conexoes']?.checkConstraints.conexoes_numero_externo_valido).toBeDefined()
+  expect(atual.tables['public.conexoes']?.checkConstraints.conexoes_teste_valido).toBeDefined()
+  expect(atual.tables['privado.avisos_ignorados']?.uniqueConstraints.avisos_ignorados_origem_id_externo_unique).toBeDefined()
   expect(atual.tables['public.segmentos']?.uniqueConstraints.segmentos_espaco_id_id_unique).toBeDefined()
   expect(atual.tables['public.segmentos']?.foreignKeys.segmentos_espaco_criado_por_fk).toBeDefined()
   expect(atual.tables['public.segmentos']?.indexes.segmentos_espaco_nome_uidx).toBeDefined()

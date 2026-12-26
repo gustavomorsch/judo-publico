@@ -50,6 +50,7 @@ export {
   authTwoFactors,
   authUsers,
   authVerifications,
+  avisosIgnorados,
   avisosRecebidos,
   criarTabelaEventos,
   criarTabelaLinksAcesso,

@@ -31,7 +31,7 @@ export const CHAVE_RAHZ_ESPACOS = ['rahz-espacos'] as const
 
 const PADRAO_COR_HEX = /^#[0-9A-Fa-f]{6}$/
 
-async function lerErroRahz(resposta: Response, mensagemPadrao: string): Promise<ErroApiAuth> {
+export async function lerErroRahz(resposta: Response, mensagemPadrao: string): Promise<ErroApiAuth> {
   try {
     const corpo = (await resposta.json()) as {
       error?: { code?: string; message?: string; details?: Record<string, string[]> }
@@ -114,7 +114,7 @@ export async function abrirAcessoSuporteRahzApi(
   return (await resposta.json()) as { acesso: AcessoSuporteAbertoDto }
 }
 
-function formatarDataCriacao(iso: string, fuso: string): string {
+export function formatarDataCriacao(iso: string, fuso: string): string {
   const data = new Date(iso)
   if (Number.isNaN(data.getTime())) return iso
   try {
@@ -313,6 +313,14 @@ export default function TelaListaEspacosRahz() {
                         Entrar em suporte
                       </Link>
                     )}
+                    <Link
+                      to="/rahz/espacos/$id/conexoes"
+                      params={{ id: espaco.id }}
+                      aria-label={`Conexões de ${espaco.nome}`}
+                      className="inline-flex min-h-11 items-center justify-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium text-primary underline underline-offset-4 hover:bg-secondary"
+                    >
+                      Conexões
+                    </Link>
                   </div>
                 </li>
               )

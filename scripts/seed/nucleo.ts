@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import {
   acessosSuporte,
   authUsers,
+  avisosIgnorados,
   avisosRecebidos,
   espacos,
   eventos,
@@ -241,6 +242,18 @@ export const seedNucleo: SeedBloco = {
           processadoEm: momentoSeed,
         },
       ])
+      .onConflictDoNothing()
+
+    // Aviso de um número que não pertence a nenhum espaço (COM.3). O ID é fictício.
+    await db
+      .insert(avisosIgnorados)
+      .values({
+        id: DEMO_IDS.avisoIgnorado,
+        origem: 'whatsapp',
+        idExterno: 'demo-aviso-ignorado',
+        numeroExternoId: '100000000000000',
+        recebidoEm: momentoSeed,
+      })
       .onConflictDoNothing()
   },
 

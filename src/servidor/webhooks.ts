@@ -6,26 +6,34 @@ import {
   enfileirarTarefaNoBanco,
   ErroTarefaCodigo,
   gerarId,
+  tarefas,
   type AvisoRecebido,
   type ExecutorTarefa,
   type Tarefa,
 } from '../blocos/nucleo/index.ts'
 import {
   criarOrigemWebhookPagamentoFalso,
+  criarOrigemWebhookWhatsapp,
   NOME_ORIGEM_WEBHOOK_PAGAMENTO_FALSO,
+  NOME_ORIGEM_WEBHOOK_WHATSAPP,
 } from '../blocos/integracoes/index.ts'
 import { extrairCodigoErroBanco } from './banco.ts'
 import type { Bindings } from './bindings.ts'
+import { assinarCorpoHmacSha256, bytesParaHex, conferirAssinaturaHmacSha256 } from './hmac.ts'
 import { limitarWebhook } from './limitar-webhook.ts'
-import { comTransacaoSistema, type TransacaoNodePg } from './transacao.ts'
+import { comTransacaoSistema, comTransacaoSistemaSemEspaco, type TransacaoNodePg } from './transacao.ts'
+
+export { assinarCorpoHmacSha256, conferirAssinaturaHmacSha256 }
 
 export const LIMITE_BYTES_CORPO_WEBHOOK = 65_536
 export const CABECALHO_ASSINATURA_WEBHOOK_TESTE = 'X-Webhook-Assinatura'
 export const TIPO_TAREFA_WEBHOOK_TESTE = 'webhook.teste'
 
-const PADRAO_ASSINATURA_HEX = /^(?:sha256=)?([0-9a-f]{64})$/i
 const PADRAO_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const PADRAO_DESAFIO_VERIFICACAO = /^[A-Za-z0-9_-]{1,200}$/
 const LIMITE_CHAVE_IDEMPOTENCIA = 200
+// Num lote grande, o resto fica para o agendador, para o pedido não passar do teto de CPU.
+const LIMITE_PROCESSAMENTO_IMEDIATO = 10
 
 const esquemaAvisoTeste = z.object({
   id: z.string().trim().min(1).max(200),
@@ -40,7 +48,13 @@ export interface ContextoProcessamentoWebhook {
   agora: Date
 }
 
-export interface DefinicaoOrigemWebhook {
+export interface AvisoSeparado {
+  idExterno: string
+  numeroExternoId: string
+  corpo: Record<string, unknown>
+}
+
+interface DefinicaoComumOrigemWebhook {
   nome: string
   ativaNoAmbiente?: (ambiente: string | undefined) => boolean
   obterSegredo: (env: Bindings | undefined) => string | undefined
@@ -49,14 +63,38 @@ export interface DefinicaoOrigemWebhook {
     corpoBruto: Uint8Array
     headers: Headers
   }) => Promise<boolean>
-  idExterno: (corpo: Record<string, unknown>) => string | null
-  identificarEspaco: (corpo: Record<string, unknown>) => string | null
+  // Só em origens que verificam o endereço por GET (hub.challenge).
+  obterTokenVerificacao?: (env: Bindings | undefined) => string | undefined
   processar: (ctx: ContextoProcessamentoWebhook) => Promise<void> | void
 }
+
+interface OrigemWebhookIndividual extends DefinicaoComumOrigemWebhook {
+  idExterno: (corpo: Record<string, unknown>) => string | null
+  identificarEspaco: (corpo: Record<string, unknown>) => string | null
+  separarAvisos?: undefined
+}
+
+// Origem cujo aviso não traz o espaço, só o ID do número, e pode agrupar vários avisos num POST (COM.3).
+interface OrigemWebhookAgrupada extends DefinicaoComumOrigemWebhook {
+  separarAvisos: (
+    corpo: Record<string, unknown>,
+  ) => Promise<{ avisos: AvisoSeparado[]; descartados: number } | null>
+  resolverEspacos: (
+    tx: TransacaoNodePg,
+    numeros: readonly string[],
+  ) => Promise<ReadonlyMap<string, string>>
+}
+
+export type DefinicaoOrigemWebhook = OrigemWebhookIndividual | OrigemWebhookAgrupada
 
 export type ExecutorTransacaoSistemaWebhook = <T>(
   env: Bindings | undefined,
   espacoId: string,
+  fn: (tx: TransacaoNodePg) => Promise<T>,
+) => Promise<T>
+
+export type ExecutorTransacaoSistemaSemEspacoWebhook = <T>(
+  env: Bindings | undefined,
   fn: (tx: TransacaoNodePg) => Promise<T>,
 ) => Promise<T>
 
@@ -72,68 +110,10 @@ export type ProcessadorTarefaWebhookAgora = (
 export interface DependenciasRotasWebhooks {
   origens?: ReadonlyMap<string, DefinicaoOrigemWebhook>
   executarTransacaoSistema?: ExecutorTransacaoSistemaWebhook
+  executarTransacaoSistemaSemEspaco?: ExecutorTransacaoSistemaSemEspacoWebhook
   processarTarefaAgora: ProcessadorTarefaWebhookAgora
   agora?: () => Date
   agendarSegundoPlano?: (promessa: Promise<unknown>) => void
-}
-
-function bytesParaHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-function hexParaBytes(hex: string): Uint8Array {
-  const saida = new Uint8Array(hex.length / 2)
-  for (let i = 0; i < saida.length; i += 1) {
-    saida[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16)
-  }
-  return saida
-}
-
-async function importarChaveHmac(
-  segredo: string,
-  usos: ReadonlyArray<'sign' | 'verify'>,
-): Promise<CryptoKey> {
-  const bytesSegredo = new TextEncoder().encode(segredo)
-  return crypto.subtle.importKey(
-    'raw',
-    bytesSegredo,
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    [...usos],
-  )
-}
-
-function copiarBytesParaBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copia = new Uint8Array(bytes.byteLength)
-  copia.set(bytes)
-  return copia.buffer
-}
-
-export async function assinarCorpoHmacSha256(
-  segredo: string,
-  corpoBruto: Uint8Array,
-): Promise<string> {
-  const chave = await importarChaveHmac(segredo, ['sign'])
-  const assinatura = await crypto.subtle.sign('HMAC', chave, copiarBytesParaBuffer(corpoBruto))
-  return `sha256=${bytesParaHex(new Uint8Array(assinatura))}`
-}
-
-export async function conferirAssinaturaHmacSha256(
-  segredo: string,
-  corpoBruto: Uint8Array,
-  cabecalhoAssinatura: string | null | undefined,
-): Promise<boolean> {
-  if (!segredo || !cabecalhoAssinatura) return false
-  const captura = PADRAO_ASSINATURA_HEX.exec(cabecalhoAssinatura.trim())
-  if (!captura?.[1]) return false
-  const assinaturaBytes = hexParaBytes(captura[1])
-  const chave = await importarChaveHmac(segredo, ['verify'])
-  return crypto.subtle.verify(
-    'HMAC',
-    chave,
-    copiarBytesParaBuffer(assinaturaBytes),
-    copiarBytesParaBuffer(corpoBruto),
-  )
 }
 
 export async function derivarChaveIdempotenciaWebhook(
@@ -183,6 +163,7 @@ export function criarOrigemWebhookTeste(
 export const ORIGENS_WEBHOOK_PADRAO: ReadonlyMap<string, DefinicaoOrigemWebhook> = new Map([
   ['teste', criarOrigemWebhookTeste()],
   [NOME_ORIGEM_WEBHOOK_PAGAMENTO_FALSO, criarOrigemWebhookPagamentoFalso()],
+  [NOME_ORIGEM_WEBHOOK_WHATSAPP, criarOrigemWebhookWhatsapp()],
 ])
 
 export function criarExecutoresWebhooks(
@@ -324,14 +305,185 @@ function agendarEmWaitUntil(
   }
 }
 
+async function registrarAvisosIgnorados(
+  tx: TransacaoNodePg,
+  origem: string,
+  avisos: readonly AvisoSeparado[],
+  momento: Date,
+): Promise<void> {
+  const linhas = avisos.map(({ idExterno, numeroExternoId }) => ({
+    id: gerarId(),
+    id_externo: idExterno,
+    numero_externo_id: numeroExternoId,
+  }))
+  await tx.execute(sql`
+    select privado.registrar_avisos_ignorados(
+      ${origem}, ${JSON.stringify(linhas)}::jsonb, ${momento.toISOString()}::timestamptz
+    )
+  `)
+}
+
+// Grava em bloco os avisos novos de um espaço e devolve as tarefas criadas. Reenvio não cria nada.
+async function gravarAvisosDoEspaco(
+  tx: TransacaoNodePg,
+  origem: string,
+  espacoId: string,
+  avisos: readonly AvisoSeparado[],
+  momento: Date,
+): Promise<string[]> {
+  const novos = await tx
+    .insert(avisosRecebidos)
+    .values(
+      avisos.map(({ idExterno, corpo }) => ({
+        id: gerarId(),
+        espacoId,
+        origem,
+        idExterno,
+        corpo,
+        recebidoEm: momento,
+      })),
+    )
+    .onConflictDoNothing({ target: [avisosRecebidos.origem, avisosRecebidos.idExterno] })
+    .returning({ id: avisosRecebidos.id, idExterno: avisosRecebidos.idExterno })
+  if (novos.length === 0) return []
+
+  const criadas = await tx
+    .insert(tarefas)
+    .values(
+      novos.map(({ id, idExterno }) => ({
+        espacoId,
+        tipo: `webhook.${origem}`,
+        chaveIdempotencia: `webhook:${origem}:${idExterno}`,
+        dados: { avisoId: id, origem, idExterno },
+        proximaTentativaEm: momento,
+        criadoEm: momento,
+        atualizadoEm: momento,
+      })),
+    )
+    .onConflictDoNothing({ target: [tarefas.espacoId, tarefas.chaveIdempotencia] })
+    .returning({ id: tarefas.id })
+  return criadas.map((tarefa) => tarefa.id)
+}
+
 export function criarRotasWebhooks(dependencias: DependenciasRotasWebhooks) {
   const origens = dependencias.origens ?? ORIGENS_WEBHOOK_PADRAO
   const executores = criarExecutoresWebhooks(origens)
   const executarTransacaoSistema = dependencias.executarTransacaoSistema ?? comTransacaoSistema
+  const executarSemEspaco = dependencias.executarTransacaoSistemaSemEspaco ?? comTransacaoSistemaSemEspaco
   const agora = dependencias.agora ?? (() => new Date())
   const rotas = new Hono<{ Bindings: Bindings }>()
 
   rotas.use('*', limitarWebhook)
+
+  async function receberAvisosAgrupados(
+    c: Context<{ Bindings: Bindings }>,
+    definicao: OrigemWebhookAgrupada,
+    corpo: Record<string, unknown>,
+  ) {
+    const origem = definicao.nome
+    const separados = await definicao.separarAvisos(corpo)
+    if (!separados) {
+      registrarLogWebhook(origem, 'CAMPOS_INVALIDOS')
+      return c.json(
+        { error: { code: 'VALIDATION_FAILED', message: 'Campos obrigatórios do aviso inválidos.' } },
+        400,
+      )
+    }
+    // Item fora do formato não derruba os outros do mesmo lote.
+    if (separados.descartados > 0) registrarLogWebhook(origem, 'AVISO_DESCARTADO')
+    const { avisos } = separados
+    if (avisos.length === 0) return c.json({ ok: true }, 200)
+
+    const momento = agora()
+    const criadas: Array<{ id: string; espacoId: string }> = []
+    let falhou = false
+    try {
+      const espacoPorNumero = await executarSemEspaco(c.env, async (tx) => {
+        const mapa = await definicao.resolverEspacos(tx, [...new Set(avisos.map((a) => a.numeroExternoId))])
+        const ignorados = avisos.filter((a) => !mapa.has(a.numeroExternoId))
+        if (ignorados.length > 0) {
+          await registrarAvisosIgnorados(tx, origem, ignorados, momento)
+          registrarLogWebhook(origem, 'NUMERO_DESCONHECIDO')
+        }
+        return mapa
+      })
+
+      const porEspaco = new Map<string, AvisoSeparado[]>()
+      for (const aviso of avisos) {
+        const espacoId = espacoPorNumero.get(aviso.numeroExternoId)
+        if (!espacoId) continue
+        const lista = porEspaco.get(espacoId) ?? []
+        lista.push(aviso)
+        porEspaco.set(espacoId, lista)
+      }
+
+      for (const [espacoId, doEspaco] of porEspaco) {
+        const ids = await executarTransacaoSistema(c.env, espacoId, (tx) =>
+          gravarAvisosDoEspaco(tx, origem, espacoId, doEspaco, momento),
+        )
+        criadas.push(...ids.map((id) => ({ id, espacoId })))
+      }
+    } catch (erro) {
+      // A origem repete o lote inteiro; o que já foi gravado é reconhecido como repetido.
+      registrarLogWebhook(origem, extrairCodigoErroBanco(erro))
+      falhou = true
+    }
+
+    if (criadas.length > 0) {
+      const processarEmOrdem = async () => {
+        for (const alvo of criadas.slice(0, LIMITE_PROCESSAMENTO_IMEDIATO)) {
+          await dependencias
+            .processarTarefaAgora(c.env, alvo, { agora: momento, executores })
+            .catch((erro) => registrarLogWebhook(origem, extrairCodigoErroBanco(erro)))
+        }
+      }
+      agendarEmWaitUntil(c, processarEmOrdem(), dependencias.agendarSegundoPlano)
+    }
+
+    if (falhou) {
+      return c.json(
+        { error: { code: 'SERVICO_INDISPONIVEL', message: 'Não foi possível registrar o aviso.' } },
+        503,
+      )
+    }
+    return c.json({ ok: true }, 200)
+  }
+
+  // Papel mínimo: público. Verificação do endereço pela origem: devolve o desafio só com o token certo.
+  rotas.get('/:origem', async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const nomeOrigem = c.req.param('origem').trim()
+    const definicao = origens.get(nomeOrigem)
+    if (
+      !definicao?.obterTokenVerificacao ||
+      (definicao.ativaNoAmbiente && !definicao.ativaNoAmbiente(c.env?.AMBIENTE))
+    ) {
+      return c.json({ error: { code: 'NOT_FOUND', message: 'Origem não encontrada.' } }, 404)
+    }
+
+    const esperado = definicao.obterTokenVerificacao(c.env)
+    if (!esperado) {
+      registrarLogWebhook(nomeOrigem, 'SEGREDO_AUSENTE')
+      return c.json(
+        { error: { code: 'SERVICO_INDISPONIVEL', message: 'Serviço indisponível no momento.' } },
+        503,
+      )
+    }
+
+    // Comparação por HMAC, em tempo constante, sem revelar o tamanho nem o prefixo do token.
+    const codificador = new TextEncoder()
+    const confere = await conferirAssinaturaHmacSha256(
+      esperado,
+      codificador.encode(c.req.query('hub.verify_token') ?? ''),
+      await assinarCorpoHmacSha256(esperado, codificador.encode(esperado)),
+    )
+    const desafio = c.req.query('hub.challenge') ?? ''
+    if (!confere || c.req.query('hub.mode') !== 'subscribe' || !PADRAO_DESAFIO_VERIFICACAO.test(desafio)) {
+      registrarLogWebhook(nomeOrigem, 'VERIFICACAO_RECUSADA')
+      return c.json({ error: { code: 'FORBIDDEN', message: 'Verificação recusada.' } }, 403)
+    }
+    return c.text(desafio, 200)
+  })
 
   // Papel mínimo: público (autenticado por assinatura HMAC SHA-256 por origem e protegido por LIMITE_WEBHOOK).
   rotas.post('/:origem', async (c) => {
@@ -385,6 +537,8 @@ export function criarRotasWebhooks(dependencias: DependenciasRotasWebhooks) {
         400,
       )
     }
+
+    if (definicao.separarAvisos) return receberAvisosAgrupados(c, definicao, corpo)
 
     const idExterno = definicao.idExterno(corpo)?.trim() ?? ''
     const espacoId = definicao.identificarEspaco(corpo)?.trim() ?? ''
