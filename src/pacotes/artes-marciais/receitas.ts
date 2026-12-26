@@ -35,13 +35,13 @@ export const RECEITAS_ARTES_MARCIAIS: readonly ReceitaPacote[] = [
   },
   {
     chave: 'dinheiro.lembrete_antes', nome: () => 'Lembrete antes do vencimento',
-    descricao: () => 'Prepara um lembrete ao pagador antes do vencimento, se a cobrança continuar aberta.',
+    descricao: () => 'Prepara um lembrete ao pagador antes do vencimento, se a cobrança continuar aberta. A rotina atual continua preparando lembretes. Este ajuste só valerá quando a receita estiver disponível.',
     disponivel: false, blocosNecessarios: ['dinheiro', 'pessoas'],
     campos: [{ chave: 'antecedenciaDias', rotulo: 'Antecedência (dias)', minimo: 1, maximo: 30, padrao: 3 }, hora],
   },
   {
     chave: 'dinheiro.lembrete_depois', nome: () => 'Lembrete depois do vencimento',
-    descricao: () => 'Prepara um lembrete ao pagador depois do vencimento, se a cobrança continuar aberta e sem recebimento.',
+    descricao: () => 'Prepara um lembrete ao pagador depois do vencimento, se a cobrança continuar aberta e sem recebimento. A rotina atual continua preparando lembretes. Este ajuste só valerá quando a receita estiver disponível.',
     disponivel: false, blocosNecessarios: ['dinheiro', 'pessoas'],
     campos: [{ chave: 'diasAposVencimento', rotulo: 'Dias após o vencimento', minimo: 1, maximo: 30, padrao: 1 }, hora],
   },

@@ -2,8 +2,10 @@
 
 - **Data:** 2026-12-25
 - **Card:** AUT.3 (`t_a756bc63`), bloco `automacoes`
-- **Status:** Implementado localmente, aguardando revisão independente, com ressalva do teste intermitente já conhecido de Pessoas
-- **Base:** `c4097161734174d39daed184f624a10e7a365da0`
+- **Status:** Correções da revisão local implementadas, validação final do novo SHA registrada no repasse
+- **Base:** `0a420284b4673659cde74543362cdde58e12375a` (origin/main com PR 19)
+- **SHA revisado anteriormente:** `1e9e1aa27a89e2b734ad4c591f3d47d79a553ecd`
+- **Base anterior:** `c4097161734174d39daed184f624a10e7a365da0`
 - **Branch:** `codex/aut3-receitas-do-pacote`
 - **Superfície sensível:** Papel e configuração por espaço; permissão do sistema para acrescentar receitas aos espaços existentes
 - **Relacionadas:** AUT.2 (`2026-12-24-motor-de-receitas.md`), AUT.1 (`2026-12-18-registro-das-rotinas.md`), COM.2 (`2026-12-17-envio-assistido.md`), DIN.15 (`2026-12-17-lembretes-de-pagamento.md`)
@@ -20,8 +22,8 @@ Esta tabela registra o levantamento anterior à implementação. O catálogo das
 
 | Receita | O que existe hoje | O que falta para a receita funcionar | Disponibilidade na tela |
 | --- | --- | --- | --- |
-| Aula cancelada | A porta de agenda expõe `cancelarCompromisso` (AGD.7); comunicação expõe preparação assistida de mensagem. | AGD.8 e AGD.9 completam calendário e recessos; AGD.10 implementa seleção dos responsáveis, janela de 48 horas, motivo e deduplicação por família; COM.6 aplica regras de envio. | Disponível em breve, desligada |
-| Recesso em 7 dias | Existem locais e compromissos; o motor aceita gatilho por horário. | Calendário e recessos (AGD.8 e AGD.9), seleção por local e aviso com datas (AGD.10), regras de envio (COM.6). | Disponível em breve, desligada |
+| Aula cancelada | A porta de agenda expõe `cancelarCompromisso` (AGD.7) e o cadastro de calendário, feriados e períodos por local (AGD.8, PR 19); comunicação expõe preparação assistida de mensagem. | AGD.9 aplica o calendário aos compromissos; AGD.10 implementa seleção dos responsáveis, janela de 48 horas, motivo e deduplicação por família; COM.6 aplica regras de envio. | Disponível em breve, desligada |
+| Recesso em 7 dias | Existem locais, compromissos e cadastro de feriados e períodos por local (AGD.8); o motor aceita gatilho por horário. | Aplicação do calendário (AGD.9), seleção por local e aviso com datas (AGD.10), regras de envio (COM.6). | Disponível em breve, desligada |
 | Cuidado depois de faltas | A porta de presença expõe `ausenciasSeguidas`; o motor recebe parâmetros e avalia condição antes da aprovação. | RET.1 implementa a condição completa, intervalo de 14 dias e mensagem ao contato principal; COM.6 aplica regras de envio; ATD.4 recebe a resposta como pendente. | Disponível em breve, desligada |
 | Aniversário | Existem dados cadastrais e gatilho por horário no motor. | COM.9 implementa seleção no dia, mensagem ao contato principal e encaixe no Hoje; COM.6 aplica regras de envio; AUT.4 implementa Aprovar. | Disponível em breve, desligada |
 | 1 ano de matrícula | Existem vínculos e gatilho por horário no motor. | COM.9 implementa seleção pela matrícula aberta mais antiga e mensagem; COM.6 aplica regras de envio; AUT.4 implementa Aprovar. | Disponível em breve, desligada |
@@ -29,7 +31,7 @@ Esta tabela registra o levantamento anterior à implementação. O catálogo das
 | Lembrete depois do vencimento | A DIN.15 já prepara mensagens assistidas um dia depois, sem recebimento e com descarte ao pagar, cancelar ou renegociar. | DIN.17 transfere a rotina para receitas, preservando idempotência e rechecagem da cobrança; COM.5 e COM.6 completam modelo e regras. | Disponível em breve, desligada |
 | Contato pendente | O motor tem fila, idempotência e gatilho por horário. | ATD.4 fornece os pendentes; ATD.5 conta duas horas de trabalho e avisa o dono pelo número da Rahz; AGD.7 descreve o contrato de horário de trabalho, ainda ausente da porta pública na base. | Disponível em breve, desligada |
 
-Todas aparecem no modo `aprovacao`. Os nomes e as descrições usam o dicionário do espaço. O dono pode ajustar parâmetros enquanto a receita está indisponível. A API recusa ligar qualquer uma das oito com `409 RECEITA_INDISPONIVEL`, e também recusa mudar para automático antes de AUT.4. Nenhuma ação é simulada em produção.
+Todas aparecem no modo `aprovacao`. Os nomes e as descrições usam o dicionário do espaço. O dono pode ajustar parâmetros enquanto a receita está indisponível. A API recusa ligar qualquer uma das oito com `409 RECEITA_INDISPONIVEL`, e também recusa escolher automático antes de AUT.4. Desligar preserva um modo automático já salvo, sem permitir escolhê-lo em outra receita. Nenhuma ação é simulada em produção.
 
 ## 3. Desenho
 
@@ -42,7 +44,7 @@ Todas aparecem no modo `aprovacao`. Os nomes e as descrições usam o dicionári
 - `Cache-Control: no-store` é aplicado nos dois handlers, sem middleware coringa no prefixo compartilhado com as rotinas da AUT.1.
 - As duas rotas declaram papel mínimo `dono`, reforçam `exigirPapel` e passam pelo contexto validado e pela transação de usuário. A RLS existente continua barrando a equipe. O papel rahz mantém o acesso de suporte já previsto na base.
 - `src/lib/receitas.ts` centraliza o contrato dos campos. A mesma validação é usada ao gravar, ao ler parâmetros salvos e no motor, nas definições que declaram `camposParametros`.
-- Parâmetros inválidos salvos não viram padrões silenciosamente: a consulta falha com mensagem genérica. A gravação recusa campo desconhecido, nulo, string, fração ou valor fora do limite.
+- A leitura projeta os parâmetros salvos sobre os campos atuais: completa campos ausentes com o padrão e ignora os retirados, sem gravar. Um valor incompatível com os limites atuais é preservado na resposta e sinalizado em `revisaoParametros`, apenas naquela receita. As outras continuam normais. O formulário mostra o valor e permite corrigi-lo. PATCH continua estrito: recusa ausências, campo desconhecido, nulo, string, fração ou valor fora do limite.
 
 ### Limites dos parâmetros
 
@@ -65,12 +67,12 @@ Todos são inteiros. O horário é a hora cheia no fuso do espaço. Os limites s
 
 - No despacho, bloco necessário desligado impede a busca de eventos ou alvos e não avança o cursor.
 - Na execução, desligar um bloco depois do despacho resulta em `ignorada`, com motivo `BLOCO_DESLIGADO`, antes de avaliar condição, pedir aprovação ou agir.
-- Os parâmetros salvos são validados novamente no despacho e na execução. Uma alteração inválida no banco gera `PARAMETROS_RECEITA_INVALIDOS`; a execução não chega à condição nem à ação. No despacho, a falha segue a tentativa já existente do AUT.2, sem avançar cursor ou criar execução.
+- O despacho e a execução usam a mesma projeção dos campos atuais. Campos novos recebem o padrão e campos retirados são ignorados sem alterar os parâmetros salvos. Valores incompatíveis com os campos e limites atuais geram `PARAMETROS_RECEITA_INVALIDOS`; a execução não chega à condição nem à ação. No despacho, a falha segue a tentativa já existente do AUT.2, sem avançar cursor ou criar execução.
 - Não foram alterados os demais comportamentos do motor: cursor, idempotência, espera, aprovação, cancelamento e tratamento de falha seguem a AUT.2.
 
 ### Tela e demonstração
 
-Configurações > Automações mantém a seção das rotinas e acrescenta as receitas, cada uma com descrição, estado, modo, aviso de disponibilidade e formulário. Os limites aparecem junto aos campos; salvar apresenta espera, erro por campo, foco no primeiro erro e confirmação. Um erro preserva o valor digitado.
+Configurações > Automações mantém a seção das rotinas e acrescenta as receitas, cada uma com descrição, estado, modo, aviso de disponibilidade e formulário. Os limites aparecem junto aos campos; salvar apresenta espera, erro por campo, foco no primeiro erro e confirmação. Um erro preserva o valor digitado. Falhas de atualização das receitas ou das rotinas com dados já carregados mantêm os formulários e os rascunhos, com aviso e retentativa. Perda de autorização oculta os dados anteriores. Uma receita ligada que ficou indisponível pode ser desligada, mas não religada.
 
 A consulta das receitas tem carregamento, erro com retentativa, vazio e sucesso próprios. Sua chave inclui o espaço e os formulários são recriados ao trocar de espaço, evitando mostrar ajustes do anterior. O seed acrescenta no espaço A um exemplo de ajuste do dono: cuidado com três faltas, desligada e em aprovação. Não acrescenta as outras sete linhas.
 
@@ -82,7 +84,7 @@ A consulta das receitas tem carregamento, erro com retentativa, vazio e sucesso 
 4. **Critério 2, cuidado.** O teste usa o motor real e uma definição de teste com os campos do catálogo. O ajuste validado de duas para três faltas ocorre depois do despacho; a execução lê o valor salvo atualizado, ignora duas faltas e aguarda aprovação com três. A mensagem real, intervalo de 14 dias, contato principal e resposta pendente continuam em RET.1, COM.6 e ATD.4. O teste não substitui essa entrega.
 5. **Critério 3, aniversário.** Uma definição de teste com a validação do catálogo recebe o horário salvo no despacho. Desligar cancela a execução agendada, e o dia seguinte não cria outra. A seleção e a mensagem reais de aniversário ficam em COM.9 e COM.6; a tela Aprovar fica em AUT.4. Nenhuma receita de produção com ação vazia foi registrada.
 6. **Lembretes de pagamento.** Os dois ficam indisponíveis até DIN.17 assumir a substituição da DIN.15. A rotina existente permanece como única fonte desses lembretes. Não foi criada uma segunda mensagem para a mesma cobrança.
-7. **Modo automático.** A tela informa Pedir aprovação e a API recusa automático até AUT.4 implementar o fluxo e suas confirmações. Todas as oito continuam indisponíveis para ligar, independentemente do modo solicitado.
+7. **Modo automático.** A tela informa Pedir aprovação e a API recusa escolher automático até AUT.4 implementar o fluxo e suas confirmações. O desligamento preserva um modo automático já salvo e pode ser repetido sem mudar esse modo. Todas as oito continuam indisponíveis para ligar, independentemente do modo solicitado.
 8. **Dependências novas:** nenhuma.
 
 ## 5. Matriz de aceite e verificações
@@ -105,6 +107,8 @@ O alerta de `checar_testes.py` sobre `src/pacotes/tipos.ts` foi conferido: a mud
 
 As três comparações do teste de isolamento da AUT.2 foram atualizadas apenas para incluir o ID novo do seed. As asserções de recusa `42501`, inclusive a proibição de inserção direta pelo sistema, permanecem intactas.
 
+**Histórico da implementação inicial, SHA `1e9e1aa`:** os resultados abaixo antecedem a revisão e a integração do PR 19. Os checks do novo SHA são executados após o commit de correção e informados no repasse final, sem reaproveitar a aprovação anterior.
+
 Todos os comandos do projeto foram executados com `mise exec --`. As suítes completas aguardaram a ausência de outro Vitest, conferida com `pgrep -fl vitest` e filtro dos processos reais. Foi usado o limite de dois workers para reduzir a carga no Mac.
 
 | Comando | Resultado |
@@ -124,7 +128,7 @@ Todos os comandos do projeto foram executados com `mise exec --`. As suítes com
 
 Os critérios e as guardas do AUT.3 passaram na rodada integral, assim como os testes da AUT.1 e da AUT.2, inclusive o `42501` de inserção direta pelo sistema. A regressão inicial de matching da rota de rotinas foi corrigida aplicando o middleware de cache somente nos dois handlers novos; o teste CA4 da AUT.1 passou dirigido e na rodada completa.
 
-O fluxo dirigido de navegador passou após o build. Nessa conferência, a porta 8787 estava ocupada e foi usada uma configuração temporária na porta 18783, com os mesmos testes, sem alterar a configuração versionada. A suíte completa usa a configuração normal na porta 8787. Não houve push, PR, merge ou acesso ao Hermes. O repasse final identifica o SHA completo do commit de implementação.
+O fluxo dirigido de navegador passou após o build. Nessa conferência, a porta 8787 estava ocupada e foi usada uma configuração temporária na porta 18783, com os mesmos testes, sem alterar a configuração versionada. A suíte completa usa a configuração normal na porta 8787. Não houve push, PR, merge na main ou acesso ao Hermes. O repasse final identifica o SHA completo do commit de implementação.
 
 ## 6. Pior caso
 
@@ -144,3 +148,14 @@ O fluxo dirigido de navegador passou após o build. Nessa conferência, a porta 
 - `scripts/seed/automacoes.ts`, `scripts/seed/tipos.ts`
 - `tests/fixtures/receitas.pior-caso.ts`, `tests/isolamento/receitas-pacote.test.ts`, `tests/isolamento/receitas.test.ts`
 - `e2e/automacoes.spec.ts`
+
+## 8. Correção da revisão local
+
+- Integração da origin/main `0a420284b4673659cde74543362cdde58e12375a`, com PES.10, GES.3 e AGD.8 (PR 19), sem reescrever o histórico. O único conflito, em `src/lib/sanitizar-sentry.test.ts`, foi resolvido mantendo os testes AUT.3 e AGD.8. AGD.8 agora fornece cadastro e consulta de calendário, feriados e períodos por local; a aplicação nas aulas segue em AGD.9, e os avisos continuam em AGD.10. As oito receitas permanecem indisponíveis.
+- Leitura e PATCH têm contratos diferentes. A leitura de dados salvos e o motor completam campos ausentes e ignoram campos retirados. Não apagam nem regravam a linha. Um valor fora do limite novo aparece pedindo revisão somente naquela receita, com o valor anterior visível e formulário utilizável. No motor, o mesmo valor continua gerando `PARAMETROS_RECEITA_INVALIDOS`. O PATCH exige todos os campos atuais e rejeita extras, sem usar a projeção de leitura.
+- `evolucao-parametros.test.ts` exercita campo novo, limite menor e campo retirado depois do ajuste do dono, na lista, no despacho e na execução reais. Compara a linha completa antes e depois das leituras e os parâmetros brutos após rodar o motor. Nos casos compatíveis, a ação real de preparar mensagem é executada; no caso incompatível, condição e ação não são chamadas. Também prova o PATCH estrito e a correção explícita pelo dono. Os sete testes de regressão que falharam antes da correção passaram depois.
+- O antigo teste do motor que exigia falha com campo extra passa a exigir falha por valor fora do limite. Campo retirado tem prova positiva de que é ignorado, sem apagar o valor salvo.
+- Testes de componente reproduziram antes da correção a perda de formulário na atualização, a falta de revisão por receita e a impossibilidade de desligar. Agora cobrem esses casos, a chegada de campo novo com padrão e a ocultação de dados ao perder autorização.
+- Os lembretes antes e depois do vencimento avisam que a rotina atual continua preparando mensagens e que o ajuste só valerá quando a receita estiver disponível. A rotina da DIN.15 permanece intacta.
+- O E2E mantém as asserções de layout e fonte ampliada, sem capturas em `/tmp` ou alteração da configuração versionada. Nenhuma migration, tarefa de carga, permissão de sistema ou receita de produção foi adicionada nesta correção. As migrations da AGD.8 são herdadas exclusivamente da main aprovada.
+- Arquivo novo desta rodada: `src/blocos/automacoes/evolucao-parametros.test.ts`. Os demais ajustes estão nos arquivos AUT.3 listados na seção 7. Os checks finais são relatados para o SHA de correção, antes de qualquer push, em nova revisão independente local.

@@ -167,7 +167,7 @@ describe('AUT.3: catálogo, ajustes e contrato do motor real', () => {
     await ajustar(CUIDADO, { faltasSeguidas: 2 }); await ligar(CUIDADO.chave); await evento(3)
     const definicao = definicaoCuidado()
     await sistema((tx) => despacharReceitasNoBanco(tx, DEMO_IDS.espacoA, [definicao], AGORA))
-    await banco.db.update(receitas).set({ parametros: { faltasSeguidas: 3, extra: 1 } }).where(eq(receitas.chave, CUIDADO.chave))
+    await banco.db.update(receitas).set({ parametros: { faltasSeguidas: 11 } }).where(eq(receitas.chave, CUIDADO.chave))
     const [linha] = await listarExecucoes()
     await expect(sistema((tx) => executarReceitaNoBanco(tx, DEMO_IDS.espacoA, linha!.id, [definicao], AGORA)))
       .rejects.toThrow('PARAMETROS_RECEITA_INVALIDOS')

@@ -15,3 +15,9 @@ export const receitasPiorCaso: ReceitaEspacoDto[] = PACOTE_ARTES_MARCIAIS.receit
   ...receitasDemo.find((receita) => receita.chave === item.chave)!, nome: item.nome(tLongo), descricao: item.descricao(tLongo),
   parametros: Object.fromEntries(item.campos.map((campo) => [campo.chave, campo.maximo])),
 }))
+
+export const receitasParaRevisao: ReceitaEspacoDto[] = receitasDemo.map((receita) => receita.chave === 'retencao.cuidado' ? {
+  ...receita, parametros: { faltasSeguidas: 3 },
+  campos: receita.campos.map((campo) => ({ ...campo, maximo: 2 })),
+  revisaoParametros: { faltasSeguidas: 'Informe um número inteiro de 2 a 2.' },
+} : receita)

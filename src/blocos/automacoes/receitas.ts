@@ -1,5 +1,5 @@
 import { and, eq, inArray, notExists, sql, type SQL } from 'drizzle-orm'
-import { esquemaParametrosReceita, type CampoParametroReceita } from '../../lib/receitas.ts'
+import { esquemaParametrosReceita, parametrosAtuaisReceita, type CampoParametroReceita } from '../../lib/receitas.ts'
 import type { BlocoId } from '../../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import {
@@ -57,7 +57,7 @@ export interface DefinicaoReceita {
 
 function validarParametros(definicao: DefinicaoReceita, parametros: Record<string, unknown>): Record<string, unknown> {
   if (!definicao.camposParametros) return parametros
-  const validacao = esquemaParametrosReceita(definicao.camposParametros).safeParse(parametros)
+  const validacao = esquemaParametrosReceita(definicao.camposParametros).safeParse(parametrosAtuaisReceita(definicao.camposParametros, parametros))
   if (!validacao.success) throw new ErroTarefaCodigo('PARAMETROS_RECEITA_INVALIDOS')
   return validacao.data
 }

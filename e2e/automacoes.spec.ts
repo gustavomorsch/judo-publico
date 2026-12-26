@@ -1,4 +1,4 @@
-import { receitasDemo, receitasPiorCaso, receitasUm } from '../tests/fixtures/receitas.pior-caso.ts'
+import { receitasDemo, receitasPiorCaso, receitasUm, receitasParaRevisao } from '../tests/fixtures/receitas.pior-caso.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
@@ -274,15 +274,20 @@ test('AUT.1: operador vê /rahz/rotinas, dispara resumo e usa Tentar de novo; do
     expect(ativacao.status()).toBe(409)
 
     // A mesma tela recebe vazio, um item e o pior dicionário permitido, sem rota especial de produção.
-    for (const receitas of [[], receitasUm, receitasPiorCaso, receitasDemo]) {
+    for (const receitas of [[], receitasUm, receitasPiorCaso, receitasParaRevisao, receitasDemo]) {
       await pageDono.route('**/api/automacoes/receitas', (rota) => rota.fulfill({ json: { receitas } }))
       await pageDono.reload()
       if (receitas.length === 0) await expect(pageDono.getByText('Este pacote ainda não tem receitas. Consulte as rotinas abaixo.')).toBeVisible()
       else await expect(pageDono.getByRole('list', { name: 'Lista de receitas do pacote' }).getByRole('listitem')).toHaveCount(receitas.length)
+      if (receitas === receitasParaRevisao) {
+        await expect(pageDono.getByLabel('Faltas seguidas')).toHaveValue('3')
+        await expect(pageDono.getByLabel('Faltas seguidas')).toHaveAttribute('aria-invalid', 'true')
+        await expect(pageDono.getByText(/Revise os parâmetros desta receita/)).toHaveCount(1)
+        await expect(pageDono.getByRole('form')).toHaveCount(8)
+      }
       for (const largura of [320, 375, 768, 1280]) {
         await pageDono.setViewportSize({ width: largura, height: 812 })
         expect(await pageDono.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
-        if (receitas === receitasPiorCaso && largura === 375) await pageDono.screenshot({ path: '/tmp/aut3-pior-375.png', fullPage: true })
       }
       if (receitas === receitasPiorCaso) {
         await pageDono.setViewportSize({ width: 375, height: 812 })
@@ -295,7 +300,6 @@ test('AUT.1: operador vê /rahz/rotinas, dispara resumo e usa Tentar de novo; do
     await pageDono.setViewportSize({ width: 375, height: 812 })
     await pageDono.reload()
     await expect(pageDono.getByLabel('Faltas seguidas')).toHaveValue('4')
-    await pageDono.screenshot({ path: '/tmp/aut3-375.png', fullPage: true })
 
     const overflowDono = await pageDono.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,

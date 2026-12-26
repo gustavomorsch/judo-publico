@@ -76,7 +76,8 @@ export default function TelaConfiguracoesAutomacoes({ espaco }: { espaco: Espaco
     )
   }
 
-  if (consulta.isError) {
+  const semAcesso = consulta.error instanceof ErroApiAuth && [401, 403].includes(consulta.error.status)
+  if (consulta.isError && (!consulta.data || semAcesso)) {
     const semRede = consulta.error instanceof ErroSemRede
     const proibido = consulta.error instanceof ErroApiAuth && consulta.error.status === 403
 
@@ -119,7 +120,7 @@ export default function TelaConfiguracoesAutomacoes({ espaco }: { espaco: Espaco
     )
   }
 
-  const dados = consulta.data
+  const dados = consulta.data!
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -130,6 +131,10 @@ export default function TelaConfiguracoesAutomacoes({ espaco }: { espaco: Espaco
         </p>
       </div>
 
+      {consulta.isError && <Card><CardContent role="alert" className="flex flex-col gap-3 pt-6">
+        <p>Não foi possível atualizar as rotinas. Os últimos dados continuam disponíveis.</p>
+        <Button type="button" variant="outline" className="min-h-11" onClick={() => void consulta.refetch()}>Tentar atualizar rotinas de novo</Button>
+      </CardContent></Card>}
       <SecaoReceitas key={espaco.id} espacoId={espaco.id} />
       <h2 className="text-xl font-semibold">Rotinas do sistema</h2>
       {dados.rotinas.length === 0 ? (
@@ -216,8 +221,8 @@ async function requisitarReceitas(
 function FormularioReceita({ receita, espacoId }: { receita: ReceitaEspacoDto; espacoId: string }) {
   const cache = useQueryClient()
   const formulario = useRef<HTMLFormElement>(null)
-  const [valores, definirValores] = useState(() => Object.fromEntries(Object.entries(receita.parametros).map(([chave, valor]) => [chave, String(valor)])))
-  const [erros, definirErros] = useState<Record<string, string>>({})
+  const [valores, definirValores] = useState(() => Object.fromEntries(Object.entries(receita.parametros).map(([chave, valor]) => [chave, typeof valor === 'number' || typeof valor === 'string' ? String(valor) : ''])))
+  const [erros, definirErros] = useState<Record<string, string>>(receita.revisaoParametros ?? {})
   const [ligada, definirLigada] = useState(receita.ligada)
   const [mensagem, definirMensagem] = useState('')
   const mutacao = useMutation({
@@ -254,9 +259,10 @@ function FormularioReceita({ receita, espacoId }: { receita: ReceitaEspacoDto; e
       <h3 className="text-lg font-semibold">{receita.nome}</h3>
       <p className="text-sm text-muted-foreground">{receita.descricao}</p>
       {!receita.disponivel && <p className="text-sm font-medium text-warning">Disponível em breve</p>}
+      {receita.revisaoParametros && <p role="alert" className="text-sm text-warning">Revise os parâmetros desta receita. Há valores salvos incompatíveis com os campos atuais. Corrija os campos indicados e salve os ajustes.</p>}
       <form ref={formulario} aria-label={`Ajustes de ${receita.nome}`} onSubmit={enviar} noValidate className="flex min-w-0 flex-col gap-3">
         <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input type="checkbox" checked={ligada} disabled={!receita.disponivel || mutacao.isPending}
+          <input type="checkbox" checked={ligada} disabled={(!receita.disponivel && !ligada) || mutacao.isPending}
             onChange={(evento) => definirLigada(evento.target.checked)} aria-label={`Ligar ${receita.nome}`} />
           {ligada ? 'Ligada' : 'Desligada'}
         </label>
@@ -289,16 +295,22 @@ export function SecaoReceitas({ espacoId }: { espacoId: string }) {
     queryKey: chaveReceitasEspaco(espacoId), queryFn: ({ signal }) => requisitarReceitas(undefined, undefined, signal),
     retry: false, networkMode: 'always',
   })
+  const receitas = consulta.data?.receitas ?? []
+  const semAcesso = consulta.error instanceof ErroApiAuth && [401, 403].includes(consulta.error.status)
   return <section aria-label="Receitas do pacote" className="flex min-w-0 flex-col gap-3">
     <h2 className="text-xl font-semibold">Receitas do pacote</h2>
+    {consulta.isError && consulta.data && !semAcesso && <Card><CardContent role="alert" className="flex flex-col gap-3 pt-6">
+      <p>Não foi possível atualizar as receitas. Seus ajustes continuam aqui.</p>
+      <Button type="button" variant="outline" className="min-h-11" onClick={() => void consulta.refetch()}>Tentar carregar receitas de novo</Button>
+    </CardContent></Card>}
     {consulta.isPending ? <Card aria-busy="true" aria-label="Carregando receitas"><CardContent className="flex flex-col gap-3 pt-6">
       <div className="h-5 w-48 max-w-full animate-pulse rounded bg-muted" /><div className="h-32 animate-pulse rounded bg-muted" />
-    </CardContent></Card> : consulta.isError ? <Card><CardContent role="alert" className="flex flex-col gap-3 pt-6">
+    </CardContent></Card> : consulta.isError && (!consulta.data || semAcesso) ? <Card><CardContent role="alert" className="flex flex-col gap-3 pt-6">
       <p>{consulta.error instanceof ErroSemRede ? 'Sem conexão para consultar as receitas.' : consulta.error instanceof ErroApiAuth && consulta.error.status === 403 ? 'Você não tem acesso a esta tela.' : 'Não foi possível carregar as receitas.'}</p>
       <Button type="button" variant="outline" className="min-h-11" onClick={() => void consulta.refetch()}>Tentar carregar receitas de novo</Button>
-    </CardContent></Card> : consulta.data.receitas.length === 0 ? <p className="text-sm text-muted-foreground">Este pacote ainda não tem receitas. Consulte as rotinas abaixo.</p> :
+    </CardContent></Card> : receitas.length === 0 ? <p className="text-sm text-muted-foreground">Este pacote ainda não tem receitas. Consulte as rotinas abaixo.</p> :
       <ul aria-label="Lista de receitas do pacote" className="flex min-w-0 flex-col gap-3">
-        {consulta.data.receitas.map((receita) => <FormularioReceita key={`${espacoId}:${receita.chave}`} receita={receita} espacoId={espacoId} />)}
+        {receitas.map((receita) => <FormularioReceita key={`${espacoId}:${receita.chave}:${JSON.stringify(receita.campos)}`} receita={receita} espacoId={espacoId} />)}
       </ul>}
   </section>
 }

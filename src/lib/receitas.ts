@@ -27,7 +27,8 @@ export interface ReceitaEspacoDto {
   disponivel: boolean
   ligada: boolean
   modo: 'aprovacao' | 'automatico'
-  parametros: Record<string, number>
+  parametros: Record<string, unknown>
+  revisaoParametros?: Record<string, string>
   campos: readonly CampoParametroReceita[]
 }
 
@@ -42,7 +43,7 @@ export const esquemaAjusteReceita = z.object({
 }).strict()
 export type AjusteReceita = z.infer<typeof esquemaAjusteReceita>
 
-// Um único contrato para gravar, ler o valor salvo e executar. Não converte strings nem aceita extras.
+// PATCH é estrito: exige os campos atuais, não converte strings nem aceita extras.
 export function esquemaParametrosReceita(campos: readonly CampoParametroReceita[]) {
   const forma: Record<string, z.ZodNumber> = {}
   for (const campo of campos) {
@@ -55,9 +56,37 @@ export function parametrosPadraoReceita(campos: readonly CampoParametroReceita[]
   return Object.fromEntries(campos.map((campo) => [campo.chave, campo.padrao]))
 }
 
+// A projeção usa apenas os campos atuais, completa ausências e preserva valores incompatíveis.
+// Não modifica o objeto salvo nem limita valores silenciosamente.
+export function parametrosAtuaisReceita(
+  campos: readonly CampoParametroReceita[],
+  parametros: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return Object.fromEntries(campos.map((campo) => [
+    campo.chave, Object.hasOwn(parametros, campo.chave) ? parametros[campo.chave] : campo.padrao,
+  ]))
+}
+
+export function avaliarParametrosReceita(
+  campos: readonly CampoParametroReceita[],
+  parametros?: Record<string, unknown>,
+): Pick<ReceitaEspacoDto, 'parametros' | 'revisaoParametros'> {
+  const atuais = parametrosAtuaisReceita(campos, parametros)
+  const validacao = esquemaParametrosReceita(campos).safeParse(atuais)
+  if (validacao.success) return { parametros: validacao.data }
+  const revisaoParametros: Record<string, string> = {}
+  for (const campo of campos) {
+    if (validacao.error.issues.some((erro) => erro.path[0] === campo.chave)) {
+      revisaoParametros[campo.chave] = `Informe um número inteiro de ${campo.minimo} a ${campo.maximo}.`
+    }
+  }
+  return { parametros: atuais, revisaoParametros }
+}
+
+// No motor, valores incompatíveis ainda falham. Campos novos ou retirados não interrompem a receita.
 export function lerParametrosReceita(
   campos: readonly CampoParametroReceita[],
-  parametros: unknown = parametrosPadraoReceita(campos),
+  parametros?: Record<string, unknown>,
 ): Record<string, number> {
-  return esquemaParametrosReceita(campos).parse(parametros)
+  return esquemaParametrosReceita(campos).parse(parametrosAtuaisReceita(campos, parametros))
 }

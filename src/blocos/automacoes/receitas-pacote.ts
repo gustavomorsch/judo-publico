@@ -2,7 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import {
   esquemaAjusteReceita,
   esquemaParametrosReceita,
-  lerParametrosReceita,
+  avaliarParametrosReceita,
   type ReceitaEspacoDto,
   type ReceitaPacote,
 } from '../../lib/receitas.ts'
@@ -57,7 +57,7 @@ export async function listarReceitasPacoteNoBanco(
       chave: item.chave, nome: item.nome(t), descricao: item.descricao(t),
       disponivel: item.disponivel && item.blocosNecessarios.every((bloco) => espaco.blocosLigados.includes(bloco)),
       ligada: salva?.ligada ?? false, modo: salva?.modo ?? 'aprovacao',
-      parametros: lerParametrosReceita(item.campos, salva?.parametros), campos: item.campos,
+      ...avaliarParametrosReceita(item.campos, salva?.parametros), campos: item.campos,
     }
   }) } }
 }
@@ -90,7 +90,12 @@ export async function ajustarReceitaPacoteNoBanco(
   }
   // A mudança para automático e a confirmação das receitas de dinheiro ou em massa pertencem à AUT.4.
   if (corpo.data.modo !== 'aprovacao') {
-    return { ok: false, status: 409, code: 'MODO_INDISPONIVEL', message: 'O modo automático estará disponível com a aprovação de receitas.' }
+    const [salva] = await tx.select({ modo: receitas.modo }).from(receitas)
+      .where(and(eq(receitas.espacoId, contexto.espacoId), eq(receitas.chave, chave))).limit(1).for('update')
+    // Desligar preserva um modo já salvo, inclusive numa repetição do pedido; não escolhe automático.
+    if (corpo.data.ligada || salva?.modo !== corpo.data.modo) {
+      return { ok: false, status: 409, code: 'MODO_INDISPONIVEL', message: 'O modo automático estará disponível com a aprovação de receitas.' }
+    }
   }
   const ajuste = { ligada: corpo.data.ligada, modo: corpo.data.modo, parametros: parametros.data }
   await tx.insert(receitas).values({ espacoId: contexto.espacoId, chave, ...ajuste })
