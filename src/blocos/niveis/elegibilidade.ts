@@ -264,6 +264,16 @@ export async function montarElegibilidade(
   })
 }
 
+// Diz se alguém já confirmou uma lista para a data da avaliação (público de um evento, EVT.1).
+export async function existeListaConfirmadaNoBanco(tx: TransacaoNodePg, espacoId: string, dataAvaliacao: string): Promise<boolean> {
+  const linhas = await tx
+    .select({ id: listasElegibilidade.id })
+    .from(listasElegibilidade)
+    .where(and(eq(listasElegibilidade.espacoId, espacoId), eq(listasElegibilidade.dataAvaliacao, dataAvaliacao)))
+    .limit(1)
+  return linhas.length > 0
+}
+
 // Grava a lista conferida. A sugestão é recalculada aqui: o navegador só informa quem ficou marcado e qual lista ele viu.
 export async function confirmarElegibilidade(
   executar: ExecutorTransacaoNiveis,

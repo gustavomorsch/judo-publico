@@ -73,6 +73,8 @@ const TABELAS_SEMEADAS = [
   'public.metas',
   'public.pedidos_avaliacao',
   'public.avaliacoes',
+  'public.eventos_espaco',
+  'public.inscricoes',
   'privado.avisos_recebidos',
 ] as const
 
@@ -226,7 +228,7 @@ it('semeia sem erro com agora 400 dias antes da data real', async () => {
 
 it('CA4: aceita um bloco novo registrado só no teste sem mudar os arquivos dos outros blocos', async () => {
   banco = await prepararBanco()
-  expect(SEEDS_BLOCOS.map((b) => b.nome)).toEqual(['nucleo', 'pessoas', 'agenda', 'presenca', 'niveis', 'equipe', 'documentos', 'comunicacao', 'dinheiro', 'integracoes', 'retencao', 'automacoes', 'gestao', 'reputacao'])
+  expect(SEEDS_BLOCOS.map((b) => b.nome)).toEqual(['nucleo', 'pessoas', 'agenda', 'presenca', 'niveis', 'equipe', 'documentos', 'comunicacao', 'dinheiro', 'integracoes', 'retencao', 'automacoes', 'gestao', 'reputacao', 'eventos'])
 
   const execucoes: string[] = []
   const blocoExemplo: SeedBloco = {
@@ -246,7 +248,7 @@ it('CA4: aceita um bloco novo registrado só no teste sem mudar os arquivos dos 
 
   await semearEspacosDemo(banco.db, { blocosExtras: [blocoExemplo] })
   expect(execucoes).toEqual([`semear:${DEMO_EMAILS.membroAmbos}`, 'semearDepois'])
-  expect(SEEDS_BLOCOS.map((b) => b.nome)).toEqual(['nucleo', 'pessoas', 'agenda', 'presenca', 'niveis', 'equipe', 'documentos', 'comunicacao', 'dinheiro', 'integracoes', 'retencao', 'automacoes', 'gestao', 'reputacao'])
+  expect(SEEDS_BLOCOS.map((b) => b.nome)).toEqual(['nucleo', 'pessoas', 'agenda', 'presenca', 'niveis', 'equipe', 'documentos', 'comunicacao', 'dinheiro', 'integracoes', 'retencao', 'automacoes', 'gestao', 'reputacao', 'eventos'])
 })
 
 it('semeia a configuração explícita do pacote e não redefine escolhas já salvas', async () => {

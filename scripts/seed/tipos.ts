@@ -208,6 +208,14 @@ export const DEMO_IDS = {
   avaliacaoGeralA: '019a0000-0000-7000-8000-000000002712',
   avaliacaoPessoalB: '019a0000-0000-7000-8000-000000002713',
   avaliacaoGeralB: '019a0000-0000-7000-8000-000000002714',
+  eventoEspacoA: '019a0000-0000-7000-8000-000000002801',
+  eventoEspacoB: '019a0000-0000-7000-8000-000000002802',
+  inscricaoA1: '019a0000-0000-7000-8000-000000002811',
+  inscricaoA2: '019a0000-0000-7000-8000-000000002812',
+  inscricaoA3: '019a0000-0000-7000-8000-000000002813',
+  inscricaoB1: '019a0000-0000-7000-8000-000000002814',
+  // Calculado em documentos.ts: termo de índice 3 do pacote no espaço A.
+  termoViagemA: '019a0000-0000-7000-8000-000000008106',
 } as const
 
 // E-mails sintéticos (RFC 2606 .example) só para demonstração e testes locais.

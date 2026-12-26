@@ -113,6 +113,8 @@ export type CampoExtraDefinicao =
 
 export interface CamposExtrasPacote {
   readonly pessoa?: readonly CampoExtraDefinicao[]
+  // Campos que um evento pode pedir na inscrição (EVT.1). Cada evento escolhe quais usa.
+  readonly inscricao?: readonly CampoExtraDefinicao[]
 }
 
 export type ValorCampoExtra = string | number
@@ -163,6 +165,16 @@ export interface ConfiguracaoRetencaoPacote {
   readonly pontosRiscoAlto: number
 }
 
+// Tipos de evento que o espaço pode criar (EVT.1). A chave é gravada em eventos_espaco.tipo.
+export interface TipoEventoPacote {
+  readonly chave: string
+  readonly rotulo: string
+}
+
+export interface ConfiguracaoEventosPacote {
+  readonly tipos: readonly TipoEventoPacote[]
+}
+
 export type ConfiguracaoBlocos = Partial<
   Omit<Record<BlocoId, Readonly<Record<string, unknown>>>, 'pessoas' | 'dinheiro'>
 > & {
@@ -170,6 +182,7 @@ export type ConfiguracaoBlocos = Partial<
   readonly dinheiro?: ConfiguracaoDinheiroPacote
   readonly comunicacao?: ConfiguracaoComunicacaoPacote
   readonly retencao?: ConfiguracaoRetencaoPacote
+  readonly eventos?: ConfiguracaoEventosPacote
 }
 
 export interface Pacote<Configuracao extends ConfiguracaoBlocos = ConfiguracaoBlocos> {

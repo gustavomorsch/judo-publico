@@ -988,6 +988,20 @@
       "when": 1798308375267,
       "tag": "0140_rls_reputacao_rep1",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1798313757516,
+      "tag": "0141_eventos_e_inscricoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1798313758968,
+      "tag": "0142_rls_eventos_e_inscricoes_evt1",
+      "breakpoints": true
     }
   ]
 }

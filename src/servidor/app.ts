@@ -70,6 +70,7 @@ import {
   registrarAvaliacaoPorApelido,
   registrarCliqueGooglePorToken,
 } from '../blocos/reputacao/index.ts'
+import { criarRotasDemoEventos, criarRotasEventos } from '../blocos/eventos/index.ts'
 import { criarRotasNiveis, FILTROS_LISTA_PESSOAS_NIVEIS } from '../blocos/niveis/index.ts'
 import {
   criarRotasPresenca,
@@ -400,6 +401,14 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   }))
 
   app.use('/api/demo/retencao/*', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
+    if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
+      c.header('Cache-Control', 'no-store')
+      return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
+    }
+    return next()
+  }))
+
+  app.use('/api/demo/eventos', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
     if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
       c.header('Cache-Control', 'no-store')
       return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
@@ -2258,6 +2267,8 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     '/api/reputacao',
     criarRotasReputacao({ executarTransacao, executarTransacaoLeitura, agora }),
   )
+  app.route('/api/eventos', criarRotasEventos({ executarTransacao, agora }))
+  app.route('/api/demo/eventos', criarRotasDemoEventos({ executarTransacao, agora }))
   app.route(
     '/api/indicadores',
     criarRotasGestao({
