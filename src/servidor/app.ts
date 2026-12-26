@@ -30,6 +30,7 @@ import {
 import { criarRotasAgenda, criarRotasCompromissos, criarRotasGrupos, criarRotasSemanaAgenda } from '../blocos/agenda/index.ts'
 import {
   criarRotasAutomacoes,
+  criarRotasReceitas,
   criarRotasDemoAutomacoes,
   criarRotasRahzRotinas,
   type ExecutorResumoFalhasRotinasComEnv,
@@ -1987,6 +1988,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       agora,
     }),
   )
+  app.route('/api/automacoes', criarRotasReceitas({ executarTransacao }))
   app.route(
     '/api/rahz/rotinas',
     criarRotasRahzRotinas({

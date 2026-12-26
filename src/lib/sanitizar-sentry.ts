@@ -66,6 +66,7 @@ export const CODIGOS_TECNICOS_PERMITIDOS = new Set([
   'ERRO_DESCONHECIDO',
   'RECEITA_DESCONHECIDA',
   'RESULTADO_INVALIDO',
+  'PARAMETROS_RECEITA_INVALIDOS',
 ])
 
 export const MENSAGENS_TECNICAS_PERMITIDAS = new Set([
@@ -151,6 +152,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'rahz',
   'automacoes',
   'rotinas',
+  'receitas',
   'tarefas',
   'tentar-novamente',
   'resumo-diario',
