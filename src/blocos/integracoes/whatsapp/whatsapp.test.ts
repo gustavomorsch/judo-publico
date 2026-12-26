@@ -447,6 +447,32 @@ describe('mensagem de teste (COM.3, critério 2 com a Graph API simulada)', () =
     conferirSemDadosPessoais(...logs)
   })
 
+  it('com a chave de cifra trocada, mostra o motivo, não envia nada e volta a funcionar com o token colado de novo', async () => {
+    const cookie = await entrarEmSuporte(DEMO_IDS.espacoA)
+    await conectar(cookie, DEMO_IDS.espacoA)
+    pedidosGraph = []
+    env.CONEXOES_CHAVE_CIFRA = gerarChaveCifraConexaoBase64()
+
+    const resposta = await enviarTeste(cookie)
+    expect(resposta.status).toBe(200)
+    const texto = await resposta.text()
+    expect((JSON.parse(texto) as RespostaConexoesRahz).whatsapp?.teste).toMatchObject({
+      situacao: 'falhou',
+      codigo: 'CREDENCIAL_ILEGIVEL',
+    })
+    expect(pedidosGraph).toHaveLength(0)
+    const [linha] = await lerWhatsapp(DEMO_IDS.espacoA)
+    const [tarefa] = await banco.db.select().from(tarefas).where(eq(tarefas.tipo, TIPO_TAREFA_MENSAGEM_TESTE))
+    expect(tarefa).toMatchObject({ situacao: 'feita' })
+    expect(tarefa!.dados).toEqual({ conexaoId: linha!.id })
+    expect(texto).not.toContain(linha!.credencialCifrada!)
+    conferirSemDadosPessoais(JSON.stringify(tarefa), ...logs)
+
+    await conectar(cookie, DEMO_IDS.espacoA)
+    const refeito = (await (await enviarTeste(cookie)).json()) as RespostaConexoesRahz
+    expect(refeito.whatsapp?.teste).toMatchObject({ situacao: 'aceita', codigo: null })
+  })
+
   it('130497 que chega depois, por aviso, muda o teste de aceito para falhou', async () => {
     const cookie = await entrarEmSuporte(DEMO_IDS.espacoA)
     await conectar(cookie, DEMO_IDS.espacoA)
@@ -626,10 +652,78 @@ describe('webhook da Meta (COM.3)', () => {
     }
   })
 
-  it('texto que o Postgres recusaria não derruba o aviso', async () => {
+  it('grava só quem falou e quando: nenhum conteúdo de conversa nem nome de perfil chega ao banco', async () => {
     await gravarConexao(DEMO_IDS.espacoA, NUMERO_A)
-    const estranha = { ...mensagem(WAMID), text: { body: 'a\u0000b\ud83d' } }
-    expect((await receberAviso([mudanca(NUMERO_A, { messages: [estranha] })])).status).toBe(200)
+    const segredo = 'CONTEUDO-PARTICULAR'
+    const conteudos: Record<string, unknown> = {
+      text: { body: segredo },
+      image: { id: segredo, caption: segredo, url: segredo },
+      document: { filename: segredo, caption: segredo },
+      audio: { id: segredo },
+      location: { latitude: segredo, longitude: segredo, name: segredo, address: segredo },
+      contacts: [{ name: { formatted_name: segredo }, phones: [{ phone: segredo }] }],
+      reaction: { message_id: segredo, emoji: segredo },
+      button: { text: segredo, payload: segredo },
+      interactive: { button_reply: { id: segredo, title: segredo } },
+      tipo_que_ainda_nao_existe: { qualquer: [segredo] },
+    }
+    const comum = { from: CELULAR, timestamp: '1700000000' }
+    const mensagens = Object.entries(conteudos).map(([type, conteudo], i) => ({
+      ...comum,
+      id: `wamid.${i}`,
+      type,
+      [type]: conteudo,
+      context: { from: segredo, id: segredo },
+      referral: { headline: segredo, body: segredo },
+      [segredo]: segredo,
+    }))
+    // Texto livre no lugar de um campo permitido também não passa.
+    const disfarcada = { id: 'wamid.disfarcada', from: segredo, timestamp: { a: segredo }, type: segredo }
+    const resposta = await receberAviso([
+      mudanca(NUMERO_A, {
+        contacts: [{ wa_id: CELULAR, profile: { name: segredo } }],
+        messages: [...mensagens, disfarcada],
+        [segredo]: segredo,
+      }),
+      mudanca(NUMERO_A, {
+        contacts: [{ wa_id: CELULAR, profile: { name: segredo } }],
+        statuses: [
+          {
+            ...situacao('wamid.situacao', 'failed', 130497),
+            biz_opaque_callback_data: segredo,
+            errors: [{ code: 130497, title: segredo, message: segredo, error_data: { details: segredo } }],
+          },
+        ],
+      }),
+    ])
+    expect(resposta.status).toBe(200)
+
+    const valores = (await lerAvisosWhatsapp()).map(
+      (a) => (a.corpo as { entry: Array<{ changes: Array<{ value: Record<string, unknown> }> }> }).entry[0]!.changes[0]!.value,
+    )
+    const metadata = { phone_number_id: NUMERO_A }
+    expect(valores).toHaveLength(mensagens.length + 2)
+    expect(valores).toEqual(
+      expect.arrayContaining([
+        ...mensagens.map(({ id, type }) => ({ metadata, messages: [{ ...comum, id, type }] })),
+        { metadata, messages: [{ id: 'wamid.disfarcada' }] },
+        { metadata, statuses: [{ id: 'wamid.situacao', status: 'failed', errors: [{ code: 130497 }] }] },
+      ]),
+    )
+    const gravado = JSON.stringify([
+      await banco.db.select().from(avisosRecebidos),
+      await banco.db.select().from(tarefas),
+      await banco.db.select().from(eventos),
+    ])
+    expect(gravado).not.toContain(segredo)
+    expect(logs.join('\n')).not.toContain(segredo)
+  })
+
+  it('texto que o Postgres recusaria não derruba o lote', async () => {
+    await gravarConexao(DEMO_IDS.espacoA, NUMERO_A)
+    const estranha = { ...mensagem(WAMID), type: 'a\u0000b', text: { body: 'a\u0000b\ud83d' } }
+    const semId = { ...mensagem('wamid.\u0000\ud83d') }
+    expect((await receberAviso([mudanca(NUMERO_A, { messages: [estranha, semId] })])).status).toBe(200)
     expect(await lerAvisosWhatsapp()).toHaveLength(1)
   })
 })

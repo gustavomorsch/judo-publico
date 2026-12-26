@@ -18,36 +18,36 @@ const esquemaAviso = z.object({
   object: z.literal('whatsapp_business_account'),
   entry: z.array(z.unknown()),
 })
-const esquemaEntrada = z.object({ id: z.string(), changes: z.array(z.unknown()) })
+const esquemaEntrada = z.object({ changes: z.array(z.unknown()) })
 const esquemaMudanca = z.object({ field: z.string(), value: z.unknown() })
 const esquemaValor = z.object({
   metadata: z.object({ phone_number_id: z.string().regex(/^[0-9]{5,30}$/) }),
-  contacts: z.array(z.record(z.string(), z.unknown())).optional(),
   messages: z.array(z.unknown()).optional(),
   statuses: z.array(z.unknown()).optional(),
 })
-const esquemaMensagem = z.looseObject({ id: z.string().min(1) })
-const esquemaSituacao = z.looseObject({
-  id: z.string().min(1),
-  status: z.string().min(1),
-  errors: z.array(z.looseObject({ code: z.number().int().nonnegative() })).optional(),
+
+// O sistema guarda que houve contato, de quem e quando, nunca o texto da conversa. Estes dois esquemas são a
+// lista do que entra no banco: campo que não está aqui é descartado, e o formato barra frase num campo permitido
+// e caractere que o Postgres recusaria. Não trocar por looseObject.
+const identificador = z.string().regex(/^[\x21-\x7e]{1,500}$/)
+const palavra = z.string().regex(/^[a-z_]{1,40}$/)
+const algarismos = z.string().regex(/^[0-9]{1,20}$/)
+const esquemaMensagem = z.object({
+  id: identificador,
+  from: algarismos.optional().catch(undefined),
+  timestamp: algarismos.optional().catch(undefined),
+  type: palavra.optional().catch(undefined),
+})
+const esquemaSituacao = z.object({
+  id: identificador,
+  status: palavra,
+  errors: z.array(z.object({ code: z.number().int().nonnegative() })).optional(),
 })
 
 // O identificador da Meta (wamid) traz o telefone em base64: fora do corpo do aviso, só o resumo dele circula.
 export async function resumirIdentificadorMeta(...partes: string[]): Promise<string> {
   const digesto = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(partes.join('\0')))
   return bytesParaHex(new Uint8Array(digesto))
-}
-
-// O jsonb do Postgres recusa o caractere nulo e metade de par substituto. Sem esta limpeza, uma mensagem
-// assim derrubaria o lote inteiro e a Meta o repetiria por dias.
-function limparTextos(valor: unknown): unknown {
-  if (typeof valor === 'string') return valor.replaceAll('\0', '').replace(/\p{Surrogate}/gu, '\uFFFD')
-  if (Array.isArray(valor)) return valor.map(limparTextos)
-  if (typeof valor === 'object' && valor !== null) {
-    return Object.fromEntries(Object.entries(valor).map(([chave, filho]) => [limparTextos(chave), limparTextos(filho)]))
-  }
-  return valor
 }
 
 // Um POST da Meta pode agrupar vários avisos, até de números diferentes. Cada mensagem ou situação vira um
@@ -75,17 +75,17 @@ export async function separarAvisosWhatsapp(
         descartados += 1
         continue
       }
-      const { metadata, contacts = [], messages = [], statuses = [] } = valor.data
+      const { metadata, messages = [], statuses = [] } = valor.data
       const numeroExternoId = metadata.phone_number_id
 
       const incluir = async (chave: string[], conteudo: Record<string, unknown>) => {
         avisos.push({
           idExterno: await resumirIdentificadorMeta(numeroExternoId, ...chave),
           numeroExternoId,
-          corpo: limparTextos({
+          corpo: {
             object: validado.data.object,
-            entry: [{ id: entrada.data.id, changes: [{ field: 'messages', value: { metadata, ...conteudo } }] }],
-          }) as Record<string, unknown>,
+            entry: [{ changes: [{ field: 'messages', value: { metadata, ...conteudo } }] }],
+          },
         })
       }
 
@@ -95,8 +95,7 @@ export async function separarAvisosWhatsapp(
           descartados += 1
           continue
         }
-        const contatos = contacts.length === 1 ? contacts : contacts.filter((c) => c.wa_id === mensagem.data.from)
-        await incluir(['mensagem', mensagem.data.id], { contacts: contatos, messages: [mensagem.data] })
+        await incluir(['mensagem', mensagem.data.id], { messages: [mensagem.data] })
       }
       for (const bruta of statuses) {
         const situacao = esquemaSituacao.safeParse(bruta)

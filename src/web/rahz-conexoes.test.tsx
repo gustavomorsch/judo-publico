@@ -115,6 +115,13 @@ describe('tela /rahz/espacos/:id/conexoes (COM.3)', () => {
     })
   })
 
+  it('explica o que fazer quando o token guardado não pode mais ser lido', async () => {
+    const teste = { situacao: 'falhou', codigo: 'CREDENCIAL_ILEGIVEL', em: '2026-12-26T15:30:00.000Z' } as const
+    abrir(() => json(resposta({ ...ligado, teste })))
+    expect(await screen.findByText(/não foi entregue.*chave de cifra do servidor mudou.*cole o token de novo/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Trocar número ou token' })).toBeVisible()
+  })
+
   it('pede para entrar em suporte quando não há acesso ao espaço', async () => {
     abrir(() => json({ error: { code: 'SUPORTE_NECESSARIO', message: 'x' } }, 403))
     expect(await screen.findByRole('link', { name: 'Entrar em suporte' })).toHaveAttribute(

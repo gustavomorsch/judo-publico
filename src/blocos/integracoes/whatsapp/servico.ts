@@ -290,7 +290,22 @@ export function criarExecutoresWhatsapp(opcoes: {
         return concluir('falhou', 'TESTE_EXPIRADO')
       }
 
-      const aberta = await obterCredencialConexaoSistemaNoBanco(tx, tarefa.espacoId, 'whatsapp', opcoes.chaveCifra)
+      let aberta: Awaited<ReturnType<typeof obterCredencialConexaoSistemaNoBanco>>
+      let destinoE164: string
+      try {
+        aberta = await obterCredencialConexaoSistemaNoBanco(tx, tarefa.espacoId, 'whatsapp', opcoes.chaveCifra)
+        destinoE164 = await decifrarCredencialConexao(
+          destinoCifrado,
+          { espacoId: tarefa.espacoId, conexaoId },
+          opcoes.chaveCifra,
+        )
+      } catch (erro) {
+        // Chave de cifra trocada no ambiente: repetir não resolve, é preciso colar o token de novo.
+        if (erro instanceof ErroCriptografiaConexao && erro.code === 'CONEXOES_DECIFRAGEM_FALHOU') {
+          return concluir('falhou', 'CREDENCIAL_ILEGIVEL')
+        }
+        throw erro
+      }
       if (aberta?.conexao.id !== conexaoId || !aberta.conexao.numeroExternoId || !aberta.credencial) {
         return concluir('falhou', 'CONEXAO_ALTERADA')
       }
@@ -299,11 +314,7 @@ export function criarExecutoresWhatsapp(opcoes: {
         {
           numeroId: aberta.conexao.numeroExternoId,
           token: aberta.credencial,
-          destinoE164: await decifrarCredencialConexao(
-            destinoCifrado,
-            { espacoId: tarefa.espacoId, conexaoId },
-            opcoes.chaveCifra,
-          ),
+          destinoE164,
         },
         opcoes.buscar,
       )

@@ -26,6 +26,8 @@ const FALHAS_CONHECIDAS: Readonly<Record<string, string>> = {
   NUMERO_FORA_DA_CONTA: 'Este ID de número não pertence à conta informada.',
   SEM_RESPOSTA: 'A Meta não respondeu a tempo. Confira o celular antes de tentar de novo: a mensagem pode ter saído.',
   TESTE_EXPIRADO: 'O teste demorou demais para sair e foi cancelado. Tente de novo.',
+  CREDENCIAL_ILEGIVEL:
+    'O token guardado não pode mais ser lido, porque a chave de cifra do servidor mudou. Use "Trocar número ou token" e cole o token de novo.',
   CONEXAO_ALTERADA: 'A conexão mudou antes do envio. Tente de novo.',
 }
 
