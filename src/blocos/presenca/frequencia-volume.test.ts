@@ -11,6 +11,9 @@ const AGORA = new Date('2026-12-01T15:00:00Z')
 const PERIODO = { inicio: '2026-06-01', fim: '2026-12-01' }
 const PESSOAS = 100
 const AULAS = 170
+// A consulta leva menos de 1 s, mesmo com a máquina ocupada. A junção direta com presenca_atual passava de 100 s só com
+// 50 pessoas; a junção com as marcações já lidas passava do limite quando o banco não tinha estatísticas.
+const LIMITE_MS = 5_000
 
 let banco: BancoTeste
 let ids: string[]
@@ -27,7 +30,10 @@ async function medir(contexto: ContextoSessao) {
 }
 
 // NIV.3: a lista de elegibilidade pede a frequência de todo mundo de uma vez.
-describe('frequência em lote com volume', () => {
+describe.each([
+  { situacao: 'com estatísticas', comEstatisticas: true },
+  { situacao: 'sem estatísticas', comEstatisticas: false },
+])('frequência em lote com volume, $situacao', ({ situacao, comEstatisticas }) => {
   beforeAll(async () => {
     banco = await prepararBanco()
     await semearEspacosDemo(banco.db, { ambiente: 'teste', agora: AGORA })
@@ -60,16 +66,16 @@ describe('frequência em lote com volume', () => {
       from (select id, espaco_id, row_number() over (order by dia) as ordem from public.compromissos) c,
         unnest(${lista}::uuid[]) with ordinality as p(id, ordem)
       where c.ordem % 17 <> 0`)
-    await banco.pglite.exec('analyze')
+    if (comEstatisticas) await banco.pglite.exec('analyze')
   }, 120_000)
   afterAll(async () => { await banco?.fechar() })
 
   it('100 pessoas e 170 aulas cabem numa consulta rápida, com o mesmo resultado de frequencia() para dono e equipe', async () => {
     const doDono = await medir(DONO)
-    // Leva menos de 1 s, mesmo com a máquina ocupada. A junção direta com presenca_atual passava de 100 s só com 50 pessoas.
-    expect(doDono.ms).toBeLessThan(15_000)
+    const aviso = `frequência em lote lenta, ${situacao}. Confira se as presenças voltaram a ser lidas ou comparadas para cada par`
+    expect(doDono.ms, aviso).toBeLessThan(LIMITE_MS)
     const daEquipe = await medir(EQUIPE)
-    expect(daEquipe.ms).toBeLessThan(15_000)
+    expect(daEquipe.ms, aviso).toBeLessThan(LIMITE_MS)
     expect(doDono.mapa.size).toBe(PESSOAS)
     for (const [contexto, { mapa }] of [[DONO, doDono], [EQUIPE, daEquipe]] as const) {
       for (const id of [ids[0]!, ids[40]!, ids[99]!]) {

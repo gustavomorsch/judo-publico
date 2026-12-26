@@ -4,7 +4,7 @@ import { DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
 import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts'
 import { calcularPercentualFrequencia } from '../../lib/frequencia.ts'
 import { comTransacaoNoBanco, type ContextoSessao, type TransacaoNodePg } from '../../servidor/transacao.ts'
-import { obterFrequenciaMediaEspacoNoBanco, obterFrequenciaPessoasNoBanco } from './frequencia.ts'
+import { obterFrequenciaMediaEspacoNoBanco } from './frequencia.ts'
 
 const DONO: ContextoSessao = { usuarioId: DEMO_IDS.donoA, espacoId: DEMO_IDS.espacoA, papel: 'dono' }
 const EQUIPE: ContextoSessao = { ...DONO, usuarioId: DEMO_IDS.equipeA, papel: 'equipe' }
@@ -14,21 +14,21 @@ const AULAS = 170
 // O PGlite ocupa a thread do teste, e o tempo máximo do Vitest não interrompe uma consulta. Por isso o volume cresce
 // por etapas: a lentidão reprova na etapa pequena, em segundos, antes de chegar à que travaria.
 const ETAPAS = [5, 10, 25, 50, 100]
-// A consulta leva menos de 0,5 s com 100 pessoas. A junção direta com presenca_atual levava cerca de 10 s já com 5.
+// A consulta leva menos de 0,5 s com 100 pessoas. A junção direta com presenca_atual levava cerca de 10 s já com 5; a
+// junção com as marcações já lidas passava do limite a partir de 50 pessoas quando o banco não tinha estatísticas.
 const LIMITE_MS = 5_000
 
 let banco: BancoTeste
 const executar = <T>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
   comTransacaoNoBanco(banco.db, ctx, (tx) => fn(tx as unknown as TransacaoNodePg))
 
-async function matricularAte(total: number, anteriores: number): Promise<string[]> {
+async function matricularAte(total: number, anteriores: number) {
   const criadas = await banco.db.execute<{ id: string }>(sql`
     insert into public.pessoas (id, espaco_id, nome)
     select gen_random_uuid(), ${DONO.espacoId}::uuid, 'Pessoa sintética ' || i
     from generate_series(${anteriores + 1}::int, ${total}::int) i
     returning id::text as id`)
-  const ids = criadas.rows.map((l) => l.id)
-  const lista = `{${ids.join(',')}}`
+  const lista = `{${criadas.rows.map((l) => l.id).join(',')}}`
   await banco.db.execute(sql`
     insert into public.vinculos (id, espaco_id, pessoa_id, grupo_id, local_id, inicio_em)
     select gen_random_uuid(), g.espaco_id, p, g.id, g.local_id, '2026-01-10'
@@ -43,11 +43,29 @@ async function matricularAte(total: number, anteriores: number): Promise<string[
     from (select id, espaco_id, row_number() over (order by dia, hora_inicio) as ordem from public.compromissos) c,
       unnest(${lista}::uuid[]) with ordinality as p(id, ordem)
     where c.ordem % 17 <> 0`)
-  await banco.pglite.exec('analyze')
-  return ids
 }
 
-describe('frequência média do espaço com volume', () => {
+// Conta direto nas marcações, sem a visão nem a RLS: nestes dados todos estão matriculados em todas as aulas.
+async function mediaEsperada(total: number, papel: ContextoSessao['papel']) {
+  const res = await banco.db.execute<{ presencas: number; realizadas: number }>(sql`
+    select sum(presentes)::int as presencas, sum(${total}::int - experimentais)::int as realizadas
+    from (
+      select count(p.id) as marcacoes,
+        count(*) filter (where p.situacao = 'presente') as presentes,
+        count(*) filter (where p.situacao = 'experimental') as experimentais
+      from public.compromissos c
+      left join public.presencas p on p.compromisso_id = c.id
+      where ${papel}::text = 'dono' or c.grupo_id = ${DEMO_IDS.grupoA}::uuid
+      group by c.id
+    ) aulas
+    where marcacoes = 0 or marcacoes > experimentais`)
+  return calcularPercentualFrequencia(res.rows[0]!.presencas, res.rows[0]!.realizadas)
+}
+
+describe.each([
+  { situacao: 'com estatísticas', comEstatisticas: true },
+  { situacao: 'sem estatísticas', comEstatisticas: false },
+])('frequência média do espaço com volume, $situacao', ({ situacao, comEstatisticas }) => {
   beforeAll(async () => {
     banco = await prepararBanco()
     await semearEspacosDemo(banco.db, { ambiente: 'teste', agora: AGORA })
@@ -71,10 +89,12 @@ describe('frequência média do espaço com volume', () => {
   }, 120_000)
   afterAll(async () => { await banco?.fechar() })
 
-  it('não refaz a leitura das presenças para cada par de pessoa e aula, até 100 pessoas, para dono e equipe', async () => {
-    const ids: string[] = []
+  it('não relê nem compara todas as presenças para cada par de pessoa e aula, até 100 pessoas, para dono e equipe', async () => {
+    let anteriores = 0
     for (const total of ETAPAS) {
-      ids.push(...(await matricularAte(total, ids.length)))
+      await matricularAte(total, anteriores)
+      anteriores = total
+      if (comEstatisticas) await banco.pglite.exec('analyze')
       for (const contexto of [DONO, EQUIPE]) {
         const { media, ms } = await executar(contexto, async (tx) => {
           const antes = performance.now()
@@ -83,21 +103,9 @@ describe('frequência média do espaço com volume', () => {
         })
         expect(
           ms,
-          `frequência média lenta como ${contexto.papel}: ${Math.round(ms)} ms com ${total} pessoas e ${AULAS} aulas. Confira se presenca_atual voltou a ser lida para cada par`,
+          `frequência média lenta como ${contexto.papel}: ${Math.round(ms)} ms com ${total} pessoas e ${AULAS} aulas, ${situacao}. Confira se as presenças voltaram a ser lidas ou comparadas para cada par`,
         ).toBeLessThan(LIMITE_MS)
-
-        const pedidos = ids.map((pessoaId) => ({ pessoaId, inicio: PERIODO.inicio }))
-        const porPessoa = await executar(contexto, (tx) =>
-          obterFrequenciaPessoasNoBanco(tx, contexto.espacoId, pedidos, PERIODO.fim),
-        )
-        const somas = [...porPessoa.values()]
-        expect(porPessoa.size).toBe(total)
-        expect(media).toBe(
-          calcularPercentualFrequencia(
-            somas.reduce((soma, p) => soma + p.presencas, 0),
-            somas.reduce((soma, p) => soma + p.realizadas, 0),
-          ),
-        )
+        expect(media).toBe(await mediaEsperada(total, contexto.papel))
       }
     }
   }, 120_000)
