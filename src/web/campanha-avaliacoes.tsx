@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Check, Copy, ExternalLink, MessageSquare, QrCode, RefreshCw } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, MessageSquare, Printer, QrCode, RefreshCw } from 'lucide-react'
 import { encode as encodeQr } from 'uqr'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -45,22 +45,33 @@ function formatarContagemAvaliacoes(total: number): string {
   return total === 1 ? '1 avaliação' : `${total.toLocaleString('pt-BR')} avaliações`
 }
 
-function QrCodeLinkGeral({ valor }: { valor: string }) {
-  const matriz = useMemo(() => encodeQr(valor, { ecc: 'M', border: 2 }).data, [valor])
-  const tamanho = matriz.length
-  const caminhos = useMemo(() => {
-    const partes: string[] = []
-    for (let y = 0; y < matriz.length; y += 1) {
-      const linha = matriz[y]
-      if (!linha) continue
-      for (let x = 0; x < linha.length; x += 1) {
-        if (linha[x]) {
-          partes.push(`M${x} ${y}h1v1h-1z`)
-        }
+function montarDadosQrCode(valor: string): { tamanho: number; caminhos: string } {
+  const matriz = encodeQr(valor, { ecc: 'M', border: 2 }).data
+  const partes: string[] = []
+  for (let y = 0; y < matriz.length; y += 1) {
+    const linha = matriz[y]
+    if (!linha) continue
+    for (let x = 0; x < linha.length; x += 1) {
+      if (linha[x]) {
+        partes.push(`M${x} ${y}h1v1h-1z`)
       }
     }
-    return partes.join('')
-  }, [matriz])
+  }
+  return { tamanho: matriz.length, caminhos: partes.join('') }
+}
+
+function gerarSvgQrCodeStandalone(valor: string): string {
+  const { tamanho, caminhos } = montarDadosQrCode(valor)
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${tamanho} ${tamanho}" width="512" height="512" shape-rendering="crispEdges">`,
+    `<rect width="${tamanho}" height="${tamanho}" fill="#FFFFFF"/>`,
+    `<path d="${caminhos}" fill="#000000"/>`,
+    '</svg>',
+  ].join('')
+}
+
+function QrCodeLinkGeral({ valor }: { valor: string }) {
+  const { tamanho, caminhos } = useMemo(() => montarDadosQrCode(valor), [valor])
 
   return (
     <div className="flex justify-center rounded-md border border-border bg-white p-3">
@@ -115,6 +126,26 @@ export default function TelaCampanhaAvaliacoes({ espaco }: { espaco: EspacoUsuar
     } catch {
       setCopiadoItem(null)
       setErroCopia('Não foi possível copiar automaticamente. Selecione e copie o conteúdo acima.')
+    }
+  }
+
+  function baixarQrCode() {
+    if (!urlLinkGeral || !dados?.apelido) return
+    const svg = gerarSvgQrCodeStandalone(urlLinkGeral)
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
+    const urlObjeto = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = urlObjeto
+    link.download = `qrcode-avaliacao-${dados.apelido}.svg`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(urlObjeto), 1_000)
+  }
+
+  function imprimirQrCode() {
+    if (typeof window !== 'undefined' && typeof window.print === 'function') {
+      window.print()
     }
   }
 
@@ -238,6 +269,26 @@ export default function TelaCampanhaAvaliacoes({ espaco }: { espaco: EspacoUsuar
                       QR code
                     </p>
                     <QrCodeLinkGeral valor={urlLinkGeral} />
+                    <div className="flex min-w-0 flex-wrap gap-2 print:hidden">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-11 max-w-full gap-2 wrap-anywhere"
+                        onClick={baixarQrCode}
+                      >
+                        <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Baixar QR code</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-11 max-w-full gap-2 wrap-anywhere"
+                        onClick={imprimirQrCode}
+                      >
+                        <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Imprimir QR code</span>
+                      </Button>
+                    </div>
                   </div>
                 </CardContent>
               </Card>

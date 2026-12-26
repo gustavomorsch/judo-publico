@@ -129,19 +129,9 @@ export async function prepararCampanhaAvaliacoesNoBanco(
     return resumo
   }
 
-  const jaPreparadasNaData = await contarMensagensPorPrefixoNaDataNoBanco(tx, espacoId, {
-    prefixoChave: `${CHAVE_CAMPANHA_AVALIACAO_PREFIXO}:`,
-    dataLocal: dataReferencia,
-    fuso: configEspaco.fuso,
-  })
-  resumo.jaPreparadasNaData = jaPreparadasNaData
+  const limiteEfetivo = Math.min(limiteSemanal, LIMITE_SEMANAL_CAMPANHA_AVALIACOES)
 
-  const vagasRestantes = Math.max(0, limiteSemanal - jaPreparadasNaData)
-  if (vagasRestantes === 0) {
-    return resumo
-  }
-
-  const limiteConsulta = Math.min(Math.max(vagasRestantes * 4, 60), 200)
+  // A função SQL adquire trava transacional por espaço e já aplica o teto de 15 na data local.
   const consulta = await tx.execute<CandidatoCampanhaLinha>(sql`
     select
       destinatario_id::text as destinatario_id,
@@ -150,9 +140,21 @@ export async function prepararCampanhaAvaliacoesNoBanco(
       to_char(ultima_saida, 'YYYY-MM-DD') as ultima_saida
     from privado.ex_clientes_campanha_avaliacao_sistema(
       ${dataReferencia}::date,
-      ${limiteConsulta}::integer
+      ${limiteEfetivo}::integer
     )
   `)
+
+  const jaPreparadasNaData = await contarMensagensPorPrefixoNaDataNoBanco(tx, espacoId, {
+    prefixoChave: `${CHAVE_CAMPANHA_AVALIACAO_PREFIXO}:`,
+    dataLocal: dataReferencia,
+    fuso: configEspaco.fuso,
+  })
+  resumo.jaPreparadasNaData = jaPreparadasNaData
+
+  const vagasRestantes = Math.max(0, limiteEfetivo - jaPreparadasNaData)
+  if (vagasRestantes === 0 || consulta.rows.length === 0) {
+    return resumo
+  }
 
   const urlLinkGeral = `${origemUrl}${configReputacao.caminhoLinkGeral}`
 

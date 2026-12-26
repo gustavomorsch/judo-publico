@@ -1,24 +1,25 @@
 # Decisão: Campanha com a base antiga (REP.4)
 
-- **Data:** 2026-12-26
+- **Data:** 2026-12-26 (atualizado após revisão local do SHA `7f5c7a4509369dafe2fa38f569004f83b8d4898a` e integração de `3abcc9153fd6697dc8c5da1d10d4cf47a8a02e98`)
 - **Card:** REP.4 ("Campanha com a base antiga"), bloco `reputacao`
-- **Status:** Implementado localmente na branch `gemini/rep4-campanha-avaliacoes` sobre `406b55fab973562979d3d45dfc59b684e69103fe` (main com REP.1), aguardando revisão independente local
+- **Status:** Implementado e integrado localmente sobre `3abcc9153fd6697dc8c5da1d10d4cf47a8a02e98` (main com AUT.5 e EVT.1 + COM.3), aguardando nova revisão independente local
 - **Card no Hermes:** inexistente (instrução explícita para não criar)
-- **Superfície sensível:** Envio assistido de dados pessoais, rotina semanal sob `app_sistema`, função estreita `SECURITY DEFINER` (`0141`), RBAC (`dono`/`rahz`, bloqueio `403` para `equipe`), sigilo de logs/eventos/Sentry.
-- **Relacionadas:** REP.1 (`2026-12-26-tela-de-avaliacao.md`), RET.3 (`2026-12-25-pesquisa-de-saida.md`), COM.1 (`2026-12-14-modelos-de-mensagem.md`), COM.2 (`2026-12-17-envio-assistido.md`).
+- **Superfície sensível:** Envio assistido de dados pessoais, rotina semanal sob `app_sistema`, função estreita `SECURITY DEFINER` (`0145`), trava transacional por espaço, RBAC (`dono`/`rahz`, bloqueio `403` para `equipe`), sigilo de logs/eventos/Sentry.
+- **Relacionadas:** REP.1 (`2026-12-26-tela-de-avaliacao.md`), RET.3 (`2026-12-25-pesquisa-de-saida.md`), COM.1 (`2026-12-14-modelos-de-mensagem.md`), COM.2 (`2026-12-17-envio-assistido.md`), AUT.5 (`2026-12-26-registro-de-automacoes.md`), EVT.1 (`2026-12-26-eventos-e-inscricoes.md`), COM.3 (`2026-12-26-conectar-whatsapp.md`).
 
 ## 1. Objetivo
 
-Permitir que o dono (e a Rahz) peça avaliações às famílias que já passaram pela escola aos poucos, sem pico, combinando a tela "Campanha de avaliações" (link geral, QR code gerado no celular, texto pronto para grupos e contagem semanal de avaliações) com uma rotina semanal de segunda-feira que abastece a fila de envio assistido com até 15 ex-alunos com telefone.
+Permitir que o dono (e a Rahz) peça avaliações às famílias que já passaram pela escola aos poucos, sem pico, combinando a tela "Campanha de avaliações" (link geral, QR code gerado no celular com baixar e imprimir, texto pronto para grupos e contagem semanal de avaliações) com uma rotina semanal de segunda-feira que abastece a fila de envio assistido com até 15 ex-alunos com telefone.
 
 ## 2. Escopo e escolhas
 
 ### 2.1 Tela "Campanha de avaliações" (`/avaliacoes/campanha`) e RBAC
 
 - **Acesso restrito a `dono` e `rahz`:** a rota `GET /api/reputacao/campanha` fica classificada em `bloco: 'nucleo'`, `papelMinimo: 'dono'`. Usuários de papel `equipe` recebem `403` na API, não veem o item no menu e são bloqueados na rota web.
-- **Link geral e QR code no celular:** o QR code é gerado localmente no navegador com `uqr` (já presente no projeto, sem dependência nova), codificando a URL completa `${window.location.origin}/e/<apelido>/avaliar` em SVG nítido com fundo branco e `ecc: 'M'`. Ao ser lido pela câmera do celular, abre diretamente o link geral de avaliação.
+- **Link geral e QR code no celular (baixar e imprimir):** o QR code é gerado localmente no navegador com `uqr` (já presente no projeto, sem dependência nova), codificando a URL completa `${window.location.origin}/e/<apelido>/avaliar` em SVG nítido com fundo branco e `ecc: 'M'`. A tela oferece botões para baixar o QR code como SVG pronto (`qrcode-avaliacao-<apelido>.svg`) e para imprimir (`window.print()`), usáveis em 320 px e 375 px sem rolagem horizontal.
 - **Espaço sem apelido configurado:** quando `espacos.apelido` é `null`, a tela exibe um aviso claro orientando a pedir à Rahz que configure o apelido do espaço, sem renderizar link, QR code nem texto quebrado. Na rotina semanal, a ausência de apelido ou de `APP_URL` apenas registra aviso estruturado com `espacoId` (sem dados pessoais) e não gera mensagens.
 - **Texto pronto para grupos e cópia:** montado com o nome do espaço, o link geral e o termo do dicionário (`t('espaco', { artigo: true })`), sem travessão, com botões de copiar link e copiar texto e feedback acessível (`aria-live="polite"`).
+- **Nome legível da rotina em Configurações > Automações:** `resolverNomeRotina` em `src/lib/automacoes.ts` traduz `reputacao.campanha_avaliacoes` para `"Preparar campanha de avaliações"`.
 - **Quatro estados e celular:** tela implementa carregando, erro com retentativa, vazio (sem avaliações pelo link geral ou sem apelido) e sucesso, sem rolagem horizontal em 320 px e 375 px.
 
 ### 2.2 Anonimato do link geral e contagem semanal
@@ -30,68 +31,81 @@ Permitir que o dono (e a Rahz) peça avaliações às famílias que já passaram
 
 - **Agendamento no fuso do espaço:** `rotinaCampanhaAvaliacoes` (`tipo: 'reputacao.campanha_avaliacoes'`, `bloco: 'pessoas'`, `quando: 'segunda'`) roda apenas às segundas-feiras no fuso do espaço, usando `APP_URL` para compor o link geral completo no texto da mensagem.
 - **Envio exclusivamente pelo envio assistido:** usa `comunicacao.prepararMensagemNoBanco` (`origem: { bloco: 'reputacao', id: null }`, modelo `campanha_avaliacao` adicionado ao pacote `artes-marciais`), sem qualquer integração com a API da Meta.
-- **Idempotência por destinatário e teto rígido de 15 na mesma segunda:**
-  - Cada destinatário recebe chave única `reputacao.campanha_avaliacao:<destinatario_id>` na tabela `public.mensagens`. Assim, ninguém recebe duas vezes, mesmo entre segundas diferentes.
-  - Antes de buscar novos candidatos, a rotina conta quantas mensagens com o prefixo `reputacao.campanha_avaliacao:` já foram preparadas naquela data local (no fuso do espaço) e limita as novas criações a `max(0, 15 - jaPreparadasNaData)`. Se a rotina rodar novamente na mesma segunda-feira, nunca passa de 15.
-- **Regras de elegibilidade e proteção de crianças:**
+- **Idempotência, trava transacional por espaço e teto de 15 na própria função SQL:**
+  - Cada destinatário recebe chave única `reputacao.campanha_avaliacao:<destinatario_id>` na tabela `public.mensagens`.
+  - Dentro da própria função `privado.ex_clientes_campanha_avaliacao_sistema`, uma trava transacional por espaço (`pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_espaco::text, 4404))`) serializa execuções simultâneas do mesmo espaço até o fim da transação da rotina.
+  - A própria função conta quantas mensagens da campanha (`reputacao.campanha_avaliacao:%`) já foram preparadas naquela data local (no fuso do espaço) e aplica teto duro de `15` (`LEAST(GREATEST(COALESCE(p_limite, 15), 1), 15) - v_ja_preparadas`). Assim, tanto a chamada repetida da rotina quanto uma chamada direta à função na mesma segunda-feira nunca ultrapassam 15.
+  - **Limite do que o PGlite prova:** o PGlite opera em memória com uma única conexão por instância, portanto os testes automatizados provam a aquisição da trava transacional, o teto de 15 dentro da própria função SQL e a execução repetida para a mesma segunda-feira, mas não conseguem provar contenção concorrente real entre duas sessões simultâneas (cenário que só ocorre em PostgreSQL multi-conexão, como a Neon).
+- **Regras de elegibilidade, conflito de interesse, telefone único e proteção de crianças:**
   - Ex-clientes são pessoas que tiveram pelo menos um vínculo encerrado (`fim_em <= data_referencia`) e não possuem nenhum vínculo aberto ou futuro (`fim_em IS NULL OR fim_em > data_referencia`).
-  - Se a pessoa tem qualquer relação cadastrada em `public.relacoes`, o destinatário é exclusivamente o contato principal (`ORDER BY contato_principal DESC, criado_em ASC, id ASC LIMIT 1`), **nunca** a criança, mesmo que a criança tenha telefone próprio e o responsável não tenha.
-  - Irmãos com o mesmo responsável são agrupados por `destinatario_id`, gerando uma única mensagem e usando a data de saída mais recente entre eles (`MAX(fim_em)`) para ordenação.
-  - Destinatários que possuem matrícula própria ativa ou qualquer outro filho/dependente com matrícula ativa não entram como ex-alunos.
-  - Somente destinatários com telefone válido (E.164 e link `wa.me`) entram na fila; contatos sem telefone não consomem vagas das 15 semanais.
+  - **Matrícula futura:** vínculos com `fim_em IS NULL` (inclusive com `inicio_em > data_referencia`) entram em `pessoas_ativas`, excluindo tanto a pessoa quanto seu responsável.
+  - **Contrato de equipe aberto:** pessoas com contrato aberto em `public.contratos_equipe` (`fim_em IS NULL OR fim_em > data_referencia`) e seus telefones ficam de fora para evitar conflito de interesse.
+  - **Quem já avaliou pelo link pessoal:** pessoas com avaliação em `public.avaliacoes` ligada a `pedido_id IS NOT NULL` ficam de fora, qualquer que seja a nota (de 1 a 5, sem usar nota como critério).
+  - **Contato principal e irmãos:** se a pessoa tem relação cadastrada em `public.relacoes`, o destinatário é exclusivamente o contato principal (`ORDER BY contato_principal DESC, criado_em ASC, id ASC LIMIT 1`), nunca a criança. Irmãos com o mesmo responsável são agrupados em uma única mensagem, ordenados pela saída mais recente entre eles.
+  - **Telefone único por dígitos:** todos os telefones são comparados apenas pelos dígitos (alinhando números locais brasileiros de 10/11 dígitos ao prefixo `55`, como faz `normalizarTelefoneE164`). Um mesmo telefone recebe apenas uma mensagem mesmo em dois cadastros diferentes e em semanas diferentes, e nunca entra se também pertencer a alguém com matrícula ativa/futura, a responsável com filho ativo/futuro, a quem tem contrato de equipe aberto ou a quem já avaliou pelo link pessoal.
   - Ordenação determinística da saída mais recente para a mais antiga (`ultima_saida DESC, destinatario_id ASC`).
-- **LGPD e sigilo:** como a mensagem é endereçada ao `destinatario_id` (sem citar nomes de filhos), ela já é coberta automaticamente pela exportação e exclusão LGPD em `comunicacao` (`DELETE FROM public.mensagens WHERE espaco_id = e AND pessoa_id = p`). Nenhum nome, telefone ou texto vai para `public.eventos`, logs estruturados ou Sentry.
+- **LGPD e sigilo:** como a mensagem é endereçada ao `destinatario_id` (sem citar nomes de filhos), ela já é coberta pela exportação e exclusão LGPD em `comunicacao` (`DELETE FROM public.mensagens WHERE espaco_id = e AND pessoa_id = p`). Nenhum nome, telefone ou texto vai para `public.eventos`, logs estruturados ou Sentry.
 
-## 3. Migration e como renumerar se o COM.3 entrar antes na `main`
+## 3. Migration e como renumerar se outra entrar antes na `main`
 
-- **`drizzle/0141_sistema_campanha_avaliacoes_rep4.sql`** (custom):
-  - `app_sistema` não possui acesso direto às tabelas `pessoas`, `relacoes` e `vinculos` (privilégio mínimo mantido intacto).
-  - Cria apenas uma função estreita `privado.ex_clientes_campanha_avaliacao_sistema(date, integer)` com `SECURITY DEFINER`, `SET search_path = ''`, limitada a `app.espaco_id` e com `GRANT EXECUTE` exclusivo para `app_sistema`. Nenhum acesso direto a tabelas foi concedido.
+- **`drizzle/0145_sistema_campanha_avaliacoes_rep4.sql`** (custom, sobre `0141` a `0144` do EVT.1 e COM.3, que foram preservadas intactas):
+  - `app_sistema` continua sem acesso direto a `pessoas`, `relacoes`, `vinculos`, `contratos_equipe` e `avaliacoes`.
+  - Toda a leitura dessas tabelas fica contida na única função estreita `privado.ex_clientes_campanha_avaliacao_sistema(date, integer)` com `VOLATILE`, `SECURITY DEFINER`, `SET search_path = ''`, limitada a `app.espaco_id` e com `GRANT EXECUTE` exclusivo para `app_sistema`.
 
-### Como renumerar caso o COM.3 (ou outra migration) ocupe a `0141` antes na `main`
+### Como renumerar caso outra migration ocupe a `0145` antes na `main`
 
-1. Salve uma cópia de `drizzle/0141_sistema_campanha_avaliacoes_rep4.sql` fora de `drizzle/`.
-2. Remova `drizzle/0141_sistema_campanha_avaliacoes_rep4.sql`, `drizzle/meta/0141_snapshot.json` e a última entrada de `drizzle/meta/_journal.json`.
+1. Salve uma cópia de `drizzle/0145_sistema_campanha_avaliacoes_rep4.sql` fora de `drizzle/`.
+2. Remova `drizzle/0145_sistema_campanha_avaliacoes_rep4.sql`, `drizzle/meta/0145_snapshot.json` e a última entrada de `drizzle/meta/_journal.json`.
 3. Atualize a branch sobre a nova `main`.
-4. Rode `mise exec -- pnpm exec drizzle-kit generate --custom --name=sistema_campanha_avaliacoes_rep4` (gerando a `0142` ou o próximo número disponível).
-5. Copie o conteúdo salvo da antiga `0141` para o novo arquivo SQL gerado.
-6. Atualize o número do snapshot em `tests/banco/esquema.test.ts` para o novo snapshot gerado (ex.: `0142_snapshot.json`) e reexecute `pnpm db:gerar`, `pnpm checar:tabelas`, `pnpm test` e `pnpm test:isolamento`.
+4. Rode `mise exec -- pnpm exec drizzle-kit generate --custom --name=sistema_campanha_avaliacoes_rep4`.
+5. Copie o conteúdo salvo da antiga `0145` para o novo arquivo SQL gerado.
+6. Atualize o número do snapshot em `tests/banco/esquema.test.ts` para o novo snapshot gerado e reexecute `pnpm db:gerar`, `pnpm checar:tabelas`, `pnpm test` e `pnpm test:isolamento`.
 
 ## 4. Decisões para o Gustavo
 
 1. **Anonimato do link geral:** avaliações pelo link geral continuam anônimas, sem tentativa de ligar resposta a pessoa e sem separar quem veio da fila semanal de quem usou o mesmo link por grupos ou QR code.
-2. **Modelo de mensagem `campanha_avaliacao`:** adicionado ao pacote `artes-marciais` com `{{link}}` obrigatória e sem `{{aluno}}`, permitindo texto único para famílias com irmãos e personalização pelo dono em Configurações > Mensagens.
-3. **Migration `0141` estreita para `app_sistema`:** necessária porque `app_sistema` não lê `pessoas`, `relacoes` nem `vinculos`. Criada função única `SECURITY DEFINER` com `search_path` vazio e `EXECUTE` só para `app_sistema`, sem ampliar grants de tabelas. Se COM.3 entrar primeiro na `main`, renumerar seguindo a seção 3.
-4. **Espaço sem apelido ou sem `APP_URL`:** a tela exibe aviso claro pedindo à Rahz para configurar o apelido, e a rotina semanal pula o espaço com aviso estruturado contendo apenas `espacoId`.
-5. **Dependências novas:** nenhuma (`uqr` já fazia parte do projeto).
+2. **Aceite e descarte de envio (COM.6 / COM.7 / F-8):**
+   - A campanha prepara mensagens sem conferir aceite, porque a tabela `aceites` só guarda o sim.
+   - Quem pediu para parar só sai se o dono descartar a mensagem, e só nesta campanha.
+   - A rotina deve passar pelo COM.6 e pelo COM.7 quando existirem.
+   - O termo de mensagens não cita pedido de avaliação e entra na revisão jurídica F-8.
+3. **Criança sem responsável cadastrado:** criança sem responsável cadastrado em `public.relacoes`, mas com telefone próprio preenchido, recebe a mensagem no nome dela (o sistema só impede envio à criança quando existe responsável ligado a ela).
+4. **Limite por IP em eventos presenciais:** o limite atual de 30 chamadas por minuto por IP nas rotas públicas (`/api/publico/avaliacao*`, definido no REP.1) trava o QR code num evento com muita gente conectada no mesmo Wi-Fi. Avaliar ajuste de janela ou orientação para usar dados móveis antes de eventos grandes.
+5. **Modelo de mensagem `campanha_avaliacao`:** adicionado ao pacote `artes-marciais` com `{{link}}` obrigatória e sem `{{aluno}}`, permitindo texto único para famílias com irmãos e personalização pelo dono em Configurações > Mensagens.
+6. **Migration `0145` estreita para `app_sistema`:** necessária porque `app_sistema` não lê `pessoas`, `relacoes`, `vinculos`, `contratos_equipe` nem `avaliacoes`. Toda a lógica de elegibilidade, conflito de interesse, deduplicação por telefone, trava transacional e teto de 15 fica nessa única função `SECURITY DEFINER` com `search_path` vazio e `EXECUTE` só para `app_sistema`, sem ampliar grants de tabelas.
+7. **Espaço sem apelido ou sem `APP_URL`:** a tela exibe aviso claro pedindo à Rahz para configurar o apelido, e a rotina semanal pula o espaço com aviso estruturado contendo apenas `espacoId`.
+8. **Dependências novas:** nenhuma (`uqr` já fazia parte do projeto; baixar e imprimir o QR code usam apenas SVG nativo e `window.print()`).
 
 ## 5. Matriz de aceite
 
 | Critério | Prova |
 | --- | --- |
-| CA1: tela "Campanha de avaliações" (só dono e rahz; equipe recebe 403) mostra link geral, QR code no celular, texto pronto para grupos e botão de copiar, com aviso claro sem apelido e sem rolagem em 375/320 px | `src/blocos/reputacao/campanha.test.ts`, `src/web/campanha-avaliacoes.test.tsx`, `e2e/campanha-avaliacoes.spec.ts` |
-| CA2: toda segunda no fuso do espaço, rotina prepara até 15 ex-alunos com telefone da saída mais recente para a mais antiga, sem duplicar, sem passar de 15 na mesma segunda, 1 por responsável de irmãos, excluindo ativos/filho ativo e nunca mandando para criança | `src/blocos/reputacao/campanha.test.ts`, `tests/isolamento/papeis-sistema.test.ts`, `e2e/campanha-avaliacoes.spec.ts` |
+| CA1: tela "Campanha de avaliações" (só dono e rahz; equipe recebe 403) mostra link geral, QR code no celular (com baixar e imprimir), texto pronto para grupos e botão de copiar, com aviso claro sem apelido e sem rolagem em 375/320 px | `src/blocos/reputacao/campanha.test.ts`, `src/web/campanha-avaliacoes.test.tsx`, `e2e/campanha-avaliacoes.spec.ts` |
+| CA2: toda segunda no fuso do espaço, rotina prepara até 15 ex-alunos com telefone da saída mais recente para a mais antiga, sem duplicar, sem passar de 15 na mesma segunda (inclusive na própria função SQL com trava transacional), 1 por responsável de irmãos, 1 por telefone (só dígitos) entre cadastros/semanas, excluindo ativos/futuros, responsáveis de ativos/futuros, equipe com contrato aberto e quem já avaliou pelo link pessoal (qualquer nota), e nunca mandando para criança com responsável | `src/blocos/reputacao/campanha.test.ts`, `tests/isolamento/papeis-sistema.test.ts`, `e2e/campanha-avaliacoes.spec.ts` |
 | CA3: tela mostra avaliações recebidas por semana pelo link geral (anônimas, no fuso do espaço) | `src/blocos/reputacao/campanha.test.ts`, `src/web/campanha-avaliacoes.test.tsx`, `e2e/campanha-avaliacoes.spec.ts` |
 | CA4: QR code gerado com `uqr` codifica e abre o link geral | `src/web/campanha-avaliacoes.test.tsx`, `e2e/campanha-avaliacoes.spec.ts` |
+| Obrigatório B.4: `resolverNomeRotina` exibe `"Preparar campanha de avaliações"` em Configurações > Automações | `src/blocos/reputacao/campanha.test.ts` |
 
 ## 6. Fora do escopo
 
 - Pedido automático de avaliação no momento certo (REP.2).
 - Nota baixa virando pendente de recuperação (REP.3).
 - Envio pela API oficial do WhatsApp / Meta.
+- Regras de preferência de envio e descadastro (COM.6 e COM.7).
 
 ## 7. Verificação local
 
-Todos os comandos rodaram no Mac com `mise exec --` na worktree `/Users/gustavomorsch/Projects/judo-wt/rep4` (base `406b55fab973562979d3d45dfc59b684e69103fe`):
+Todos os comandos rodaram no Mac com `mise exec --` e tempos padrão na worktree `/Users/gustavomorsch/Projects/judo-wt/rep4` após o merge de `3abcc9153fd6697dc8c5da1d10d4cf47a8a02e98` e a renumeração para `0145`:
 
 - `mise exec -- pnpm typecheck`: aprovado.
 - `mise exec -- pnpm lint`: aprovado (0 erros, 0 avisos).
 - `mise exec -- pnpm checar:termos`: aprovado (0 erros, 0 avisos).
-- `mise exec -- pnpm checar:tabelas`: aprovado (58 tabelas verificadas no schema `public`).
-- `mise exec -- pnpm test:isolamento`: aprovado (28/28 arquivos, 125/125 testes em 41,7 s).
-- `mise exec -- pnpm test` (`--maxWorkers=4`): aprovado (230/230 arquivos, 1.539/1.539 testes em 312,7 s).
+- `mise exec -- pnpm checar:tabelas`: aprovado (60 tabelas verificadas no schema `public`).
+- `mise exec -- pnpm db:gerar`: aprovado (`No schema changes, nothing to migrate`).
+- `mise exec -- pnpm test`: 235/236 arquivos e 1.609/1.610 testes aprovados, 0 falhas de asserção (1 `TestTimeoutError` de 15 s em `tests/isolamento/vazamento.test.ts` sob paralelismo padrão), revalidado integralmente em seguida em `pnpm test:isolamento` (total 236/236 arquivos e 1.610/1.610 testes aprovados).
+- `mise exec -- pnpm test:isolamento`: aprovado (29/29 arquivos, 127/127 testes em 43,4 s, incluindo `tests/isolamento/vazamento.test.ts` e `tests/isolamento/papeis-sistema.test.ts` 11/11).
 - `mise exec -- pnpm build`: aprovado sem variáveis de ambiente.
-- `mise exec -- pnpm tamanho`: aprovado (211,80 KB gzip, teto de 250 KB).
-- `mise exec -- pnpm test:e2e`: aprovado (112/112 testes em 3,0 min, celular 375 x 812 e checagem 320 px em `e2e/campanha-avaliacoes.spec.ts`).
-- `uvx --from semgrep==1.185.0 semgrep scan --config p/default --error --metrics=off`: aprovado (0 achados).
-- Gitleaks no commit com `--exit-code 1`: aprovado (0 vazamentos).
+- `mise exec -- pnpm tamanho`: aprovado (212,53 KB gzip, teto de 250 KB).
+- `mise exec -- pnpm test:e2e`: aprovado (114/114 testes em 2,0 min, celular 375 x 812 e checagem 320 px em `e2e/campanha-avaliacoes.spec.ts`).
+- `gitleaks git --exit-code 1 --redact --log-opts="origin/main..HEAD" .`: verificado após o commit final (0 vazamentos).
+- `uvx --from semgrep==1.185.0 semgrep scan --config p/default --error --metrics=off`: verificado após o commit final (0 achados).

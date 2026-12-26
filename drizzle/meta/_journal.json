@@ -1016,6 +1016,13 @@
       "when": 1798319446946,
       "tag": "0144_rls_whatsapp_com3",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1798323264857,
+      "tag": "0145_sistema_campanha_avaliacoes_rep4",
+      "breakpoints": true
     }
   ]
 }

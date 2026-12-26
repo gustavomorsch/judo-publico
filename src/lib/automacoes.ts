@@ -107,6 +107,8 @@ export function resolverNomeRotina(tipo: string, t: FuncaoTradutorTermos): strin
       return 'Calcular sinais de afastamento'
     case 'retencao.preparar_pesquisas_saida':
       return 'Preparar pesquisas de saída'
+    case 'reputacao.campanha_avaliacoes':
+      return 'Preparar campanha de avaliações'
     case 'documentos.completar_termos_doc4':
       return 'Acrescentar termos iniciais'
     case 'nucleo.batimento':

@@ -1,6 +1,8 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
+import { resolverNomeRotina } from '../../lib/automacoes.ts'
+import { criarTradutorDoEspaco } from '../../lib/dicionario.ts'
 import type { ResumoCampanhaAvaliacoesDto } from '../../lib/reputacao.ts'
 import { normalizarCaminhoRota } from '../../lib/sanitizar-sentry.ts'
 import { criarRodadaAgendador } from './campanha-auxiliar-teste.ts'
@@ -17,13 +19,15 @@ import {
 import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts'
 import { concluirSegundoFatorSeNecessarioHttp } from '../../../tests/banco/segundo-fator-teste.ts'
 import { mensagens } from '../comunicacao/index.ts'
-import { espacos, eventos, gerarId, tarefas } from '../nucleo/index.ts'
+import { contratosEquipe } from '../equipe/index.ts'
+import { authUsers, espacos, eventos, gerarId, membros, tarefas } from '../nucleo/index.ts'
 import { pessoas, relacoes, vinculos } from '../pessoas/index.ts'
 import {
   avaliacoes,
   chaveIdempotenciaCampanhaAvaliacao,
   LIMITE_SEMANAL_CAMPANHA_AVALIACOES,
   MODELO_CAMPANHA_AVALIACAO,
+  pedidosAvaliacao,
   prepararCampanhaAvaliacoesNoBanco,
   TIPO_TAREFA_CAMPANHA_AVALIACOES,
 } from './index.ts'
@@ -196,6 +200,14 @@ describe('campanha de avaliações com a base antiga (REP.4)', () => {
       )
     expect(tarefasDomingo).toHaveLength(0)
 
+    // 2a. A própria função SQL aplica o teto de 15 mesmo recebendo limite maior (500).
+    const diretoAntes = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx.execute<{ destinatario_id: string }>(
+        sql`select destinatario_id::text as destinatario_id from privado.ex_clientes_campanha_avaliacao_sistema('2026-12-28'::date, 500)`,
+      ),
+    )
+    expect(diretoAntes.rows).toHaveLength(15)
+
     // 2. Segunda 2026-12-28 09:00 UTC (06:00 SP): prepara exatamente 15 mensagens (os 15 mais recentes).
     const segunda1 = new Date('2026-12-28T09:00:00Z')
     await criarRodadaAgendador(banco, {
@@ -203,6 +215,14 @@ describe('campanha de avaliações com a base antiga (REP.4)', () => {
       agora: segunda1,
       appUrl: 'https://escola.example',
     })
+
+    // 2b. Após 15 preparadas na mesma segunda, a própria função SQL devolve 0 linhas.
+    const diretoDepois = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx.execute<{ destinatario_id: string }>(
+        sql`select destinatario_id::text as destinatario_id from privado.ex_clientes_campanha_avaliacao_sistema('2026-12-28'::date, 15)`,
+      ),
+    )
+    expect(diretoDepois.rows).toHaveLength(0)
 
     const filaSemana1 = await banco.db
       .select({
@@ -795,5 +815,254 @@ describe('campanha de avaliações com a base antiga (REP.4)', () => {
       sql`select count(*)::int as total from public.avaliacoes where espaco_id = ${DEMO_IDS.espacoA}::uuid`,
     )
     expect(Number(contagemTotal.rows[0]?.total)).toBe(4)
+
+    // B.4: resolverNomeRotina traduz o identificador técnico da rotina para o nome amigável em Configurações > Automações.
+    expect(
+      resolverNomeRotina(
+        TIPO_TAREFA_CAMPANHA_AVALIACOES,
+        criarTradutorDoEspaco({ pacoteId: 'artes-marciais' }),
+      ),
+    ).toBe('Preparar campanha de avaliações')
+  })
+
+  it('C.6, C.7, C.9 e C.10: exclui contrato de equipe aberto, deduplica/bloqueia por dígitos de telefone entre semanas e ativos, exclui quem já avaliou pelo link pessoal (qualquer nota) e bloqueia vínculo futuro', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+
+    // Remove o ex-cliente padrão do seed para controlar todos os candidatos deste cenário.
+    await banco.db.delete(vinculos).where(eq(vinculos.id, DEMO_IDS.vinculoSaidaA))
+
+    // C.6: pessoa ex-cliente com contrato de equipe ABERTO não entra; pessoa com contrato ENCERRADO entra.
+    const equipeAtivaPessoa = gerarId()
+    const equipeAtivaUsuario = gerarId()
+    const equipeEncerradaPessoa = gerarId()
+    const equipeEncerradaUsuario = gerarId()
+    await banco.db.insert(authUsers).values([
+      { id: equipeAtivaUsuario, name: 'Integrante Ativo', email: 'integrante-ativo@teste.example', emailVerified: true },
+      { id: equipeEncerradaUsuario, name: 'Integrante Antigo', email: 'integrante-antigo@teste.example', emailVerified: true },
+    ])
+    await banco.db.insert(membros).values([
+      { espacoId: DEMO_IDS.espacoA, usuarioId: equipeAtivaUsuario, nome: 'Integrante Ativo', papel: 'equipe' },
+      { espacoId: DEMO_IDS.espacoA, usuarioId: equipeEncerradaUsuario, nome: 'Integrante Antigo', papel: 'equipe' },
+    ])
+    await banco.db.insert(pessoas).values([
+      { id: equipeAtivaPessoa, espacoId: DEMO_IDS.espacoA, nome: 'Integrante Ativo', telefone: '+5521988810001' },
+      { id: equipeEncerradaPessoa, espacoId: DEMO_IDS.espacoA, nome: 'Integrante Antigo', telefone: '+5521988810002' },
+    ])
+    await banco.db.insert(contratosEquipe).values([
+      {
+        id: gerarId(),
+        espacoId: DEMO_IDS.espacoA,
+        pessoaId: equipeAtivaPessoa,
+        usuarioId: equipeAtivaUsuario,
+        funcao: 'instrutor',
+        forma: 'autonomo',
+        inicioEm: '2026-01-01',
+        fimEm: null,
+      },
+      {
+        id: gerarId(),
+        espacoId: DEMO_IDS.espacoA,
+        pessoaId: equipeEncerradaPessoa,
+        usuarioId: equipeEncerradaUsuario,
+        funcao: 'auxiliar',
+        forma: 'autonomo',
+        inicioEm: '2025-01-01',
+        fimEm: '2026-06-01',
+      },
+    ])
+    await banco.db.insert(vinculos).values([
+      {
+        id: gerarId(),
+        espacoId: DEMO_IDS.espacoA,
+        pessoaId: equipeAtivaPessoa,
+        grupoId: DEMO_IDS.grupoA,
+        localId: DEMO_IDS.localColegioX,
+        inicioEm: '2025-01-01',
+        fimEm: '2026-11-25',
+        motivoSaida: 'outro',
+      },
+      {
+        id: gerarId(),
+        espacoId: DEMO_IDS.espacoA,
+        pessoaId: equipeEncerradaPessoa,
+        grupoId: DEMO_IDS.grupoA,
+        localId: DEMO_IDS.localColegioX,
+        inicioEm: '2025-01-01',
+        fimEm: '2026-11-18',
+        motivoSaida: 'horario',
+      },
+    ])
+
+    // C.7a: dois cadastros diferentes com o MESMO telefone em formatos distintos -> 1 mensagem só (inclusive na semana seguinte!).
+    const dupRecente = await criarExClienteAdulto(banco, {
+      espacoId: DEMO_IDS.espacoA,
+      grupoId: DEMO_IDS.grupoA,
+      localId: DEMO_IDS.localColegioX,
+      nome: 'Duplicado Recente',
+      telefone: '(21) 98882-0001',
+      inicioEm: '2026-01-01',
+      fimEm: '2026-11-22',
+    })
+    const dupAntigo = await criarExClienteAdulto(banco, {
+      espacoId: DEMO_IDS.espacoA,
+      grupoId: DEMO_IDS.grupoA,
+      localId: DEMO_IDS.localColegioX,
+      nome: 'Duplicado Antigo',
+      telefone: '+55 21 98882-0001',
+      inicioEm: '2025-06-01',
+      fimEm: '2026-10-10',
+    })
+
+    // C.7b: ex-cliente com o mesmo telefone de alguém com vínculo ATIVO -> NÃO entra.
+    const ativoMesmoTel = gerarId()
+    await banco.db.insert(pessoas).values({
+      id: ativoMesmoTel,
+      espacoId: DEMO_IDS.espacoA,
+      nome: 'Pessoa Ativa Telefone',
+      telefone: '+5521988830001',
+    })
+    await banco.db.insert(vinculos).values({
+      id: gerarId(),
+      espacoId: DEMO_IDS.espacoA,
+      pessoaId: ativoMesmoTel,
+      grupoId: DEMO_IDS.grupoA,
+      localId: DEMO_IDS.localColegioX,
+      inicioEm: '2026-02-01',
+      fimEm: null,
+      motivoSaida: null,
+    })
+    const exMesmoTelAtivo = await criarExClienteAdulto(banco, {
+      espacoId: DEMO_IDS.espacoA,
+      grupoId: DEMO_IDS.grupoA,
+      localId: DEMO_IDS.localColegioX,
+      nome: 'Ex Mesmo Telefone Ativo',
+      telefone: '(21) 98883-0001',
+      inicioEm: '2025-01-01',
+      fimEm: '2026-11-21',
+    })
+
+    // C.7c: ex-cliente com o mesmo telefone da responsável de filho ativo (DEMO_IDS.carlaA = +5521999990020) -> NÃO entra.
+    const exMesmoTelRespAtivo = await criarExClienteAdulto(banco, {
+      espacoId: DEMO_IDS.espacoA,
+      grupoId: DEMO_IDS.grupoA,
+      localId: DEMO_IDS.localColegioX,
+      nome: 'Ex Mesmo Telefone Resp Ativo',
+      telefone: '(21) 99999-0020',
+      inicioEm: '2025-01-01',
+      fimEm: '2026-11-23',
+    })
+
+    // C.9: quem já avaliou pelo link pessoal não recebe o convite, qualquer que seja a nota (testa nota 1 e nota 5).
+    const jaAvaliouNota1 = await criarExClienteAdulto(banco, {
+      espacoId: DEMO_IDS.espacoA,
+      grupoId: DEMO_IDS.grupoA,
+      localId: DEMO_IDS.localColegioX,
+      nome: 'Avaliou Nota Baixa',
+      telefone: '+5521988840001',
+      inicioEm: '2025-01-01',
+      fimEm: '2026-11-24',
+    })
+    const jaAvaliouNota5 = await criarExClienteAdulto(banco, {
+      espacoId: DEMO_IDS.espacoA,
+      grupoId: DEMO_IDS.grupoA,
+      localId: DEMO_IDS.localColegioX,
+      nome: 'Avaliou Nota Alta',
+      telefone: '+5521988840002',
+      inicioEm: '2025-01-01',
+      fimEm: '2026-11-24',
+    })
+    const pedido1 = gerarId()
+    const pedido5 = gerarId()
+    await banco.db.insert(pedidosAvaliacao).values([
+      { id: pedido1, espacoId: DEMO_IDS.espacoA, pessoaId: jaAvaliouNota1, motivo: 'manual', canal: 'link', linkId: null },
+      { id: pedido5, espacoId: DEMO_IDS.espacoA, pessoaId: jaAvaliouNota5, motivo: 'manual', canal: 'link', linkId: null },
+    ])
+    await banco.db.insert(avaliacoes).values([
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pedidoId: pedido1, pessoaId: jaAvaliouNota1, nota: 1, comentario: null, clicouGoogle: false },
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pedidoId: pedido5, pessoaId: jaAvaliouNota5, nota: 5, comentario: null, clicouGoogle: false },
+    ])
+
+    // C.10: vínculo futuro agendado (tanto do próprio ex-cliente quanto de outro filho do responsável) -> NÃO entra.
+    const comVinculoFuturo = await criarExClienteAdulto(banco, {
+      espacoId: DEMO_IDS.espacoA,
+      grupoId: DEMO_IDS.grupoA,
+      localId: DEMO_IDS.localColegioX,
+      nome: 'Retorno Futuro Agendado',
+      telefone: '+5521988850001',
+      inicioEm: '2025-01-01',
+      fimEm: '2026-10-01',
+    })
+    await banco.db.insert(vinculos).values({
+      id: gerarId(),
+      espacoId: DEMO_IDS.espacoA,
+      pessoaId: comVinculoFuturo,
+      grupoId: DEMO_IDS.grupoHojeSemEquipe,
+      localId: DEMO_IDS.localColegioX,
+      inicioEm: '2027-02-01',
+      fimEm: null,
+      motivoSaida: null,
+    })
+
+    const respComFilhoFuturo = gerarId()
+    const filhoEx = gerarId()
+    const filhoFuturo = gerarId()
+    await banco.db.insert(pessoas).values([
+      { id: respComFilhoFuturo, espacoId: DEMO_IDS.espacoA, nome: 'Resp Filho Futuro', telefone: '+5521988850002' },
+      { id: filhoEx, espacoId: DEMO_IDS.espacoA, nome: 'Filho Encerrado', telefone: null },
+      { id: filhoFuturo, espacoId: DEMO_IDS.espacoA, nome: 'Filho Futuro', telefone: null },
+    ])
+    await banco.db.insert(relacoes).values([
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pessoaId: filhoEx, relacionadaId: respComFilhoFuturo, tipo: 'mae', contatoPrincipal: true },
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pessoaId: filhoFuturo, relacionadaId: respComFilhoFuturo, tipo: 'mae', contatoPrincipal: true },
+    ])
+    await banco.db.insert(vinculos).values([
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pessoaId: filhoEx, grupoId: DEMO_IDS.grupoA, localId: DEMO_IDS.localColegioX, inicioEm: '2025-01-01', fimEm: '2026-10-20', motivoSaida: 'horario' },
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pessoaId: filhoFuturo, grupoId: DEMO_IDS.grupoA, localId: DEMO_IDS.localColegioX, inicioEm: '2027-02-01', fimEm: null, motivoSaida: null },
+    ])
+
+    // Segunda-feira 1: devem entrar apenas dupRecente (2026-11-22) e equipeEncerradaPessoa (2026-11-18).
+    const semana1 = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      prepararCampanhaAvaliacoesNoBanco(tx as unknown as TransacaoNodePg, DEMO_IDS.espacoA, {
+        agora: new Date('2026-12-28T09:00:00Z'),
+        origemUrl: 'https://escola.example',
+      }),
+    )
+    expect(semana1.mensagensCriadas).toBe(2)
+
+    const fila1 = await banco.db
+      .select({ pessoaId: mensagens.pessoaId })
+      .from(mensagens)
+      .where(
+        and(
+          eq(mensagens.espacoId, DEMO_IDS.espacoA),
+          eq(mensagens.origemBloco, 'reputacao'),
+          eq(mensagens.modeloChave, MODELO_CAMPANHA_AVALIACAO),
+        ),
+      )
+      .orderBy(asc(mensagens.preparadaEm), asc(mensagens.id))
+
+    expect(fila1.map((f) => f.pessoaId)).toEqual([dupRecente, equipeEncerradaPessoa])
+    for (const bloqueado of [
+      equipeAtivaPessoa,
+      dupAntigo,
+      exMesmoTelAtivo,
+      exMesmoTelRespAtivo,
+      jaAvaliouNota1,
+      jaAvaliouNota5,
+      comVinculoFuturo,
+      respComFilhoFuturo,
+    ]) {
+      expect(fila1.map((f) => f.pessoaId)).not.toContain(bloqueado)
+    }
+
+    // Segunda-feira seguinte: dupAntigo (mesmo telefone em outro cadastro) continua bloqueado!
+    const semana2 = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      prepararCampanhaAvaliacoesNoBanco(tx as unknown as TransacaoNodePg, DEMO_IDS.espacoA, {
+        agora: new Date('2027-01-04T09:00:00Z'),
+        origemUrl: 'https://escola.example',
+      }),
+    )
+    expect(semana2.mensagensCriadas).toBe(0)
   })
 })

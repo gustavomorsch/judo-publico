@@ -129,6 +129,26 @@ describe('TelaCampanhaAvaliacoes (REP.4)', () => {
     expect(screen.getByText('3 avaliações')).toBeVisible()
     expect(screen.getByText('14/12 a 20/12/2026')).toBeVisible()
     expect(screen.getByText('1 avaliação')).toBeVisible()
+
+    // C.11: botões para baixar (SVG standalone) e imprimir o QR code sem dependência nova.
+    let blobBaixado: Blob | null = null
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockImplementation((obj) => {
+      blobBaixado = obj as Blob
+      return 'blob:qrcode-teste'
+    })
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const clickAnchorSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+
+    fireEvent.click(screen.getByRole('button', { name: 'Baixar QR code' }))
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    expect(clickAnchorSpy).toHaveBeenCalledTimes(1)
+    expect(blobBaixado).toBeInstanceOf(Blob)
+    expect(blobBaixado!.type).toContain('image/svg+xml')
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Imprimir QR code' }))
+    expect(printSpy).toHaveBeenCalledTimes(1)
   })
 
   it('mostra aviso claro sem link nem QR code quebrado quando o espaço não tem apelido configurado', async () => {

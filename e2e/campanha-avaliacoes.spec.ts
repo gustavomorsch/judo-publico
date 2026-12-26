@@ -242,9 +242,11 @@ test.describe('campanha de avaliações (REP.4)', () => {
       await expect(page.getByTestId('link-geral-campanha')).toContainText(urlEsperada)
       await expect(page.getByTestId('texto-grupos-campanha')).toContainText(urlEsperada)
 
-      // Confere QR code e sem rolagem horizontal em 375 px e 320 px.
+      // Confere QR code, ações de baixar/imprimir e sem rolagem horizontal em 375 px e 320 px.
       const qr = page.getByRole('img', { name: 'QR code do link geral de avaliação' })
       await expect(qr).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Baixar QR code' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Imprimir QR code' })).toBeVisible()
       const qrUrl = await qr.getAttribute('data-qr-valor')
       expect(qrUrl).toBe(urlEsperada)
 
