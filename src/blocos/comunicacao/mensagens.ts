@@ -819,3 +819,57 @@ export async function prepararMensagensTesteDemo(
     return { ok: true, dados: { mensagens: preparadas, criadas } }
   })
 }
+
+// Conta mensagens de uma chave prefixada preparadas numa data local do espaço (ex.: cota diária de campanha).
+export async function contarMensagensPorPrefixoNaDataNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  opcoes: {
+    prefixoChave: string
+    dataLocal: string
+    fuso: string
+  },
+): Promise<number> {
+  const padrao = `${opcoes.prefixoChave}%`
+  const res = await tx.execute<{ total: number }>(sql`
+    select count(*)::int as total
+    from public.mensagens m
+    where m.espaco_id = ${espacoId}::uuid
+      and m.chave_idempotencia like ${padrao}
+      and (m.preparada_em at time zone ${opcoes.fuso})::date = ${opcoes.dataLocal}::date
+  `)
+  return Number(res.rows[0]?.total ?? 0)
+}
+
+// Resumo de fila assistida (preparadas e enviadas) para uma combinação de bloco de origem e modelo.
+export async function contarMensagensPorOrigemModeloNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  filtro: {
+    origemBloco: string
+    modeloChave: string
+  },
+): Promise<{ preparadas: number; enviadas: number }> {
+  const linhas = await tx
+    .select({
+      situacao: mensagens.situacao,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(mensagens)
+    .where(
+      and(
+        eq(mensagens.espacoId, espacoId),
+        eq(mensagens.origemBloco, filtro.origemBloco),
+        eq(mensagens.modeloChave, filtro.modeloChave),
+      ),
+    )
+    .groupBy(mensagens.situacao)
+
+  let preparadas = 0
+  let enviadas = 0
+  for (const linha of linhas) {
+    if (linha.situacao === 'preparada') preparadas = linha.total
+    if (linha.situacao === 'enviada') enviadas = linha.total
+  }
+  return { preparadas, enviadas }
+}

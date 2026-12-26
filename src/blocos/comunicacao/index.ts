@@ -21,6 +21,8 @@ export { criarRotasDemoMensagens } from './rotas-mensagens.ts'
 export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
 export {
   atualizarTextoMensagem,
+  contarMensagensPorOrigemModeloNoBanco,
+  contarMensagensPorPrefixoNaDataNoBanco,
   descartarMensagensPreparadasPorOrigemNoBanco,
   desfazerEnvioMensagem,
   listarMensagens,

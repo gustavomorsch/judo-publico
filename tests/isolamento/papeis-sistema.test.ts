@@ -1239,4 +1239,113 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       '42501',
     )
   })
+
+  it('restringe privado.ex_clientes_campanha_avaliacao_sistema a app_sistema com search_path vazio e isolamento por app.espaco_id (REP.4)', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+
+    // Confere metadados da função SECURITY DEFINER: search_path vazio e EXECUTE exclusivo de app_sistema.
+    const meta = await banco.db.execute<{
+      nome: string
+      secdef: boolean
+      proconfig: string[] | null
+      exec_usuario: boolean
+      exec_auth: boolean
+      exec_sistema: boolean
+      exec_publico: boolean
+    }>(sql`
+      select
+        p.proname as nome,
+        p.prosecdef as secdef,
+        p.proconfig,
+        pg_catalog.has_function_privilege('app_usuario', p.oid, 'EXECUTE') as exec_usuario,
+        pg_catalog.has_function_privilege('app_auth', p.oid, 'EXECUTE') as exec_auth,
+        pg_catalog.has_function_privilege('app_sistema', p.oid, 'EXECUTE') as exec_sistema,
+        pg_catalog.has_function_privilege('app_publico', p.oid, 'EXECUTE') as exec_publico
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'privado'
+        and p.proname = 'ex_clientes_campanha_avaliacao_sistema'
+    `)
+    expect(meta.rows).toHaveLength(1)
+    expect(meta.rows[0]).toMatchObject({
+      nome: 'ex_clientes_campanha_avaliacao_sistema',
+      secdef: true,
+      exec_usuario: false,
+      exec_auth: false,
+      exec_sistema: true,
+      exec_publico: false,
+    })
+    expect(meta.rows[0]?.proconfig).toContain('search_path=""')
+
+    // app_usuario (dono, equipe, membro dos dois espaços), app_auth e app_publico recebem 42501.
+    for (const contexto of [
+      CENARIO_DEMO.donoA,
+      CENARIO_DEMO.equipeA,
+      CENARIO_DEMO.donoB,
+      CENARIO_DEMO.membroAmbosAtivoA,
+    ]) {
+      await esperarErroPg(
+        () =>
+          comTransacaoNoBanco(banco!.db, contexto, (tx) =>
+            tx.execute(sql`select * from privado.ex_clientes_campanha_avaliacao_sistema('2026-12-28'::date, 15)`),
+          ),
+        '42501',
+      )
+    }
+    await esperarErroPg(
+      () =>
+        comBancoAuthNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.ex_clientes_campanha_avaliacao_sistema('2026-12-28'::date, 15)`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoPublicaSemLinkNoBanco(banco!.db, (tx) =>
+          tx.execute(sql`select * from privado.ex_clientes_campanha_avaliacao_sistema('2026-12-28'::date, 15)`),
+        ),
+      '42501',
+    )
+
+    // Insere um ex-cliente no espaço A e outro no espaço B para provar isolamento por app.espaco_id.
+    const exA = gerarId()
+    const exB = gerarId()
+    await banco.db.execute(sql`
+      insert into public.pessoas (id, espaco_id, nome, telefone)
+      values
+        (${exA}::uuid, ${DEMO_IDS.espacoA}::uuid, 'Ex Espaco A', '+5521999980001'),
+        (${exB}::uuid, ${DEMO_IDS.espacoB}::uuid, 'Ex Espaco B', '+5511999980002')
+    `)
+    await banco.db.execute(sql`
+      insert into public.vinculos (id, espaco_id, pessoa_id, grupo_id, local_id, inicio_em, fim_em, motivo_saida)
+      values
+        (${gerarId()}::uuid, ${DEMO_IDS.espacoA}::uuid, ${exA}::uuid, ${DEMO_IDS.grupoA}::uuid, ${DEMO_IDS.localColegioX}::uuid, '2026-01-01', '2026-11-10', 'horario'),
+        (${gerarId()}::uuid, ${DEMO_IDS.espacoB}::uuid, ${exB}::uuid, ${DEMO_IDS.grupoB}::uuid, ${DEMO_IDS.localB}::uuid, '2026-01-01', '2026-11-12', 'horario')
+    `)
+
+    // Sem espaço ativo na sessão, app_sistema recebe zero linhas.
+    const semEspaco = await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
+      tx.execute<{ destinatario_id: string }>(
+        sql`select destinatario_id::text as destinatario_id from privado.ex_clientes_campanha_avaliacao_sistema('2026-12-28'::date, 15)`,
+      ),
+    )
+    expect(semEspaco.rows).toEqual([])
+
+    // Com espaço A ativo, app_sistema enxerga só os ex-clientes de A (exA e exAlunoA do seed), nunca os de B.
+    const visiveisA = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx.execute<{ destinatario_id: string }>(
+        sql`select destinatario_id::text as destinatario_id from privado.ex_clientes_campanha_avaliacao_sistema('2026-12-28'::date, 15)`,
+      ),
+    )
+    expect(visiveisA.rows.map((r) => r.destinatario_id)).toEqual([exA, DEMO_IDS.exAlunoA])
+
+    // Com espaço B ativo, app_sistema enxerga só os ex-clientes de B (exB e exAlunoB do seed), nunca os de A.
+    const visiveisB = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoB, (tx) =>
+      tx.execute<{ destinatario_id: string }>(
+        sql`select destinatario_id::text as destinatario_id from privado.ex_clientes_campanha_avaliacao_sistema('2026-12-28'::date, 15)`,
+      ),
+    )
+    expect(visiveisB.rows.map((r) => r.destinatario_id)).toEqual([exB, DEMO_IDS.exAlunoB])
+  })
 })

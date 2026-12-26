@@ -988,6 +988,13 @@
       "when": 1798308375267,
       "tag": "0140_rls_reputacao_rep1",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1798313139106,
+      "tag": "0141_sistema_campanha_avaliacoes_rep4",
+      "breakpoints": true
     }
   ]
 }

@@ -3,6 +3,7 @@ import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { Bindings } from '../../servidor/bindings.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { exigirPapel } from '../nucleo/index.ts'
+import { obterResumoCampanhaAvaliacoesNoBanco } from './campanha.ts'
 import {
   criarPedidoAvaliacao,
   definirConfiguracaoReputacao,
@@ -47,6 +48,31 @@ export function criarRotasReputacao(dependencias: {
       )
       return c.json(
         { error: { code: 'INTERNAL', message: 'Não foi possível carregar as avaliações no momento.' } },
+        500,
+      )
+    }
+  })
+
+  // Papel mínimo: dono (dono e rahz). Resumo da campanha de avaliações (REP.4).
+  rotas.get('/campanha', exigirPapel('dono'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    try {
+      const dados = await dependencias.executarTransacaoLeitura(c.env, contexto, (tx) =>
+        obterResumoCampanhaAvaliacoesNoBanco(tx, contexto),
+      )
+      return c.json(dados, 200)
+    } catch (erro) {
+      console.error(
+        JSON.stringify({
+          rota: '/api/reputacao/campanha',
+          espacoId: contexto.espacoId,
+          usuarioId: contexto.usuarioId,
+          codigo: extrairCodigoErroBanco(erro),
+        }),
+      )
+      return c.json(
+        { error: { code: 'INTERNAL', message: 'Não foi possível carregar a campanha de avaliações no momento.' } },
         500,
       )
     }
