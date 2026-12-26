@@ -1065,4 +1065,202 @@ describe('campanha de avaliações com a base antiga (REP.4)', () => {
     )
     expect(semana2.mensagensCriadas).toBe(0)
   })
+
+  it('Item 2: adquire trava advisory por espaço em pg_locks durante a transação, usa chaves distintas entre espaços e libera ao fim', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+
+    type TravaLinha = { classid: number; objid: number; granted: boolean }
+
+    const travasA = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, async (tx) => {
+      await tx.execute(
+        sql`select * from privado.ex_clientes_campanha_avaliacao_sistema('2026-12-28'::date, 15)`,
+      )
+      const res = await tx.execute<TravaLinha>(sql`
+        select classid::int as classid, objid::int as objid, granted
+        from pg_catalog.pg_locks
+        where locktype = 'advisory'
+      `)
+      return res.rows
+    })
+
+    expect(travasA).toHaveLength(1)
+    expect(travasA[0]?.granted).toBe(true)
+
+    // Ao fim da transação, a trava transacional some.
+    const aposA = await banco.db.execute<TravaLinha>(sql`
+      select classid::int as classid, objid::int as objid, granted
+      from pg_catalog.pg_locks
+      where locktype = 'advisory'
+    `)
+    expect(aposA.rows).toHaveLength(0)
+
+    const travasB = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoB, async (tx) => {
+      await tx.execute(
+        sql`select * from privado.ex_clientes_campanha_avaliacao_sistema('2026-12-28'::date, 15)`,
+      )
+      const res = await tx.execute<TravaLinha>(sql`
+        select classid::int as classid, objid::int as objid, granted
+        from pg_catalog.pg_locks
+        where locktype = 'advisory'
+      `)
+      return res.rows
+    })
+
+    expect(travasB).toHaveLength(1)
+    expect(travasB[0]?.granted).toBe(true)
+    expect(`${travasA[0]!.classid}:${travasA[0]!.objid}`).not.toBe(
+      `${travasB[0]!.classid}:${travasB[0]!.objid}`,
+    )
+
+    const aposB = await banco.db.execute<TravaLinha>(sql`
+      select classid::int as classid, objid::int as objid, granted
+      from pg_catalog.pg_locks
+      where locktype = 'advisory'
+    `)
+    expect(aposB.rows).toHaveLength(0)
+  })
+
+  it('Item 3: descarta telefones inválidos dentro da função SQL antes do limite de vagas (15 inválidos + 5 válidos geram 5 mensagens)', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+    await banco.db.delete(vinculos).where(eq(vinculos.id, DEMO_IDS.vinculoSaidaA))
+
+    const telefonesInvalidos = [
+      '00000000000',
+      '(00) 99999-0001',
+      '+5500999990001',
+      '+55219999900012',
+      '+55219999900',
+      '123456789012',
+      '+001234567890',
+      '+9991234567890',
+      '5500999990001',
+      '119999900012',
+      '119999900',
+      '12345678',
+      'sem-numero',
+      '+55 00 00000-0000',
+      '0000000000',
+    ]
+
+    for (let i = 0; i < telefonesInvalidos.length; i += 1) {
+      const dia = String(16 + i).padStart(2, '0')
+      await criarExClienteAdulto(banco, {
+        espacoId: DEMO_IDS.espacoA,
+        grupoId: DEMO_IDS.grupoA,
+        localId: DEMO_IDS.localColegioX,
+        nome: `Invalido ${i + 1}`,
+        telefone: telefonesInvalidos[i]!,
+        inicioEm: '2026-01-01',
+        fimEm: `2026-11-${dia}`,
+      })
+    }
+
+    const validosIds: string[] = []
+    for (let i = 0; i < 5; i += 1) {
+      const dia = String(1 + i).padStart(2, '0')
+      const id = await criarExClienteAdulto(banco, {
+        espacoId: DEMO_IDS.espacoA,
+        grupoId: DEMO_IDS.grupoA,
+        localId: DEMO_IDS.localColegioX,
+        nome: `Valido ${i + 1}`,
+        telefone: `+552197777000${i + 1}`,
+        inicioEm: '2026-01-01',
+        fimEm: `2026-11-${dia}`,
+      })
+      validosIds.push(id)
+    }
+
+    const resumo = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      prepararCampanhaAvaliacoesNoBanco(tx as unknown as TransacaoNodePg, DEMO_IDS.espacoA, {
+        agora: new Date('2026-12-28T09:00:00Z'),
+        origemUrl: 'https://escola.example',
+      }),
+    )
+
+    expect(resumo.mensagensCriadas).toBe(5)
+    expect(resumo.ignoradasSemTelefone).toBe(0)
+
+    const fila = await banco.db
+      .select({ pessoaId: mensagens.pessoaId })
+      .from(mensagens)
+      .where(
+        and(
+          eq(mensagens.espacoId, DEMO_IDS.espacoA),
+          eq(mensagens.origemBloco, 'reputacao'),
+          eq(mensagens.modeloChave, MODELO_CAMPANHA_AVALIACAO),
+        ),
+      )
+      .orderBy(asc(mensagens.preparadaEm), asc(mensagens.id))
+
+    expect(fila.map((f) => f.pessoaId)).toEqual([...validosIds].reverse())
+  })
+
+  it('Item 4: responsável de criança que já avaliou pelo link pessoal não recebe convite (qualquer nota), enquanto responsável de outra criança recebe', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+    await banco.db.delete(vinculos).where(eq(vinculos.id, DEMO_IDS.vinculoSaidaA))
+
+    const maeAvaliouNota2 = gerarId()
+    const criancaAvaliouNota2 = gerarId()
+    const maeAvaliouNota5 = gerarId()
+    const criancaAvaliouNota5 = gerarId()
+    const maeNaoAvaliou = gerarId()
+    const criancaNaoAvaliou = gerarId()
+
+    await banco.db.insert(pessoas).values([
+      { id: maeAvaliouNota2, espacoId: DEMO_IDS.espacoA, nome: 'Resp Crianca Nota 2', telefone: '+5521966660001' },
+      { id: criancaAvaliouNota2, espacoId: DEMO_IDS.espacoA, nome: 'Crianca Nota 2', telefone: null },
+      { id: maeAvaliouNota5, espacoId: DEMO_IDS.espacoA, nome: 'Resp Crianca Nota 5', telefone: '+5521966660002' },
+      { id: criancaAvaliouNota5, espacoId: DEMO_IDS.espacoA, nome: 'Crianca Nota 5', telefone: null },
+      { id: maeNaoAvaliou, espacoId: DEMO_IDS.espacoA, nome: 'Resp Sem Avaliacao', telefone: '+5521966660003' },
+      { id: criancaNaoAvaliou, espacoId: DEMO_IDS.espacoA, nome: 'Crianca Sem Avaliacao', telefone: null },
+    ])
+
+    await banco.db.insert(relacoes).values([
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pessoaId: criancaAvaliouNota2, relacionadaId: maeAvaliouNota2, tipo: 'mae', contatoPrincipal: true },
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pessoaId: criancaAvaliouNota5, relacionadaId: maeAvaliouNota5, tipo: 'mae', contatoPrincipal: true },
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pessoaId: criancaNaoAvaliou, relacionadaId: maeNaoAvaliou, tipo: 'mae', contatoPrincipal: true },
+    ])
+
+    await banco.db.insert(vinculos).values([
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pessoaId: criancaAvaliouNota2, grupoId: DEMO_IDS.grupoA, localId: DEMO_IDS.localColegioX, inicioEm: '2026-01-01', fimEm: '2026-11-25', motivoSaida: 'horario' },
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pessoaId: criancaAvaliouNota5, grupoId: DEMO_IDS.grupoA, localId: DEMO_IDS.localColegioX, inicioEm: '2026-01-01', fimEm: '2026-11-24', motivoSaida: 'horario' },
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pessoaId: criancaNaoAvaliou, grupoId: DEMO_IDS.grupoA, localId: DEMO_IDS.localColegioX, inicioEm: '2026-01-01', fimEm: '2026-11-20', motivoSaida: 'horario' },
+    ])
+
+    const pedidoCrianca2 = gerarId()
+    const pedidoCrianca5 = gerarId()
+    await banco.db.insert(pedidosAvaliacao).values([
+      { id: pedidoCrianca2, espacoId: DEMO_IDS.espacoA, pessoaId: criancaAvaliouNota2, motivo: 'manual', canal: 'link', linkId: null },
+      { id: pedidoCrianca5, espacoId: DEMO_IDS.espacoA, pessoaId: criancaAvaliouNota5, motivo: 'manual', canal: 'link', linkId: null },
+    ])
+    await banco.db.insert(avaliacoes).values([
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pedidoId: pedidoCrianca2, pessoaId: criancaAvaliouNota2, nota: 2, comentario: null, clicouGoogle: false },
+      { id: gerarId(), espacoId: DEMO_IDS.espacoA, pedidoId: pedidoCrianca5, pessoaId: criancaAvaliouNota5, nota: 5, comentario: null, clicouGoogle: false },
+    ])
+
+    const resumo = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      prepararCampanhaAvaliacoesNoBanco(tx as unknown as TransacaoNodePg, DEMO_IDS.espacoA, {
+        agora: new Date('2026-12-28T09:00:00Z'),
+        origemUrl: 'https://escola.example',
+      }),
+    )
+
+    expect(resumo.mensagensCriadas).toBe(1)
+
+    const fila = await banco.db
+      .select({ pessoaId: mensagens.pessoaId })
+      .from(mensagens)
+      .where(
+        and(
+          eq(mensagens.espacoId, DEMO_IDS.espacoA),
+          eq(mensagens.origemBloco, 'reputacao'),
+          eq(mensagens.modeloChave, MODELO_CAMPANHA_AVALIACAO),
+        ),
+      )
+
+    expect(fila.map((f) => f.pessoaId)).toEqual([maeNaoAvaliou])
+  })
 })

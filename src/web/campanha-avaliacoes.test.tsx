@@ -149,6 +149,13 @@ describe('TelaCampanhaAvaliacoes (REP.4)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Imprimir QR code' }))
     expect(printSpy).toHaveBeenCalledTimes(1)
+
+    // Cartaz exclusivo de impressão existe no DOM (oculto na tela normal) com nome da escola, QR code e link.
+    const cartazImpressao = screen.getByLabelText('Cartaz do QR code para impressão')
+    expect(cartazImpressao).toHaveAttribute('data-impressao-qr-campanha', 'true')
+    expect(cartazImpressao).toHaveClass('hidden')
+    expect(cartazImpressao).toHaveTextContent('Judô Exemplo')
+    expect(screen.getByTestId('link-impressao-qr-campanha')).toHaveTextContent(urlEsperada)
   })
 
   it('mostra aviso claro sem link nem QR code quebrado quando o espaço não tem apelido configurado', async () => {

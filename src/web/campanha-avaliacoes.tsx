@@ -70,17 +70,25 @@ function gerarSvgQrCodeStandalone(valor: string): string {
   ].join('')
 }
 
-function QrCodeLinkGeral({ valor }: { valor: string }) {
+function QrCodeLinkGeral({
+  valor,
+  ariaLabel = 'QR code do link geral de avaliação',
+  tamanhoClasse = 'h-auto w-full max-w-[220px]',
+}: {
+  valor: string
+  ariaLabel?: string
+  tamanhoClasse?: string
+}) {
   const { tamanho, caminhos } = useMemo(() => montarDadosQrCode(valor), [valor])
 
   return (
     <div className="flex justify-center rounded-md border border-border bg-white p-3">
       <svg
         role="img"
-        aria-label="QR code do link geral de avaliação"
+        aria-label={ariaLabel}
         data-qr-valor={valor}
         viewBox={`0 0 ${tamanho} ${tamanho}`}
-        className="h-auto w-full max-w-[220px]"
+        className={tamanhoClasse}
         shapeRendering="crispEdges"
       >
         <rect width={tamanho} height={tamanho} fill="#FFFFFF" />
@@ -151,6 +159,33 @@ export default function TelaCampanhaAvaliacoes({ espaco }: { espaco: EspacoUsuar
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      {dados && urlLinkGeral ? (
+        <section
+          aria-label="Cartaz do QR code para impressão"
+          data-impressao-qr-campanha="true"
+          className="hidden"
+        >
+          <h2 className="text-3xl font-bold tracking-tight text-foreground wrap-anywhere">
+            {dados.escolaNome}
+          </h2>
+          <p className="max-w-md text-lg text-foreground wrap-anywhere">
+            Avalie a sua experiência com {espacoComArtigo}. Aponte a câmera do celular para o QR code abaixo.
+          </p>
+          <QrCodeLinkGeral
+            valor={urlLinkGeral}
+            ariaLabel="QR code para impressão do link geral de avaliação"
+            tamanhoClasse="h-auto w-[300px] max-w-full"
+          />
+          <p
+            data-testid="link-impressao-qr-campanha"
+            className="max-w-lg font-mono text-base text-foreground break-all"
+          >
+            {urlLinkGeral}
+          </p>
+        </section>
+      ) : null}
+
+      <div data-ocultar-impressao-qr="true" className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight text-foreground wrap-anywhere">
           Campanha de avaliações
@@ -417,6 +452,7 @@ export default function TelaCampanhaAvaliacoes({ espaco }: { espaco: EspacoUsuar
           </Card>
         </>
       ) : null}
+      </div>
     </div>
   )
 }

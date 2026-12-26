@@ -2,8 +2,9 @@
 -- app_sistema continua sem acesso direto a pessoas, relacoes, vinculos, contratos_equipe e avaliacoes.
 -- Regras aplicadas dentro da função:
 -- 1. Trava transacional por espaço (pg_advisory_xact_lock) e teto rígido de até 15 envios na mesma data local.
--- 2. Exclui quem tem matrícula ativa ou futura, responsável de filho ativo/futuro, contrato de equipe aberto e quem já avaliou pelo link pessoal (qualquer nota).
--- 3. Deduplica irmãos pelo contato principal (nunca envia para criança com responsável) e deduplica por dígitos de telefone entre cadastros e semanas diferentes.
+-- 2. Exclui quem tem matrícula ativa ou futura, responsável de filho ativo/futuro, contrato de equipe aberto e quem já avaliou pelo link pessoal (inclusive quando a avaliação está ligada à criança, com qualquer nota).
+-- 3. Descarta telefones inválidos antes do limite de vagas, com a mesma regra de validade do serviço (normalizarTelefoneE164).
+-- 4. Deduplica irmãos pelo contato principal (nunca envia para criança com responsável) e deduplica por dígitos de telefone entre cadastros e semanas diferentes.
 CREATE FUNCTION privado.ex_clientes_campanha_avaliacao_sistema(
   p_data_referencia date,
   p_limite integer DEFAULT 15
@@ -94,6 +95,14 @@ BEGIN
       AND a.pedido_id IS NOT NULL
       AND a.pessoa_id IS NOT NULL
   ),
+  responsaveis_ja_avaliaram AS (
+    -- Quando a avaliação pessoal fica registrada na criança, o responsável que receberia o convite por ela também fica fora.
+    SELECT DISTINCT r.relacionada_id AS pessoa_id
+    FROM public.relacoes r
+    INNER JOIN ja_avaliaram_pessoal jap
+      ON jap.pessoa_id = r.pessoa_id
+    WHERE r.espaco_id = v_espaco
+  ),
   pessoas_bloqueadas AS (
     SELECT pessoa_id FROM pessoas_ativas
     UNION
@@ -102,6 +111,8 @@ BEGIN
     SELECT pessoa_id FROM equipe_aberta
     UNION
     SELECT pessoa_id FROM ja_avaliaram_pessoal
+    UNION
+    SELECT pessoa_id FROM responsaveis_ja_avaliaram
   ),
   telefones_bloqueados AS (
     SELECT
@@ -181,23 +192,57 @@ BEGIN
       LIMIT 1
     ) resp ON true
   ),
-  destinatarios_unicos AS (
+  destinatarios_normalizados AS (
     SELECT
       d.destinatario_id,
       d.destinatario_nome,
       d.destinatario_telefone,
-      CASE
-        WHEN pg_catalog.length(pg_catalog.regexp_replace(d.destinatario_telefone, '[^0-9]', '', 'g')) IN (10, 11)
-          AND pg_catalog.left(pg_catalog.btrim(d.destinatario_telefone), 1) <> '+'
-        THEN '55' || pg_catalog.regexp_replace(d.destinatario_telefone, '[^0-9]', '', 'g')
-        ELSE pg_catalog.regexp_replace(d.destinatario_telefone, '[^0-9]', '', 'g')
-      END AS telefone_digitos,
-      MAX(d.ultima_saida) AS ultima_saida
+      pg_catalog.btrim(d.destinatario_telefone) AS tel_limpo,
+      pg_catalog.regexp_replace(d.destinatario_telefone, '[^0-9]', '', 'g') AS digitos_brutos,
+      d.ultima_saida
     FROM destinatarios_por_ex d
     WHERE d.destinatario_id IS NOT NULL
       AND d.destinatario_telefone IS NOT NULL
-      AND pg_catalog.length(pg_catalog.regexp_replace(d.destinatario_telefone, '[^0-9]', '', 'g')) BETWEEN 10 AND 15
-    GROUP BY d.destinatario_id, d.destinatario_nome, d.destinatario_telefone
+  ),
+  destinatarios_unicos AS (
+    SELECT
+      dn.destinatario_id,
+      dn.destinatario_nome,
+      dn.destinatario_telefone,
+      CASE
+        WHEN pg_catalog.length(dn.digitos_brutos) IN (10, 11)
+          AND pg_catalog.left(dn.tel_limpo, 1) <> '+'
+        THEN '55' || dn.digitos_brutos
+        ELSE dn.digitos_brutos
+      END AS telefone_digitos,
+      MAX(dn.ultima_saida) AS ultima_saida
+    FROM destinatarios_normalizados dn
+    WHERE
+      -- Mesma regra de validade do serviço (normalizarTelefoneE164 / libphonenumber-js/min para BR e E.164):
+      -- descarta números inválidos antes do LIMIT v_vagas para nunca ocuparem vaga da semana.
+      (
+        pg_catalog.left(dn.tel_limpo, 1) = '+'
+        AND pg_catalog.left(dn.digitos_brutos, 2) = '55'
+        AND pg_catalog.substr(dn.digitos_brutos, 3) ~ '^([1-467][0-9]{9,10}|55[0-46-9][0-9]{8}|[34][0-9]{7}|55[0-9]{7,8}|(5[0-46-9]|[89][0-9])[0-9]{7,9})$'
+      )
+      OR (
+        pg_catalog.left(dn.tel_limpo, 1) <> '+'
+        AND pg_catalog.left(dn.digitos_brutos, 2) = '55'
+        AND pg_catalog.length(dn.digitos_brutos) IN (12, 13)
+        AND pg_catalog.substr(dn.digitos_brutos, 3) ~ '^([1-467][0-9]{9,10}|55[0-46-9][0-9]{8}|55[0-9]{7,8}|(5[0-46-9]|[89][0-9])[0-9]{7,9})$'
+      )
+      OR (
+        pg_catalog.left(dn.tel_limpo, 1) <> '+'
+        AND pg_catalog.length(dn.digitos_brutos) IN (10, 11)
+        AND dn.digitos_brutos ~ '^([1-467][0-9]{9,10}|55[0-46-9][0-9]{8}|55[0-9]{7,8}|(5[0-46-9]|[89][0-9])[0-9]{7,9})$'
+      )
+      OR (
+        pg_catalog.left(dn.tel_limpo, 1) = '+'
+        AND pg_catalog.left(dn.digitos_brutos, 2) <> '55'
+        AND dn.digitos_brutos ~ '^(1[2-9][0-9]{9}|[2-9][0-9]{6,14})$'
+        AND pg_catalog.left(dn.digitos_brutos, 3) NOT IN ('888', '999')
+      )
+    GROUP BY dn.destinatario_id, dn.destinatario_nome, dn.destinatario_telefone, dn.digitos_brutos, dn.tel_limpo
   ),
   elegiveis_filtrados AS (
     SELECT

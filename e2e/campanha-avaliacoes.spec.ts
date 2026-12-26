@@ -262,6 +262,28 @@ test.describe('campanha de avaliações (REP.4)', () => {
       expect(rolagem320).toBe(false)
       await page.setViewportSize({ width: 375, height: 812 })
 
+      // Item 1 (impressão A4): em media print aparecem só nome da escola, chamada, QR code grande e link; menu e outros cartões somem; PDF A4 tem 1 página.
+      await page.emulateMedia({ media: 'print' })
+      const cartazImpressao = page.locator('[data-impressao-qr-campanha="true"]')
+      await expect(cartazImpressao).toBeVisible()
+      await expect(cartazImpressao.getByRole('heading', { name: 'Judô Exemplo' })).toBeVisible()
+      await expect(
+        cartazImpressao.getByRole('img', { name: 'QR code para impressão do link geral de avaliação' }),
+      ).toBeVisible()
+      await expect(cartazImpressao.getByTestId('link-impressao-qr-campanha')).toContainText(urlEsperada)
+      await expect(page.locator('header')).toBeHidden()
+      await expect(page.getByRole('navigation', { name: 'Principal' })).toBeHidden()
+      await expect(page.getByRole('navigation', { name: 'Funções do espaço' })).toBeHidden()
+      await expect(page.getByRole('button', { name: 'Imprimir QR code' })).toBeHidden()
+      await expect(page.getByText('Texto pronto para grupos')).toBeHidden()
+      await expect(page.getByText('Ritmo semanal e fila de envio assistido')).toBeHidden()
+      await expect(page.getByText('Avaliações pelo link geral por semana')).toBeHidden()
+
+      const pdfBuffer = await page.pdf({ format: 'A4', printBackground: true })
+      const paginasPdf = pdfBuffer.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g)?.length ?? 0
+      expect(paginasPdf).toBe(1)
+      await page.emulateMedia({ media: 'screen' })
+
       // CA2: fila de envio assistido recebeu os ex-alunos da segunda-feira (Rafael primeiro, por ter saído mais recentemente).
       await page.getByRole('link', { name: 'Abrir mensagens a enviar' }).click()
       await expect(page).toHaveURL(`${srv.baseUrl}/mensagens`)
