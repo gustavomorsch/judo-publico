@@ -59,11 +59,13 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'descontos',
       'espacos',
       'eventos',
+      'eventos_espaco',
       'excecoes_local',
       'execucoes',
       'feriados_ignorados',
       'grupos',
       'importacoes',
+      'inscricoes',
       'lancamentos',
       'leituras_saude',
       'links_acesso',
@@ -115,10 +117,12 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'demo_marcacoes',
       'descontos',
       'eventos',
+      'eventos_espaco',
       'excecoes_local',
       'feriados_ignorados',
       'grupos',
       'importacoes',
+      'inscricoes',
       'lancamentos',
       'leituras_saude',
       'links_acesso',
@@ -238,9 +242,9 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
     expect(papel.rows).toEqual([{ rolbypassrls: false, rolsuper: false, rolcanlogin: false }])
 
     const donos = await banco.db.execute<{ tablename: string; tableowner: string }>(
-      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'avaliacoes', 'categorias', 'conexoes', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'criterios_nivel', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'excecoes_local', 'execucoes', 'feriados', 'feriados_ignorados', 'grupos', 'importacoes', 'links_acesso', 'listas_elegibilidade', 'listas_elegibilidade_itens', 'locais', 'membros', 'mensagens', 'metas', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pedidos_avaliacao', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'receitas', 'recebimentos', 'regras_periodo', 'relacoes', 'respostas_saida', 'riscos', 'riscos_financeiros', 'segmentos', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
+      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'avaliacoes', 'categorias', 'conexoes', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'criterios_nivel', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'eventos_espaco', 'excecoes_local', 'execucoes', 'feriados', 'feriados_ignorados', 'grupos', 'importacoes', 'inscricoes', 'links_acesso', 'listas_elegibilidade', 'listas_elegibilidade_itens', 'locais', 'membros', 'mensagens', 'metas', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pedidos_avaliacao', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'receitas', 'recebimentos', 'regras_periodo', 'relacoes', 'respostas_saida', 'riscos', 'riscos_financeiros', 'segmentos', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
     )
-    expect(donos.rows).toHaveLength(55)
+    expect(donos.rows).toHaveLength(57)
     for (const linha of donos.rows) {
       expect(linha.tableowner).not.toBe('app_usuario')
       expect(linha.tableowner).not.toBe('app_sistema')

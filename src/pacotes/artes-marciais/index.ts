@@ -130,6 +130,14 @@ export const PACOTE_ARTES_MARCIAIS = {
       },
       pontosRiscoAlto: 4,
     },
+    eventos: {
+      tipos: [
+        { chave: 'exame_faixa', rotulo: 'Exame de faixa' },
+        { chave: 'festa', rotulo: 'Festa' },
+        { chave: 'aula_aberta', rotulo: 'Aula aberta' },
+        { chave: 'campeonato', rotulo: 'Campeonato' },
+      ],
+    },
   },
   camposExtras: {
     pessoa: [
@@ -138,6 +146,15 @@ export const PACOTE_ARTES_MARCIAIS = {
         rotulo: 'Registro na federação',
         tipo: 'texto',
         maximo: 30,
+      },
+    ],
+    inscricao: [
+      {
+        chave: 'peso',
+        rotulo: 'Peso (kg)',
+        tipo: 'numero',
+        minimo: 5,
+        maximo: 250,
       },
     ],
   },

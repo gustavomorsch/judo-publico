@@ -17,7 +17,7 @@ export function idsDosDados(eventos: ReadonlyArray<{ dados: Record<string, unkno
 // Nomes de uma tabela do espaço pelos ids, numa consulta (sob RLS da sessão). Só para as tabelas listadas.
 export async function nomesPorId(
   tx: TransacaoNodePg,
-  tabela: 'pessoas' | 'grupos' | 'locais' | 'niveis',
+  tabela: 'pessoas' | 'grupos' | 'locais' | 'niveis' | 'eventos_espaco',
   espacoId: string,
   ids: readonly string[],
 ): Promise<Map<string, string>> {

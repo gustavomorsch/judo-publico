@@ -59,3 +59,4 @@ export const respostasSaida = criarTabelaRespostasSaida(vinculos)
 import { criarTabelaAvaliacoes, criarTabelaPedidosAvaliacao } from '../blocos/reputacao/index.ts'
 export const pedidosAvaliacao = criarTabelaPedidosAvaliacao(linksAcesso)
 export const avaliacoes = criarTabelaAvaliacoes(pedidosAvaliacao)
+export { eventosEspaco, inscricoes } from '../blocos/eventos/index.ts'

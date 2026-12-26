@@ -3,7 +3,7 @@
 - **Data:** 2026-12-26
 - **Card:** COM.3 (`t_02154f6d`), bloco `integracoes`
 - **Status:** Implementado localmente, aguardando revisão independente local. **Critério 2: construído, conferência no celular pendente.**
-- **Superfície sensível:** segredos, webhook, rota pública, chamada externa e migrations `0141` e `0142`
+- **Superfície sensível:** segredos, webhook, rota pública, chamada externa e migrations `0143` e `0144`
 - **Relacionadas:** INT.1 (conexões cifradas), FUN.8 (tarefas), FUN.9 (webhooks), NUC.9 (suporte). Fora deste card: COM.4 (envio pelo sistema), ATD.1 (conversas), INT.4 (tela do dono) e Embedded Signup.
 
 ## 1. Objetivo
@@ -64,11 +64,11 @@ A Rahz cola o ID do número, o ID da conta e o token em `/rahz/espacos/:id/conex
 
 ## 6. Como renumerar as migrations se a `main` andar
 
-O REP.4 corre em paralelo. Quem entrar depois refaz as suas. Com `SHA` igual ao commit desta branch:
+Já foi feito uma vez: elas nasceram `0141` e `0142` e passaram a `0143` e `0144` para entrar depois do EVT.1, com o mesmo SQL. O REP.4 vem em seguida. Se outra migration entrar antes desta, repetir. Com `SHA` igual ao commit desta branch:
 
 1. Trazer a `main` nova e, no conflito, ficar com o `drizzle/meta/_journal.json` e os snapshots dela. Apagar os dois `.sql` e os dois snapshots deste card.
 2. `pnpm db:gerar --name whatsapp_conexoes` recria a primeira a partir dos `esquema.ts`.
-3. `pnpm exec drizzle-kit generate --custom --name rls_whatsapp_com3` e copiar o conteúdo de `git show SHA:drizzle/0142_rls_whatsapp_com3.sql`.
+3. `pnpm exec drizzle-kit generate --custom --name rls_whatsapp_com3` e copiar o conteúdo de `git show SHA:drizzle/0144_rls_whatsapp_com3.sql`.
 4. Atualizar o número do snapshot em `tests/banco/esquema.test.ts`.
 
 ## 7. O que o Gustavo precisa configurar

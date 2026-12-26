@@ -1,5 +1,6 @@
 import { eq, sql } from 'drizzle-orm'
 import { DESCRITOR_EVENTOS_EQUIPE } from '../blocos/equipe/index.ts'
+import { DESCRITOR_EVENTOS_EVENTOS } from '../blocos/eventos/index.ts'
 import { DESCRITOR_EVENTOS_NIVEIS } from '../blocos/niveis/index.ts'
 import {
   blocoLigado,
@@ -24,6 +25,7 @@ export const DESCRITORES_EVENTOS_PRODUCAO: readonly DescritorEventos[] = [
   DESCRITOR_EVENTOS_NIVEIS,
   DESCRITOR_EVENTOS_PRESENCA,
   DESCRITOR_EVENTOS_EQUIPE,
+  DESCRITOR_EVENTOS_EVENTOS,
 ]
 
 // Frase de um tipo que nenhum bloco descreve (ou cujo descritor falhou): a linha aparece, sem detalhe.
