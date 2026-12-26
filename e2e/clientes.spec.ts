@@ -306,7 +306,7 @@ test('PES.10 (375px): dono salva "Faixas amarelas", abre a lista depois de recar
   try {
     await page.setViewportSize({ width: 375, height: 812 })
     await ambiente.autenticarNaTela(page, DEMO_VOLUME_EMAILS.dono)
-    await page.getByRole('link', { name: 'Alunos' }).click()
+    await page.getByRole('link', { name: 'Alunos', exact: true }).click()
     await expect(page.getByText(/Nenhuma lista salva ainda/)).toBeVisible()
 
     await page.getByLabel('Faixa', { exact: true }).selectOption({ label: 'Amarela' })
