@@ -18,7 +18,7 @@ import type { BancoTeste } from '../banco/preparar'
 
 const IDENTIFICADOR_SQL = /^[a-z_][a-z0-9_]*$/
 // Tabelas cuja política RLS de SELECT é restrita a dono e rahz (equipe deve receber 0 linhas).
-const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'mensagens', 'metas', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes'])
+const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'mensagens', 'metas', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo', 'respostas_saida', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes'])
 
 export interface TabelaIsolada {
   tabela: string
@@ -528,6 +528,28 @@ async function verificarEscritaTabela(
         presenca_id: presencaVisitanteTemporariaId,
       }
     }
+    const vinculoSaidaTemporarioId =
+      item.tabela === 'respostas_saida' ? gerarId() : null
+    if (vinculoSaidaTemporarioId) {
+      await banco.db.execute(sql`
+        insert into public.vinculos (id, espaco_id, pessoa_id, grupo_id, local_id, inicio_em, fim_em, motivo_saida)
+        values (
+          ${vinculoSaidaTemporarioId}::uuid,
+          ${cenario.espacoA}::uuid,
+          ${cenario.publicoA.pessoaId}::uuid,
+          ${DEMO_IDS.grupoA}::uuid,
+          ${DEMO_IDS.localColegioX}::uuid,
+          '2025-01-10',
+          '2025-02-10',
+          'horario'
+        )
+      `)
+      dadosBaseA = {
+        ...dadosBaseA,
+        vinculo_id: vinculoSaidaTemporarioId,
+        pessoa_id: cenario.publicoA.pessoaId,
+      }
+    }
     const cloneBrutoA = clonarDadosLinha(dadosBaseA, item.colunaEspaco, cenario.espacoA, colunasUnicas)
     // Em termos, o tipo entra no índice único parcial e no CHECK: "outro" fica fora do índice e passa no CHECK.
     // Em modelos_mensagem, chave exige snake_case sem hífen nem dois-pontos (CHECK + UNIQUE).
@@ -576,6 +598,14 @@ async function verificarEscritaTabela(
       violacoes.push(
         `${item.tabela}: controle positivo de INSERT (${executor.rotulo}) no próprio espaço A falhou (erro=${codigo})`,
       )
+    } finally {
+      if (vinculoSaidaTemporarioId) {
+        await banco.db.execute(sql`
+          delete from public.vinculos
+          where espaco_id = ${cenario.espacoA}::uuid
+            and id = ${vinculoSaidaTemporarioId}::uuid
+        `)
+      }
     }
 
     const totalADepois = await contarLinhasPorEspaco(banco, item, cenario.espacoA)
@@ -887,9 +917,10 @@ export async function verificarIsolamento(
       tabelasPublicoTestadas.push(item.tabela)
 
       if (item.publicoPodeSelect) {
+        const finalidadePublico = item.tabela === 'respostas_saida' ? ('pesquisa_saida' as const) : undefined
         const perfisPublico = [
-          { nome: 'app_publico com link do espaço A', contexto: cenario.publicoA, esperado: cenario.espacoA, proibido: cenario.espacoB },
-          { nome: 'app_publico com link do espaço B', contexto: cenario.publicoB, esperado: cenario.espacoB, proibido: cenario.espacoA },
+          { nome: 'app_publico com link do espaço A', contexto: { ...cenario.publicoA, finalidade: finalidadePublico }, esperado: cenario.espacoA, proibido: cenario.espacoB },
+          { nome: 'app_publico com link do espaço B', contexto: { ...cenario.publicoB, finalidade: finalidadePublico }, esperado: cenario.espacoB, proibido: cenario.espacoA },
         ]
         for (const perfilPublico of perfisPublico) {
           const linhas = await comTransacaoPublicaNoBanco(banco.db, perfilPublico.contexto, async (tx) => {
@@ -925,7 +956,11 @@ export async function verificarIsolamento(
             executarNoEspacoA: (fn) =>
               comTransacaoPublicaNoBanco(
                 banco.db,
-                item.tabela === 'aceites' && cenario.publicoResponsavelA ? cenario.publicoResponsavelA : cenario.publicoA,
+                item.tabela === 'aceites' && cenario.publicoResponsavelA
+                  ? cenario.publicoResponsavelA
+                  : item.tabela === 'respostas_saida'
+                    ? { ...cenario.publicoA, finalidade: 'pesquisa_saida' }
+                    : cenario.publicoA,
                 fn,
               ),
           },

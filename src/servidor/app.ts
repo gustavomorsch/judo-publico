@@ -54,6 +54,12 @@ import {
   criarRotasRegrasPeriodo,
 } from '../blocos/dinheiro/index.ts'
 import { consultarAceitesDoLink, criarRotasDocumentos, registrarAceiteDoLink } from '../blocos/documentos/index.ts'
+import {
+  consultarPesquisaSaidaDoLink,
+  criarRotasDemoRetencao,
+  criarRotasRetencao,
+  registrarRespostaPesquisaSaidaDoLink,
+} from '../blocos/retencao/index.ts'
 import { criarRotasNiveis, FILTROS_LISTA_PESSOAS_NIVEIS } from '../blocos/niveis/index.ts'
 import {
   criarRotasPresenca,
@@ -81,6 +87,7 @@ import { criarRotasImplantacao } from '../implantacao/rotas.ts'
 import { ROTINAS_PRODUCAO } from '../rotinas/index.ts'
 import type { RotinaAgendada } from '../blocos/nucleo/index.ts'
 import { MENSAGEM_LINK_INVALIDO, PRAZO_MAXIMO_LINK_DIAS } from '../lib/links.ts'
+import { MENSAGEM_PESQUISA_JA_RESPONDIDA } from '../lib/pesquisa-saida.ts'
 import {
   CODIGO_SEGUNDO_FATOR_NECESSARIO,
   esquemaConfirmarSegundoFator,
@@ -371,6 +378,14 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   }))
 
   app.use('/api/demo/automacoes/*', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
+    if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
+      c.header('Cache-Control', 'no-store')
+      return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
+    }
+    return next()
+  }))
+
+  app.use('/api/demo/retencao/*', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
     if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
       c.header('Cache-Control', 'no-store')
       return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
@@ -1560,18 +1575,29 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     try {
       // Sem atalho antes do banco: token vazio, malformado, revogado ou vencido percorrem o mesmo caminho.
       const tokenHash = await calcularHashTokenLink(token || 'token-ausente-invalido')
-      // Na finalidade aceite (DOC.2), a mesma transação já lê a escola, as crianças e os termos pendentes.
+      // Na finalidade aceite (DOC.2) e pesquisa_saida (RET.3), a mesma transação já lê o contexto da página.
       const resolvido = await executarTransacaoPublicaSemLink(c.env, async (tx) => {
         const link = await resolverLinkNaTransacaoPublica(tx, tokenHash)
-        if (!link || link.finalidade !== 'aceite') return link ? { link, aceite: undefined } : null
-        return { link, aceite: (await consultarAceitesDoLink(tx)) ?? null }
+        if (!link) return null
+        if (link.finalidade === 'aceite') {
+          return { link, aceite: (await consultarAceitesDoLink(tx)) ?? null, pesquisaSaida: undefined }
+        }
+        if (link.finalidade === 'pesquisa_saida') {
+          return {
+            link,
+            aceite: undefined,
+            pesquisaSaida: (await consultarPesquisaSaidaDoLink(tx, link.alvoId)) ?? null,
+          }
+        }
+        return { link, aceite: undefined, pesquisaSaida: undefined }
       })
 
       const permitirTeste = ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)
       if (
         !resolvido ||
         (resolvido.link.finalidade === 'teste' && !permitirTeste) ||
-        resolvido.aceite === null
+        resolvido.aceite === null ||
+        resolvido.pesquisaSaida === null
       ) {
         return c.json(
           { error: { code: 'LINK_INVALIDO', message: MENSAGEM_LINK_INVALIDO } },
@@ -1584,6 +1610,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
           valido: true,
           finalidade: resolvido.link.finalidade,
           ...(resolvido.aceite ? { aceite: resolvido.aceite } : {}),
+          ...(resolvido.pesquisaSaida ? { pesquisaSaida: resolvido.pesquisaSaida } : {}),
         },
         200,
       )
@@ -1632,6 +1659,55 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       console.error(JSON.stringify({ rota: '/api/publico/aceite', codigo: extrairCodigoErroSeguro(erro) }))
       return c.json(
         { error: { code: 'SERVICO_INDISPONIVEL', message: 'Não foi possível registrar o aceite no momento.' } },
+        503,
+      )
+    }
+  })
+
+  // Papel mínimo: público, pelo mesmo limite do link. Grava a resposta única da pesquisa de saída (RET.3).
+  // Token só no corpo; resposta 404 igual à de link inválido; 409 se já respondida; comentário nunca entra em log.
+  app.post('/api/publico/pesquisa-saida', limitarLinkPublico, async (c) => {
+    c.header('Cache-Control', 'no-store')
+    c.header('Referrer-Policy', 'no-referrer')
+
+    const corpoBruto = (await c.req.json().catch(() => null)) as
+      | { token?: unknown; motivo?: unknown; comentario?: unknown }
+      | null
+    const corpo = corpoBruto && typeof corpoBruto === 'object' ? corpoBruto : {}
+    const token = typeof corpo.token === 'string' ? corpo.token.trim() : ''
+
+    try {
+      const tokenHash = await calcularHashTokenLink(token || 'token-ausente-invalido')
+      const resultado = await executarTransacaoPublicaSemLink(c.env, async (tx) => {
+        const link = await resolverLinkNaTransacaoPublica(tx, tokenHash)
+        if (!link || link.finalidade !== 'pesquisa_saida') return null
+        return registrarRespostaPesquisaSaidaDoLink(tx, link.alvoId, {
+          motivo: corpo.motivo,
+          comentario: corpo.comentario,
+        })
+      })
+
+      if (!resultado || (!resultado.ok && resultado.motivo === 'link_invalido')) {
+        return c.json({ error: { code: 'LINK_INVALIDO', message: MENSAGEM_LINK_INVALIDO } }, 404)
+      }
+      if (!resultado.ok && resultado.motivo === 'validacao') {
+        return c.json(
+          { error: { code: 'VALIDATION_FAILED', message: resultado.message, details: resultado.details } },
+          400,
+        )
+      }
+      if (!resultado.ok) {
+        return c.json(
+          { error: { code: 'JA_RESPONDIDA', message: MENSAGEM_PESQUISA_JA_RESPONDIDA } },
+          409,
+        )
+      }
+      return c.json({ ok: true, respondidoEm: resultado.respondidoEm }, 201)
+    } catch (erro) {
+      // Nunca registra token, hash nem comentário.
+      console.error(JSON.stringify({ rota: '/api/publico/pesquisa-saida', codigo: extrairCodigoErroSeguro(erro) }))
+      return c.json(
+        { error: { code: 'SERVICO_INDISPONIVEL', message: 'Não foi possível registrar sua resposta no momento.' } },
         503,
       )
     }
@@ -1965,6 +2041,8 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/agenda', criarRotasSemanaAgenda({ executarTransacao: executarTransacaoLeitura, agora }))
   app.route('/api/dados-titular', criarRotasDadosTitular({ executarTransacao }))
   app.route('/api/presencas', criarRotasPresenca({ executarTransacaoLeitura, agora }))
+  app.route('/api/retencao', criarRotasRetencao({ executarTransacaoLeitura, agora }))
+  app.route('/api/demo/retencao', criarRotasDemoRetencao({ executarTransacaoSistema, agora }))
   app.route(
     '/api/indicadores',
     criarRotasGestao({

@@ -43,7 +43,17 @@ export async function exportarTitular(tx: TransacaoNodePg, contexto: ContextoSes
   const resumo: Record<string, number> = {}
   for (const [nome, bloco] of Object.entries(BLOCOS_TITULAR)) {
     // Blocos fora de blocos_ligados acompanham o bloco que os alimenta.
-    const blocoDono = nome === 'comunicacao' ? 'nucleo' : nome === 'retencao' ? 'presenca' : nome
+    // Em retencao: riscos acompanham presenca, e respostas_saida acompanha pessoas.
+    if (nome === 'retencao') {
+      const incluirRiscos = ligados.includes('presenca')
+      const incluirRespostasSaida = ligados.includes('pessoas')
+      if (!incluirRiscos && !incluirRespostasSaida) continue
+      const dados = await dadosRetencao(tx, contexto, pessoaId, { incluirRiscos, incluirRespostasSaida })
+      blocos[nome] = dados
+      for (const [tipo, linhas] of Object.entries(dados)) resumo[tipo] = linhas.length
+      continue
+    }
+    const blocoDono = nome === 'comunicacao' ? 'nucleo' : nome
     if (!ligados.includes(blocoDono as BlocoId)) continue
     const dados = await bloco.dadosDaPessoa(tx, contexto, pessoaId)
     blocos[nome] = dados

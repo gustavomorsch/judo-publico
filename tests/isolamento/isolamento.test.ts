@@ -85,6 +85,7 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'receitas',
       'regras_periodo',
       'relacoes',
+      'respostas_saida',
       'riscos',
       'riscos_financeiros',
       'segmentos',
@@ -176,9 +177,9 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'riscos_financeiros',
       'tarefas',
     ])
-    // DOC.2: o link de aceite lê termos e versões e lê e grava aceites, sempre presos ao espaço do link.
-    expect(resultado.tabelasPublicoTestadas).toEqual(['aceites', 'termo_versoes', 'termos'])
-    expect(resultado.tabelasPublicoGravaveisTestadas).toEqual(['aceites'])
+    // DOC.2 e RET.3: link público lê termos/versões, lê e grava aceites e respostas_saida, sempre presos ao espaço do link.
+    expect(resultado.tabelasPublicoTestadas).toEqual(['aceites', 'respostas_saida', 'termo_versoes', 'termos'])
+    expect(resultado.tabelasPublicoGravaveisTestadas).toEqual(['aceites', 'respostas_saida'])
     expect(resultado.violacoes).toEqual([])
     expect(resultado.aprovado).toBe(true)
   })
@@ -225,9 +226,9 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
     expect(papel.rows).toEqual([{ rolbypassrls: false, rolsuper: false, rolcanlogin: false }])
 
     const donos = await banco.db.execute<{ tablename: string; tableowner: string }>(
-      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'categorias', 'conexoes', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'excecoes_local', 'execucoes', 'feriados', 'feriados_ignorados', 'grupos', 'importacoes', 'links_acesso', 'locais', 'membros', 'mensagens', 'metas', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'receitas', 'recebimentos', 'regras_periodo', 'relacoes', 'riscos', 'riscos_financeiros', 'segmentos', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
+      sql`select tablename, tableowner from pg_catalog.pg_tables where schemaname = 'public' and tablename in ('aceites', 'acessos_suporte', 'acordos', 'assinaturas', 'categorias', 'conexoes', 'contas_pagar', 'pagamentos', 'lancamentos', 'cobranca_itens', 'cobrancas', 'compromissos', 'contratos_equipe', 'demo_marcacoes', 'descontos', 'espacos', 'eventos', 'excecoes_local', 'execucoes', 'feriados', 'feriados_ignorados', 'grupos', 'importacoes', 'links_acesso', 'locais', 'membros', 'mensagens', 'metas', 'modelos_mensagem', 'niveis', 'ofertas', 'organizacoes', 'pausas', 'pessoas', 'precos_oferta', 'presencas', 'presencas_ligacoes', 'progressoes', 'receitas', 'recebimentos', 'regras_periodo', 'relacoes', 'respostas_saida', 'riscos', 'riscos_financeiros', 'segmentos', 'tarefas', 'termo_versoes', 'termos', 'vinculos')`,
     )
-    expect(donos.rows).toHaveLength(49)
+    expect(donos.rows).toHaveLength(50)
     for (const linha of donos.rows) {
       expect(linha.tableowner).not.toBe('app_usuario')
       expect(linha.tableowner).not.toBe('app_sistema')

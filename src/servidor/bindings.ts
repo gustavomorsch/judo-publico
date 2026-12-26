@@ -8,6 +8,7 @@ export interface RateLimitBinding {
 
 export interface Bindings {
   AMBIENTE?: string
+  APP_URL?: string
   LIMITE_SAUDE?: RateLimitBinding
   LIMITE_WEBHOOK?: RateLimitBinding
   LIMITE_LINK_PUBLICO?: RateLimitBinding

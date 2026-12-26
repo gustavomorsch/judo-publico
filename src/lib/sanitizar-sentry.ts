@@ -120,6 +120,7 @@ const TIPOS_TAREFA_PERMITIDOS = new Set([
   'dinheiro.gerar_contas_pagar',
   'dinheiro.preparar_lembretes_pagamento',
   'retencao.calcular_riscos',
+  'retencao.preparar_pesquisas_saida',
   'automacoes.despachar_receitas',
   'automacoes.executar_receita',
 ])
@@ -270,6 +271,9 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'receita',
   'evento',
   'execucoes',
+  'retencao',
+  'pesquisa-saida',
+  'respostas-saida',
 ])
 
 export interface FrameSentryGenerico {

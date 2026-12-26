@@ -12,6 +12,7 @@ import { SecaoNiveis } from './ficha-niveis'
 import { SecaoMatricula } from './ficha-matricula'
 import { SecaoObservacoes } from './ficha-observacoes'
 import { SecaoPlano } from './ficha-plano'
+import { SecaoPesquisaSaida } from './ficha-pesquisa-saida'
 import { SecaoTermos } from './ficha-termos'
 import { CartaoHoje } from './hoje'
 import { usePapel } from './use-papel'
@@ -211,6 +212,9 @@ export default function TelaFicha({ espaco, pessoaId }: { espaco: EspacoUsuario;
 
       <SecaoDadosPessoais espaco={espaco} pessoaId={pessoaId} />
       <SecaoMatricula espaco={espaco} ficha={ficha} />
+      {pode('dono') && (ficha.ultimoGrupoId !== null || (!ficha.situacao.ativo && ficha.situacao.saiuEm !== null)) ? (
+        <SecaoPesquisaSaida key={`${espaco.id}:${pessoaId}:pesquisa-saida`} espaco={espaco} pessoaId={pessoaId} />
+      ) : null}
       {espaco.blocosLigados?.includes('dinheiro') && pode('dono') ? (
         <SecaoPlano key={`${espaco.id}:${pessoaId}:plano`} espaco={espaco} ficha={ficha} />
       ) : null}

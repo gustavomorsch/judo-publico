@@ -415,12 +415,12 @@ export const criarTabelaLinksAcesso = (pessoa?: { espacoId: AnyPgColumn; id: Any
       columns: [t.espacoId, t.pessoaId],
       foreignColumns: [pessoa.espacoId, pessoa.id],
     }).onDelete('restrict')] : []),
-    check('links_acesso_finalidade_valida', sql`${t.finalidade} in ('teste', 'documento', 'confirmacao', 'reposicao', 'aceite')`),
+    check('links_acesso_finalidade_valida', sql`${t.finalidade} in ('teste', 'documento', 'confirmacao', 'reposicao', 'aceite', 'pesquisa_saida')`),
     check('links_acesso_token_hash_valido', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
     check(
       'links_acesso_expira_em_valido',
-      // Link de aceite (DOC.2) vale até 30 dias; os demais, até 90.
-      sql`${t.expiraEm} > ${t.criadoEm} and ${t.expiraEm} <= ${t.criadoEm} + case when ${t.finalidade} = 'aceite' then interval '30 days' else interval '90 days' end`,
+      // Links de aceite (DOC.2) e pesquisa de saída (RET.3) valem até 30 dias; os demais, até 90.
+      sql`${t.expiraEm} > ${t.criadoEm} and ${t.expiraEm} <= ${t.criadoEm} + case when ${t.finalidade} in ('aceite', 'pesquisa_saida') then interval '30 days' else interval '90 days' end`,
     ),
     index('links_acesso_espaco_pessoa_idx').on(t.espacoId, t.pessoaId, t.criadoEm.desc(), t.id.desc()),
     index('links_acesso_espaco_ativos_idx')

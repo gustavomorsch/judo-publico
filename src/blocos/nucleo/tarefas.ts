@@ -35,6 +35,7 @@ export type ExecutorTarefa = (ctx: {
   tx: TransacaoNodePg
   tarefa: Tarefa
   agora: Date
+  origemUrl?: string
 }) => Promise<void> | void
 
 export interface ResultadoEnfileirarTarefa {

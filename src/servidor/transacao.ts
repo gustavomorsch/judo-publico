@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { PAPEIS_MEMBRO, type PapelMembro } from '../blocos/nucleo/index.ts'
+import type { FinalidadeLink } from '../lib/links.ts'
 import { comBanco, type AmbienteBanco, type FabricaClienteBanco } from './banco.ts'
 
 const PADRAO_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -14,6 +15,7 @@ export interface ContextoSessao {
 export interface ContextoLinkPublico {
   espacoId: string
   pessoaId: string
+  finalidade?: FinalidadeLink
 }
 
 export interface ExecutorSql {
@@ -98,12 +100,14 @@ async function aplicarContextoPublicoSemLink(tx: ExecutorSql): Promise<void> {
   await tx.execute(sql`select pg_catalog.set_config('app.usuario_id', '', true)`)
   await tx.execute(sql`select pg_catalog.set_config('app.espaco_id', '', true)`)
   await tx.execute(sql`select pg_catalog.set_config('app.link_pessoa_id', '', true)`)
+  await tx.execute(sql`select pg_catalog.set_config('app.link_finalidade', '', true)`)
 }
 
 async function aplicarContextoPublico(tx: ExecutorSql, contexto: ContextoLinkPublico): Promise<void> {
   await aplicarContextoPublicoSemLink(tx)
   await tx.execute(sql`select pg_catalog.set_config('app.espaco_id', ${contexto.espacoId}, true)`)
   await tx.execute(sql`select pg_catalog.set_config('app.link_pessoa_id', ${contexto.pessoaId}, true)`)
+  await tx.execute(sql`select pg_catalog.set_config('app.link_finalidade', ${contexto.finalidade ?? ''}, true)`)
 }
 
 // Variante sem espaço ativo: usada apenas para consultar privado.meus_espacos() sob app_usuario.
