@@ -627,6 +627,7 @@ export function criarRotasCalendario(dependencias: {
         (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
         contexto,
         c.req.valid('json'),
+        { agora: obterAgora() },
       )
       return c.json({ localizacao }, 200)
     } catch (erro) {
@@ -635,7 +636,7 @@ export function criarRotasCalendario(dependencias: {
     }
   })
 
-  // Papel mínimo: dono. Cadastra férias, recesso ou horário especial de um local ou de todos.
+  // Papel mínimo: dono. Cadastra férias, recesso ou horário especial. O "sem aula" cancela o que estava previsto.
   rotas.post('/excecoes', exigirPapel('dono'), validar('json', esquemaCriarExcecaoLocal), async (c) => {
     const contexto = c.get('contexto')
     try {
@@ -647,14 +648,14 @@ export function criarRotasCalendario(dependencias: {
       if (!resultado.ok) {
         return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
       }
-      return c.json({ excecao: resultado.dados }, 201)
+      return c.json(resultado.dados, 201)
     } catch (erro) {
       registrarErroSemDadoPessoal('/api/calendario/excecoes', erro, contexto)
       return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível salvar no momento.' } }, 500)
     }
   })
 
-  // Papel mínimo: dono. Apaga o período.
+  // Papel mínimo: dono. Apaga o período e devolve à agenda o que ele cancelou.
   rotas.delete('/excecoes/:id', exigirPapel('dono'), validar('param', esquemaParametroIdExcecao), async (c) => {
     const contexto = c.get('contexto')
     const { id } = c.req.valid('param')
@@ -663,6 +664,7 @@ export function criarRotasCalendario(dependencias: {
         (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
         contexto,
         id,
+        { agora: obterAgora() },
       )
       if (!resultado.ok) {
         return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
@@ -686,6 +688,7 @@ export function criarRotasCalendario(dependencias: {
           (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
           contexto,
           c.req.valid('param').data,
+          { agora: obterAgora() },
         )
         if (!resultado.ok) {
           return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
@@ -710,6 +713,7 @@ export function criarRotasCalendario(dependencias: {
           (ctx, fn) => dependencias.executarTransacao(c.env, ctx, fn),
           contexto,
           c.req.valid('param').data,
+          { agora: obterAgora() },
         )
         return c.json(dados, 200)
       } catch (erro) {

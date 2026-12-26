@@ -136,6 +136,8 @@ export const compromissos = pgTable(
     tipo: text('tipo').$type<TipoCompromisso>().notNull().default('grupo'),
     origemId: uuid('origem_id'),
     motivoCancelamento: text('motivo_cancelamento'),
+    // Período do calendário que cancelou o compromisso (AGD.9). Só ao apagar esse período ele volta.
+    excecaoId: uuid('excecao_id'),
     criadoEm: momento('criado_em'),
     atualizadoEm: momento('atualizado_em'),
   },
@@ -168,6 +170,14 @@ export const compromissos = pgTable(
     uniqueIndex('compromissos_espaco_origem_uidx')
       .on(t.espacoId, t.origemId)
       .where(sql`${t.origemId} is not null`),
+    foreignKey({
+      name: 'compromissos_espaco_excecao_fk',
+      columns: [t.espacoId, t.excecaoId],
+      foreignColumns: [excecoesLocal.espacoId, excecoesLocal.id],
+    }).onDelete('restrict'),
+    index('compromissos_espaco_excecao_idx')
+      .on(t.espacoId, t.excecaoId)
+      .where(sql`${t.excecaoId} is not null`),
     index('compromissos_espaco_dia_hora_idx').on(t.espacoId, t.dia, t.horaInicio),
     index('compromissos_espaco_grupo_dia_idx').on(t.espacoId, t.grupoId, t.dia),
     check('compromissos_situacao_valida', sql`${t.situacao} in ('prevista', 'realizada', 'cancelada')`),
@@ -176,7 +186,11 @@ export const compromissos = pgTable(
     check('compromissos_grupo_obrigatorio', sql`${t.tipo} <> 'grupo' or ${t.grupoId} is not null`),
     check(
       'compromissos_motivo_cancelamento_valido',
-      sql`(${t.situacao} = 'cancelada' and ${t.motivoCancelamento} is not null and ${t.motivoCancelamento} in ('chuva', 'feriado', 'equipe_ausente', 'evento_parceiro', 'outro', 'remarcada')) or (${t.situacao} <> 'cancelada' and ${t.motivoCancelamento} is null)`,
+      sql`(${t.situacao} = 'cancelada' and ${t.motivoCancelamento} is not null and ${t.motivoCancelamento} in ('chuva', 'feriado', 'equipe_ausente', 'evento_parceiro', 'outro', 'remarcada', 'recesso')) or (${t.situacao} <> 'cancelada' and ${t.motivoCancelamento} is null)`,
+    ),
+    check(
+      'compromissos_excecao_so_em_recesso',
+      sql`${t.excecaoId} is null or (${t.motivoCancelamento} is not null and ${t.motivoCancelamento} = 'recesso')`,
     ),
   ],
 )

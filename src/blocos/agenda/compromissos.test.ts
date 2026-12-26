@@ -495,7 +495,8 @@ describe('compromissos da semana e rotina diária (AGD.4)', () => {
         agora,
       })
     })
-    expect(instrucoesSqlNoExecutor).toBe(1)
+    // A trava da agenda (AGD.9) e a gravação em lote.
+    expect(instrucoesSqlNoExecutor).toBe(2)
 
     // 2a execução direta no mesmo dia: 0 linhas inseridas.
     const inseridosRepeticao = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>

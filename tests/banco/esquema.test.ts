@@ -9,7 +9,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0134_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0136_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
   expect(atual.tables['public.metas']).toBeDefined()
   expect(atual.tables['public.metas']?.uniqueConstraints.metas_espaco_id_id_unique).toBeDefined()
@@ -198,6 +198,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.aceites']?.foreignKeys.aceites_espaco_relacao_fk).toBeDefined()
   expect(atual.tables['public.termo_versoes']?.foreignKeys.termo_versoes_espaco_termo_fk).toBeDefined()
   expect(atual.tables['public.compromissos']?.foreignKeys.compromissos_espaco_origem_fk).toBeDefined()
+  expect(atual.tables['public.compromissos']?.foreignKeys.compromissos_espaco_excecao_fk).toBeDefined()
   expect(atual.tables['public.presencas']?.foreignKeys.presencas_espaco_compromisso_fk).toBeDefined()
   expect(atual.tables['public.progressoes']?.foreignKeys.progressoes_espaco_nivel_fk).toBeDefined()
   expect(atual.tables['auth.user']?.columns.two_factor_enabled).toBeDefined()

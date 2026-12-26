@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import type { CompromissoDto, RespostaSemanaAgenda } from '../../lib/agenda.ts'
 import type { ContextoSessao, ExecutorSql, TransacaoNodePg } from '../../servidor/transacao.ts'
+import { aindaNaoComecouSql, ehFeriadoSql, periodoFechaSql, travarAgendaNoBanco } from './aplicar-calendario.ts'
 import type { SituacaoCompromisso, TipoCompromisso } from './esquema.ts'
 
 export const JANELA_GERACAO_DIAS = 14
@@ -18,7 +19,8 @@ export interface OpcoesGerarCompromissos {
 }
 
 // Função única de geração de compromissos (AGD.4), chamada pela rotina diária e pelos serviços de grupo.
-// Executa exatamente uma instrução SQL por espaço/chamada, sem laço no Worker.
+// Executa a trava da agenda e uma única instrução de gravação por espaço/chamada, sem laço no Worker.
+// Não cria nada em feriado que vale para o espaço nem em período "sem aula" do local do grupo (AGD.9).
 export async function gerarCompromissosNoBanco(
   tx: ExecutorSql,
   opcoes: OpcoesGerarCompromissos,
@@ -28,6 +30,7 @@ export async function gerarCompromissosNoBanco(
   const somenteHorarioFuturoHoje = opcoes.somenteHorarioFuturoHoje === true
   const ultimoDeslocamento = JANELA_GERACAO_DIAS - 1
 
+  await travarAgendaNoBanco(tx, opcoes.espacoId)
   const resultado = (await tx.execute(sql`
     with espaco_base as (
       select
@@ -70,6 +73,12 @@ export async function gerarCompromissosNoBanco(
         or (eb.hoje_local + d.deslocamento) > eb.hoje_local
         or g.hora_inicio > eb.hora_local
       )
+      and not ${ehFeriadoSql(sql`g.espaco_id`, sql`(eb.hoje_local + d.deslocamento)`)}
+      and not exists (
+        select 1
+        from public.excecoes_local x
+        where ${periodoFechaSql(sql`g.espaco_id`, sql`g.local_id`, sql`(eb.hoje_local + d.deslocamento)`)}
+      )
     on conflict (espaco_id, grupo_id, dia, hora_inicio) where tipo = 'grupo'
     do nothing
     returning id::text as id
@@ -86,6 +95,8 @@ export interface OpcoesApagarCompromissosFuturos {
 }
 
 // Remove compromissos futuros em situação prevista de um grupo (regeração no PATCH e no encerramento).
+// Os que um período do calendário cancelou voltam a previsto antes, para sair junto (AGD.9): são da grade antiga, e
+// ficariam ocupando o horário ou voltariam errados quando o período fosse apagado.
 // Na PRE.2, a FK composta em presencas terá ON DELETE RESTRICT e este comando acrescentará NOT EXISTS em presencas.
 export async function apagarCompromissosPrevistosFuturosNoBanco(
   tx: ExecutorSql,
@@ -93,23 +104,26 @@ export async function apagarCompromissosPrevistosFuturosNoBanco(
 ): Promise<number> {
   const agoraIso = (opcoes.agora ?? new Date()).toISOString()
   const aPartirDe = opcoes.aPartirDe ?? null
+  const daGradeFutura = sql`
+    e.id = c.espaco_id
+    and c.espaco_id = ${opcoes.espacoId}::uuid
+    and c.grupo_id = ${opcoes.grupoId}::uuid
+    and c.tipo = 'grupo'
+    and (${aPartirDe}::date is null or c.dia >= ${aPartirDe}::date)
+    and ${aindaNaoComecouSql(agoraIso)}
+  `
 
+  await travarAgendaNoBanco(tx, opcoes.espacoId)
+  await tx.execute(sql`
+    update public.compromissos c
+    set situacao = 'prevista', motivo_cancelamento = null, excecao_id = null
+    from public.espacos e
+    where ${daGradeFutura} and c.excecao_id is not null
+  `)
   const resultado = (await tx.execute(sql`
     delete from public.compromissos c
     using public.espacos e
-    where e.id = c.espaco_id
-      and c.espaco_id = ${opcoes.espacoId}::uuid
-      and c.grupo_id = ${opcoes.grupoId}::uuid
-      and c.tipo = 'grupo'
-      and c.situacao = 'prevista'
-      and (${aPartirDe}::date is null or c.dia >= ${aPartirDe}::date)
-      and (
-        c.dia > (${agoraIso}::timestamptz at time zone e.fuso)::date
-        or (
-          c.dia = (${agoraIso}::timestamptz at time zone e.fuso)::date
-          and c.hora_inicio > (${agoraIso}::timestamptz at time zone e.fuso)::time
-        )
-      )
+    where ${daGradeFutura} and c.situacao = 'prevista'
     returning c.id::text as id
   `)) as { rows: Array<{ id: string }> }
 
@@ -134,6 +148,7 @@ type LinhaSemanaAgenda = {
   tipo: TipoCompromisso | null
   origem_id: string | null
   motivo_cancelamento: string | null
+  motivo_detalhe: string | null
   remarcada_para: string | null
 }
 
@@ -179,6 +194,7 @@ export async function listarSemanaAgenda(
         c.tipo,
         c.origem_id::text as origem_id,
         c.motivo_cancelamento,
+        x.descricao as motivo_detalhe,
         to_char(r.dia, 'YYYY-MM-DD') as remarcada_para
       from espaco_ref er
       left join public.compromissos c
@@ -195,6 +211,9 @@ export async function listarSemanaAgenda(
       left join public.compromissos r
         on r.espaco_id = c.espaco_id
         and r.origem_id = c.id
+      left join public.excecoes_local x
+        on x.espaco_id = c.espaco_id
+        and x.id = c.excecao_id
       order by c.dia asc nulls last, c.hora_inicio asc nulls last, c.id asc nulls last
     `)
     return res.rows
@@ -222,6 +241,7 @@ export async function listarSemanaAgenda(
       tipo: linha.tipo,
       origemId: linha.origem_id,
       motivoCancelamento: linha.motivo_cancelamento,
+      motivoDetalhe: linha.motivo_detalhe,
       remarcadaPara: linha.remarcada_para,
     })
   }

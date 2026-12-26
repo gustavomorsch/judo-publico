@@ -161,6 +161,17 @@ describe('cancelar, remarcar e aula extra na agenda da semana (AGD.5)', () => {
     )
   })
 
+  it('AGD.9: aula cancelada por recesso mostra o nome do período; sem ele, só o motivo', async () => {
+    const recesso = { situacao: 'cancelada', motivoCancelamento: 'recesso' } as const
+    montar('dono', [
+      aula({ id: 'com-nome', dia: '2026-11-17', ...recesso, motivoDetalhe: 'Férias do Colégio X' }),
+      aula({ id: 'sem-nome', dia: '2026-11-19', ...recesso, motivoDetalhe: null }),
+    ])
+    expect(await screen.findByText('Recesso: Férias do Colégio X')).toBeVisible()
+    expect(screen.getByText('Cancelada: recesso')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Cancelar aula de/ })).not.toBeInTheDocument()
+  })
+
   it('PRE.2: mostra "Chamada feita" em aula realizada e "Fazer chamada" só em prevista/realizada de hoje ou antes (nunca cancelada nem futura)', async () => {
     montar('equipe', [
       aula({ id: 'aula-passada', dia: '2026-11-16', horaInicio: '16:00', situacao: 'realizada' }),

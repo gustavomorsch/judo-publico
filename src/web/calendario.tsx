@@ -17,11 +17,13 @@ import {
   UFS_COM_FERIADOS,
   type AbrangenciaFeriado,
   type CalendarioDto,
+  type EfeitoCriarExcecaoDto,
   type ExcecaoLocalDto,
   type FeriadoDiaDto,
   type TipoExcecaoLocal,
 } from '@/lib/calendario'
 import { formatarDataIsoBr } from '@/lib/dinheiro'
+import { flexaoGenero } from '@/lib/implantacao'
 import type { EspacoUsuario } from './espacos-api'
 import { useTermos } from './use-termos'
 
@@ -87,6 +89,7 @@ export default function TelaCalendario({ espaco }: { espaco: EspacoUsuario }) {
   const [localFiltro, setLocalFiltro] = useState('')
   const [formularioAberto, setFormularioAberto] = useState(false)
   const [mensagemStatus, setMensagemStatus] = useState<string | null>(null)
+  const [avisoPresenca, setAvisoPresenca] = useState<string | null>(null)
   const [erroAcao, setErroAcao] = useState<string | null>(null)
 
   const chaveCalendario = ['calendario', espaco.id] as const
@@ -115,6 +118,7 @@ export default function TelaCalendario({ espaco }: { espaco: EspacoUsuario }) {
 
   function aoIniciarAcao() {
     setMensagemStatus(null)
+    setAvisoPresenca(null)
     setErroAcao(null)
   }
 
@@ -137,18 +141,35 @@ export default function TelaCalendario({ espaco }: { espaco: EspacoUsuario }) {
 
   const mutacaoApagar = useMutation({
     mutationFn: (id: string) =>
-      pedirApi(`/api/calendario/excecoes/${id}`, 'Não foi possível apagar o período.', { method: 'DELETE' }),
+      pedirApi<{ devolvidos: number }>(`/api/calendario/excecoes/${id}`, 'Não foi possível apagar o período.', { method: 'DELETE' }),
     onMutate: aoIniciarAcao,
-    onSuccess: async () => {
-      setMensagemStatus('Período apagado.')
+    onSuccess: async ({ devolvidos }) => {
+      setMensagemStatus(
+        devolvidos > 0
+          ? `Período apagado. ${contar(devolvidos)} ${devolvidos === 1 ? 'voltou' : 'voltaram'} para a agenda.`
+          : 'Período apagado.',
+      )
       await atualizar()
     },
     onError: (falha) => setErroAcao(mensagemDe(falha, 'Não foi possível apagar o período.')),
   })
 
-  async function aoCriar(criada: ExcecaoLocalDto) {
+  const contar = (total: number) => `${total} ${t('compromisso', { plural: total !== 1 })}`
+
+  async function aoCriar(criada: ExcecaoLocalDto, { cancelados, comPresenca }: EfeitoCriarExcecaoDto) {
     setFormularioAberto(false)
-    setMensagemStatus(`Período "${criada.descricao}" cadastrado.`)
+    const sufixo = flexaoGenero(t, 'compromisso', 'o', 'a')
+    setMensagemStatus(
+      [
+        `Período "${criada.descricao}" cadastrado.`,
+        cancelados > 0 ? `${contar(cancelados)} ${cancelados === 1 ? `cancelad${sufixo}` : `cancelad${sufixo}s`}.` : '',
+      ].filter(Boolean).join(' '),
+    )
+    setAvisoPresenca(
+      comPresenca > 0
+        ? `${contar(comPresenca)} com ${t('presenca')} ${comPresenca === 1 ? 'ficou' : 'ficaram'} fora do recesso`
+        : null,
+    )
     // Mostra o ano e o local do período novo, para ele nunca sumir atrás de um filtro.
     const [anoInicio, anoFim] = [Number(criada.inicio.slice(0, 4)), Number(criada.fim.slice(0, 4))]
     const exibido = consulta.data?.ano
@@ -188,6 +209,11 @@ export default function TelaCalendario({ espaco }: { espaco: EspacoUsuario }) {
 
       {mensagemStatus ? (
         <p role="status" className="text-sm font-medium text-primary wrap-anywhere">{mensagemStatus}</p>
+      ) : null}
+      {avisoPresenca ? (
+        <p role="status" className="rounded-md border border-warning px-3 py-2 text-sm font-medium text-foreground wrap-anywhere">
+          {avisoPresenca}
+        </p>
       ) : null}
       {erroAcao ? (
         <p role="alert" className="text-sm text-destructive wrap-anywhere">{erroAcao}</p>
@@ -535,7 +561,7 @@ function FormularioExcecao({ locais, locaisProntos, localInicial, rotuloTipo, ao
   locaisProntos: boolean
   localInicial: string
   rotuloTipo: Record<TipoExcecaoLocal, string>
-  aoCriar: (criada: ExcecaoLocalDto) => Promise<void>
+  aoCriar: (criada: ExcecaoLocalDto, efeito: EfeitoCriarExcecaoDto) => Promise<void>
   aoCancelar: () => void
 }) {
   const [descricao, setDescricao] = useState('')
@@ -557,12 +583,13 @@ function FormularioExcecao({ locais, locaisProntos, localInicial, rotuloTipo, ao
   }
 
   const mutacao = useMutation({
-    mutationFn: async (entrada: NovaExcecao) =>
-      (await pedirApi<{ excecao: ExcecaoLocalDto }>('/api/calendario/excecoes', 'Não foi possível salvar o período.', {
-        method: 'POST',
-        body: JSON.stringify(entrada),
-      })).excecao,
-    onSuccess: aoCriar,
+    mutationFn: (entrada: NovaExcecao) =>
+      pedirApi<{ excecao: ExcecaoLocalDto; compromissos: EfeitoCriarExcecaoDto }>(
+        '/api/calendario/excecoes',
+        'Não foi possível salvar o período.',
+        { method: 'POST', body: JSON.stringify(entrada) },
+      ),
+    onSuccess: ({ excecao, compromissos }) => aoCriar(excecao, compromissos),
     onError: (falha) => {
       const detalhes = falha instanceof ErroApiCalendario ? falha.details : undefined
       const novos: ErrosExcecao = {

@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm'
+import { eq, isNotNull, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
 import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts'
@@ -15,7 +15,7 @@ import {
   obterCalendario,
   respeitarFeriado,
 } from './calendario.ts'
-import { excecoesLocal, feriados, feriadosIgnorados } from './esquema.ts'
+import { compromissos, excecoesLocal, feriados, feriadosIgnorados } from './esquema.ts'
 import { esquemaCriarExcecaoLocal, esquemaLocalizacaoEspaco, esquemaParametroDataFeriado } from './validacao.ts'
 
 const DONO_A: ContextoSessao = { usuarioId: DEMO_IDS.donoA, espacoId: DEMO_IDS.espacoA, papel: 'dono' }
@@ -59,6 +59,8 @@ beforeAll(async () => {
 })
 afterAll(async () => banco.fechar())
 beforeEach(async () => {
+  await banco.db.update(compromissos).set({ situacao: 'prevista', motivoCancelamento: null, excecaoId: null })
+    .where(isNotNull(compromissos.excecaoId))
   await banco.db.delete(excecoesLocal)
   await banco.db.delete(feriadosIgnorados)
   await banco.db.update(espacos).set({ uf: 'RJ', municipioIbge: '3304557' }).where(eq(espacos.id, DEMO_IDS.espacoA))
@@ -163,7 +165,7 @@ describe('feriados do espaço (AGD.8)', () => {
 describe('períodos por local (AGD.8)', () => {
   it('CA2: férias do Colégio X aparecem no calendário daquele local e não no de outro', async () => {
     const criada = await criarExcecaoLocal(executar, DONO_A, FERIAS)
-    expect(criada).toMatchObject({ ok: true, dados: { ...FERIAS, localNome: 'Colégio X' } })
+    expect(criada).toMatchObject({ ok: true, dados: { excecao: { ...FERIAS, localNome: 'Colégio X' } } })
 
     const { excecoes } = await calendario(DONO_A)
     expect(excecoes).toHaveLength(1)
@@ -237,7 +239,7 @@ describe('períodos por local (AGD.8)', () => {
     const antes = (await eventosDoCalendario()).length
     const criada = await criarExcecaoLocal(executar, DONO_A, FERIAS)
     if (!criada.ok) throw new Error('Período não criado.')
-    await apagarExcecaoLocal(executar, DONO_A, criada.dados.id)
+    await apagarExcecaoLocal(executar, DONO_A, criada.dados.excecao.id)
     await ignorarFeriado(executar, DONO_A, '2026-11-20')
     await ignorarFeriado(executar, DONO_A, '2026-11-20')
     await respeitarFeriado(executar, DONO_A, '2026-11-20')
@@ -271,21 +273,21 @@ describe('isolamento e papéis do calendário (AGD.8)', () => {
       ignorados: (await tx.select().from(feriadosIgnorados)).map((linha) => linha.data),
     }))
     for (const contexto of [DONO_A, EQUIPE_A, AMBOS_EM_A]) {
-      expect(await ver(contexto)).toEqual({ periodos: [emA.dados.id], ignorados: ['2026-11-20'] })
+      expect(await ver(contexto)).toEqual({ periodos: [emA.dados.excecao.id], ignorados: ['2026-11-20'] })
     }
     for (const contexto of [DONO_B, AMBOS_EM_B]) {
-      expect(await ver(contexto)).toEqual({ periodos: [emB.dados.id], ignorados: ['2026-12-25'] })
+      expect(await ver(contexto)).toEqual({ periodos: [emB.dados.excecao.id], ignorados: ['2026-12-25'] })
     }
 
     // Apagar o do outro espaço não encontra nada, nem pelo serviço nem direto no banco.
     for (const contexto of [DONO_B, AMBOS_EM_B]) {
-      expect(await apagarExcecaoLocal(executar, contexto, emA.dados.id)).toMatchObject({ ok: false, status: 404 })
+      expect(await apagarExcecaoLocal(executar, contexto, emA.dados.excecao.id)).toMatchObject({ ok: false, status: 404 })
       await executar(contexto, async (tx) => {
-        await tx.delete(excecoesLocal).where(eq(excecoesLocal.id, emA.dados.id))
+        await tx.delete(excecoesLocal).where(eq(excecoesLocal.id, emA.dados.excecao.id))
         await tx.delete(feriadosIgnorados).where(eq(feriadosIgnorados.espacoId, DEMO_IDS.espacoA))
       })
     }
-    expect(await ver(DONO_A)).toEqual({ periodos: [emA.dados.id], ignorados: ['2026-11-20'] })
+    expect(await ver(DONO_A)).toEqual({ periodos: [emA.dados.excecao.id], ignorados: ['2026-11-20'] })
   })
 
   it('banco recusa gravar em outro espaço e barra a equipe ao criar, apagar e mudar a localização', async () => {
@@ -344,7 +346,7 @@ describe('isolamento e papéis do calendário (AGD.8)', () => {
   })
 })
 
-describe('listarDiasFechadosNoBanco, para a AGD.9', () => {
+describe('listarDiasFechadosNoBanco', () => {
   const fechados = (localId: string, inicio: string, fim: string) =>
     executar(DONO_A, (tx) => listarDiasFechadosNoBanco(tx, DEMO_IDS.espacoA, { localId, inicio, fim }))
 
@@ -357,7 +359,7 @@ describe('listarDiasFechadosNoBanco, para a AGD.9', () => {
     expect(noColegio.map((dia) => dia.data)).toEqual(['2026-04-21', '2026-04-23', '2026-04-24', '2026-04-25'])
     expect(noColegio[0]?.motivos).toEqual([
       { tipo: 'feriado', nomes: ['Tiradentes'] },
-      { tipo: 'excecao', excecaoId: ferias.dados.id, descricao: FERIAS.descricao },
+      { tipo: 'excecao', excecaoId: ferias.dados.excecao.id, descricao: FERIAS.descricao },
     ])
     expect((await fechados(DEMO_IDS.localA, '2026-04-20', '2026-04-22')).map((dia) => dia.data)).toEqual(['2026-04-21'])
   })
