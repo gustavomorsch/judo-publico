@@ -22,7 +22,7 @@ export {
 } from '../blocos/nucleo/index.ts'
 export { organizacoes, pessoas, relacoes } from '../blocos/pessoas/index.ts'
 export { compromissos, grupos, locais } from '../blocos/agenda/index.ts'
-export { niveis, progressoes } from '../blocos/niveis/index.ts'
+export { criteriosNivel, listasElegibilidade, listasElegibilidadeItens, niveis, progressoes } from '../blocos/niveis/index.ts'
 export { alocacoes, contratosEquipe } from '../blocos/equipe/index.ts'
 export { termos, termoVersoes } from '../blocos/documentos/index.ts'
 export { modelosMensagem } from '../blocos/comunicacao/index.ts'

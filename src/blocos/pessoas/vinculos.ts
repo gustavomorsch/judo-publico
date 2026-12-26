@@ -1724,3 +1724,44 @@ export async function contarPessoasAtivasExcluindoNoBanco(
   `)
   return Number(res.rows[0]?.total ?? 0)
 }
+
+export interface PessoaVinculadaNaData {
+  pessoaId: string
+  nome: string
+  dataNascimento: string | null
+  grupos: string[]
+}
+
+// Pessoas com vínculo ativo hoje e também na data informada (NIV.3). A equipe só recebe quem é dos grupos em que é
+// titular: o mesmo alcance das políticas das listas de elegibilidade. Busca uma linha além do limite para o chamador recusar.
+export async function listarVinculadosNaDataNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  parametros: { hoje: string; data: string; limite: number },
+): Promise<PessoaVinculadaNaData[]> {
+  const res = await tx.execute<{ pessoa_id: string; nome: string; data_nascimento: string | null; grupos: string[] }>(sql`
+    select
+      p.id::text as pessoa_id,
+      p.nome,
+      to_char(p.data_nascimento, 'YYYY-MM-DD') as data_nascimento,
+      array_agg(distinct g.nome) as grupos
+    from public.vinculos v
+    inner join public.pessoas p on p.espaco_id = v.espaco_id and p.id = v.pessoa_id
+    inner join public.grupos g on g.espaco_id = v.espaco_id and g.id = v.grupo_id
+    where v.espaco_id = ${espacoId}::uuid
+      and v.inicio_em <= ${parametros.hoje}::date
+      and (v.fim_em is null or v.fim_em > ${parametros.hoje}::date)
+      and privado.pode_acessar_grupo(v.grupo_id, true)
+      and exists (
+        select 1 from public.vinculos vd
+        where vd.espaco_id = v.espaco_id
+          and vd.pessoa_id = v.pessoa_id
+          and vd.inicio_em <= ${parametros.data}::date
+          and (vd.fim_em is null or vd.fim_em > ${parametros.data}::date)
+      )
+    group by p.id, p.nome, p.data_nascimento
+    order by p.nome, p.id
+    limit ${parametros.limite + 1}
+  `)
+  return res.rows.map((l) => ({ pessoaId: l.pessoa_id, nome: l.nome, dataNascimento: l.data_nascimento, grupos: l.grupos }))
+}

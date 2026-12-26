@@ -15,6 +15,13 @@ import {
   TEXTO_CONSENTIMENTO_DADOS_CRIANCA,
 } from './termos.ts'
 
+// A CONFERIR COM O PROFESSOR NA IMPLANTAÇÃO (NIV.3): são estimativas para a lista já nascer utilizável,
+// não regra de federação nem norma oficial. A tela mostra "valor inicial" até o dono conferir cada nível.
+// O critério é de quem está no nível e quer prestar a avaliação para o seguinte; o último nível não tem.
+function criterioAConferir(mesesMinimos: number, idadeMinima: number) {
+  return { mesesMinimos, frequenciaMinima: 70, periodoFrequenciaMeses: 3, idadeMinima }
+}
+
 export const PACOTE_ARTES_MARCIAIS = {
   receitas: RECEITAS_ARTES_MARCIAIS,
   id: 'artes-marciais',
@@ -74,22 +81,23 @@ export const PACOTE_ARTES_MARCIAIS = {
       mensagemEnvioLink: MENSAGEM_ENVIO_LINK_ACEITE_ARTES_MARCIAIS,
     },
     // Escala provisória do judô infantil (varia por federação): conferir com o professor na implantação.
+    // Os critérios também são provisórios: ver criterioAConferir.
     niveis: {
       escala: 'judo_infantil',
       niveis: [
-        { nome: 'Branca', cor: '#f5f5f5' },
-        { nome: 'Branca ponta cinza', cor: '#f5f5f5' },
-        { nome: 'Cinza', cor: '#9e9e9e' },
-        { nome: 'Cinza ponta azul', cor: '#9e9e9e' },
-        { nome: 'Azul', cor: '#1e40af' },
-        { nome: 'Azul ponta amarela', cor: '#1e40af' },
-        { nome: 'Amarela', cor: '#facc15' },
-        { nome: 'Amarela ponta laranja', cor: '#facc15' },
-        { nome: 'Laranja', cor: '#f97316' },
-        { nome: 'Laranja ponta verde', cor: '#f97316' },
-        { nome: 'Verde', cor: '#16a34a' },
-        { nome: 'Roxa', cor: '#7e22ce' },
-        { nome: 'Marrom', cor: '#78350f' },
+        { nome: 'Branca', cor: '#f5f5f5', criterio: criterioAConferir(3, 4) },
+        { nome: 'Branca ponta cinza', cor: '#f5f5f5', criterio: criterioAConferir(3, 5) },
+        { nome: 'Cinza', cor: '#9e9e9e', criterio: criterioAConferir(4, 6) },
+        { nome: 'Cinza ponta azul', cor: '#9e9e9e', criterio: criterioAConferir(4, 7) },
+        { nome: 'Azul', cor: '#1e40af', criterio: criterioAConferir(4, 8) },
+        { nome: 'Azul ponta amarela', cor: '#1e40af', criterio: criterioAConferir(4, 9) },
+        { nome: 'Amarela', cor: '#facc15', criterio: criterioAConferir(6, 10) },
+        { nome: 'Amarela ponta laranja', cor: '#facc15', criterio: criterioAConferir(6, 11) },
+        { nome: 'Laranja', cor: '#f97316', criterio: criterioAConferir(6, 12) },
+        { nome: 'Laranja ponta verde', cor: '#f97316', criterio: criterioAConferir(6, 13) },
+        { nome: 'Verde', cor: '#16a34a', criterio: criterioAConferir(12, 14) },
+        { nome: 'Roxa', cor: '#7e22ce', criterio: criterioAConferir(12, 15) },
+        { nome: 'Marrom', cor: '#78350f', criterio: criterioAConferir(12, 16) },
         { nome: 'Preta', cor: '#111111' },
       ],
     },

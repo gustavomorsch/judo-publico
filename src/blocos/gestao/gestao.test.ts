@@ -174,7 +174,7 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
     banco = undefined
   })
 
-  it('CA1: GET /api/indicadores do mês como dono devolve os 10 indicadores com nome pelo dicionário, valor, unidade e sentidoBom', async () => {
+  it('CA1: GET /api/indicadores do mês como dono devolve os 11 indicadores com nome pelo dicionário, valor, unidade e sentidoBom', async () => {
     banco = await prepararBanco()
     await semearEspacosDemo(banco.db)
 
@@ -195,7 +195,7 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
     expect(corpo.fim).toBe('2026-12-31')
     expect(corpo.dataReferencia).toBe('2026-12-15')
     expect(corpo.fuso).toBe('America/Sao_Paulo')
-    expect(corpo.indicadores).toHaveLength(10)
+    expect(corpo.indicadores).toHaveLength(11)
 
     expect(
       corpo.indicadores.map((item) => ({
@@ -264,6 +264,12 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
         nome: 'Alunos em risco',
         unidade: 'numero',
         sentidoBom: 'descer',
+      },
+      {
+        id: 'niveis.sugestoes_aceitas',
+        nome: 'Sugestões aceitas para exame de faixa',
+        unidade: 'percentual',
+        sentidoBom: 'subir',
       },
     ])
 
@@ -568,6 +574,7 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
       'presenca.compromissos_com_presenca',
       'presenca.frequencia_media',
       'retencao.em_risco',
+      'niveis.sugestoes_aceitas',
     ])
     expect(ids.some((id) => id.startsWith('dinheiro.'))).toBe(false)
     expect(ids).not.toContain('gestao.clientes_ativos_em_dia')
@@ -627,7 +634,7 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
     expect(resposta.status).toBe(200)
     const corpo = (await resposta.json()) as RespostaIndicadoresDto
 
-    expect(corpo.indicadores).toHaveLength(11)
+    expect(corpo.indicadores).toHaveLength(12)
     const exemplo = corpo.indicadores.find((i) => i.id === 'exemplo.total_locais')
     expect(exemplo).toEqual({
       id: 'exemplo.total_locais',

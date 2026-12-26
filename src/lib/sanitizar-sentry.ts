@@ -183,6 +183,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'locais',
   'grupos',
   'niveis', 'graduacoes', 'progressoes', 'desfazer',
+  'elegibilidade', 'criterios', 'criterio', 'montar-exame',
   'documentos',
   'comunicacao',
   'modelos',

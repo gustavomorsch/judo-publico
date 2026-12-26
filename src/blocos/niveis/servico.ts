@@ -61,7 +61,7 @@ function formatarErrosZod(issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKe
   return detalhes
 }
 
-function erroValidacao(
+export function erroValidacao(
   issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>,
 ): ResultadoServicoNiveis<never> {
   return {

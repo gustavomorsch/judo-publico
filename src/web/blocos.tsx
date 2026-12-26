@@ -35,6 +35,7 @@ type RotaBloco = {
     | 'implantacao'
     | 'niveis'
     | 'graduacao'
+    | 'montar-exame'
     | 'termos'
     | 'termos-pendentes'
     | 'grupos'
@@ -95,6 +96,7 @@ export const REGISTRO_BLOCOS = {
   ] },
   niveis: { rotas: [
     { caminho: '/graduacoes', label: 'Registrar graduação', papelMinimo: 'dono', tela: 'graduacao' },
+    { caminho: '/graduacoes/montar-exame', termoLabel: 'avaliacao_progressao', termoPrefixo: 'Montar', papelMinimo: 'equipe', tela: 'montar-exame' },
     { caminho: '/configuracoes/niveis', termoLabel: 'nivel', termoPlural: true, papelMinimo: 'dono', tela: 'niveis' },
   ] },
   documentos: { rotas: [

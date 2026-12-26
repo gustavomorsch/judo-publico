@@ -18,6 +18,18 @@ function ehDataCalendarioValida(texto: string): boolean {
 
 const esquemaId = (mensagem: string) => z.string().trim().regex(PADRAO_UUID, mensagem)
 
+// Critério de um nível: o mesmo formato vale para o valor inicial do pacote e para o que o dono grava (NIV.3).
+const inteiroEntre = (minimo: number, maximo: number, mensagem: string) =>
+  z.number({ error: mensagem }).int(mensagem).min(minimo, mensagem).max(maximo, mensagem)
+export const esquemaCriterioNivel = z
+  .object({
+    mesesMinimos: inteiroEntre(0, 120, 'Informe o tempo mínimo de 0 a 120 meses.'),
+    frequenciaMinima: inteiroEntre(0, 100, 'Informe a frequência mínima de 0 a 100%.'),
+    periodoFrequenciaMeses: inteiroEntre(1, 24, 'Informe o período de 1 a 24 meses.'),
+    idadeMinima: inteiroEntre(1, 100, 'Informe a idade mínima de 1 a 100 anos ou deixe vazio.').nullable(),
+  })
+  .strict()
+
 export const esquemaEscala = z.string().trim().regex(PADRAO_ESCALA, 'Escala inválida.')
 
 // Configuração que o pacote traz em configuracao.niveis: conferida na criação do espaço e no teste do pacote.
@@ -30,6 +42,7 @@ export const esquemaConfiguracaoNiveisPacote = z
           .object({
             nome: z.string().trim().min(1).max(200),
             cor: z.union([z.null(), z.string().regex(PADRAO_COR)]),
+            criterio: esquemaCriterioNivel.optional(),
           })
           .strict(),
       )
@@ -100,3 +113,22 @@ export const esquemaRegistrarProgressao = z
   })
   .strict()
 export type EntradaRegistrarProgressao = z.input<typeof esquemaRegistrarProgressao>
+
+const esquemaDataAvaliacao = z.string().trim().refine(ehDataCalendarioValida, 'Informe uma data válida.')
+
+export const esquemaMontarElegibilidade = z.object({ dataAvaliacao: esquemaDataAvaliacao }).strict()
+
+// Teto da lista: acima disso a montagem é recusada, para caber no tempo de CPU do Worker.
+export const LIMITE_PESSOAS_ELEGIBILIDADE = 1000
+
+export const esquemaConfirmarElegibilidade = z
+  .object({
+    dataAvaliacao: esquemaDataAvaliacao,
+    versao: z.string().regex(/^[0-9a-f]{64}$/, 'Atualize a lista antes de confirmar.'),
+    incluidos: z
+      .array(esquemaId('Identificador de pessoa inválido.').transform((id) => id.toLowerCase()))
+      .min(1, 'Marque pelo menos uma pessoa.')
+      .max(LIMITE_PESSOAS_ELEGIBILIDADE, 'Lista grande demais.')
+      .refine((ids) => new Set(ids).size === ids.length, { message: 'A lista não pode repetir pessoa.' }),
+  })
+  .strict()

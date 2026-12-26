@@ -24,7 +24,7 @@ const naoEncontrado = { ok: false, status: 404, code: 'NOT_FOUND', message: 'Reg
 const conflito = (message: string) => ({ ok: false, status: 409, code: 'CONFLICT', message } as const)
 const negado = { ok: false, status: 403, code: 'FORBIDDEN', message: 'Somente o dono pode registrar graduações nesta etapa.' } as const
 
-async function hojeNoEspaco(tx: TransacaoNodePg, contexto: ContextoSessao, agora: Date) {
+export async function hojeNoEspaco(tx: TransacaoNodePg, contexto: ContextoSessao, agora: Date) {
   const [linha] = await tx.select({ hoje: sql<string>`(${agora.toISOString()}::timestamptz at time zone ${espacos.fuso})::date::text` }).from(espacos).where(eq(espacos.id, contexto.espacoId)).limit(1)
   if (!linha) throw new Error('CONTEXTO_INVALIDO')
   return linha.hoje
