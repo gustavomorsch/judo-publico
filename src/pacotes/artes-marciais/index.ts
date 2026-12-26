@@ -1,3 +1,4 @@
+import { RECEITAS_ARTES_MARCIAIS } from './receitas.ts'
 import { DEMAIS_TERMOS_ARTES_MARCIAIS } from './termos.ts'
 import { ROTULOS_TIPO_LOCAL } from '../../lib/locais.ts'
 import {
@@ -15,6 +16,7 @@ import {
 } from './termos.ts'
 
 export const PACOTE_ARTES_MARCIAIS = {
+  receitas: RECEITAS_ARTES_MARCIAIS,
   id: 'artes-marciais',
   versao: '1.0.0',
   nome: 'Artes marciais',

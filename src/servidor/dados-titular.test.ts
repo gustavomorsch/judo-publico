@@ -45,7 +45,8 @@ it('CA1: exporta todos os blocos ligados sem hashes e audita exportação e saú
   const leituras = await banco.pglite.query('select count(*)::int as total from public.leituras_saude')
   expect(leituras.rows).toEqual([{ total: 3 }])
   const parcial = await executar(dono, (tx) => exportarTitular(tx, dono, DEMO_IDS.filhoA1, ['nucleo', 'pessoas']))
-  expect(Object.keys(parcial.blocos).sort()).toEqual(['comunicacao', 'nucleo', 'pessoas'])
+  expect(Object.keys(parcial.blocos).sort()).toEqual(['comunicacao', 'nucleo', 'pessoas', 'retencao'])
+  expect(Object.keys(parcial.blocos.retencao!)).toEqual(['respostas_saida'])
 })
 
 it('CA2: mostra contagens antes, recusa nome diferente inclusive no servidor e revalida nome alterado', async () => {

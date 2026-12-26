@@ -213,6 +213,7 @@ async function executarTarefaNaTransacao(
   executores: Readonly<Record<string, ExecutorTarefa>>,
   reportarErro?: ReportarErroAgendador,
   gatilho?: GatilhoAgendador,
+  origemUrl?: string,
 ): Promise<'feita' | 'falhou' | 'desistiu'> {
   const executor = executores[tarefa.tipo]
   await tx.execute(sql`savepoint execucao_tarefa`)
@@ -220,7 +221,7 @@ async function executarTarefaNaTransacao(
     if (!executor) {
       throw new ErroTarefaCodigo('EXECUTOR_NAO_ENCONTRADO')
     }
-    await executor({ tx, tarefa, agora })
+    await executor({ tx, tarefa, agora, origemUrl })
     await tx.execute(sql`release savepoint execucao_tarefa`)
 
     await tx
@@ -448,7 +449,15 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
         const tarefa = encontradas[0]
         if (!tarefa) return null
 
-        return executarTarefaNaTransacao(txPg, tarefa, agora, executores, opcoes.reportarErro, opcoes.gatilho)
+        return executarTarefaNaTransacao(
+          txPg,
+          tarefa,
+          agora,
+          executores,
+          opcoes.reportarErro,
+          opcoes.gatilho,
+          opcoes.env?.APP_URL,
+        )
       })
 
       if (!desfecho) continue
@@ -503,6 +512,7 @@ export async function processarTarefaAgoraNoBanco<Tx extends ExecutorSql>(
   opcoes?: {
     agora?: Date
     executores?: Readonly<Record<string, ExecutorTarefa>>
+    origemUrl?: string
   },
 ): Promise<ResultadoProcessarTarefaAgora> {
   const agora = opcoes?.agora ?? new Date()
@@ -531,23 +541,33 @@ export async function processarTarefaAgoraNoBanco<Tx extends ExecutorSql>(
       return { processada: false }
     }
 
-    const situacao = await executarTarefaNaTransacao(txPg, tarefa, agora, executores)
+    const situacao = await executarTarefaNaTransacao(
+      txPg,
+      tarefa,
+      agora,
+      executores,
+      undefined,
+      undefined,
+      opcoes?.origemUrl,
+    )
     return { processada: true, situacao }
   })
 }
 
 export async function processarTarefaAgora(
-  env: AmbienteBanco | undefined,
+  env: (AmbienteBanco & Pick<Bindings, 'APP_URL'>) | undefined,
   alvo: { id: string; espacoId: string },
   opcoes?: {
     agora?: Date
     executores?: Readonly<Record<string, ExecutorTarefa>>
+    origemUrl?: string
     criarCliente?: FabricaClienteBanco
   },
 ): Promise<ResultadoProcessarTarefaAgora> {
   return comBanco(
     env,
-    (db: NodePgDatabase) => processarTarefaAgoraNoBanco(db, alvo, opcoes),
+    (db: NodePgDatabase) =>
+      processarTarefaAgoraNoBanco(db, alvo, { ...opcoes, origemUrl: opcoes?.origemUrl ?? env?.APP_URL }),
     opcoes?.criarCliente,
   )
 }

@@ -3,14 +3,21 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import type { ConteudoAceiteLinkDto } from '@/lib/documentos'
 import type { FinalidadeLink, RespostaResolucaoLink } from '@/lib/links'
+import type { ConteudoPesquisaSaidaLinkDto } from '@/lib/pesquisa-saida'
 import { TelaAceiteLink } from './aceite-link'
+import { TelaPesquisaSaidaLink } from './pesquisa-saida-link'
 
 type EstadoLink =
   | { tipo: 'carregando' }
   | { tipo: 'invalido' }
   | { tipo: 'limite' }
   | { tipo: 'erro' }
-  | { tipo: 'valido'; finalidade: FinalidadeLink; aceite?: ConteudoAceiteLinkDto }
+  | {
+      tipo: 'valido'
+      finalidade: FinalidadeLink
+      aceite?: ConteudoAceiteLinkDto
+      pesquisaSaida?: ConteudoPesquisaSaidaLinkDto
+    }
 
 export function TelaLinkPublico({ tokenInicial }: { tokenInicial?: string }) {
   // Captura o token uma única vez em memória para sobreviver à limpeza da URL.
@@ -57,7 +64,12 @@ export function TelaLinkPublico({ tokenInicial }: { tokenInicial?: string }) {
 
       const dados = (await resposta.json()) as Partial<RespostaResolucaoLink>
       if (dados.valido === true && dados.finalidade) {
-        setEstado({ tipo: 'valido', finalidade: dados.finalidade, aceite: dados.aceite })
+        setEstado({
+          tipo: 'valido',
+          finalidade: dados.finalidade,
+          aceite: dados.aceite,
+          pesquisaSaida: dados.pesquisaSaida,
+        })
         return
       }
       setEstado({ tipo: 'invalido' })
@@ -146,6 +158,16 @@ export function TelaLinkPublico({ tokenInicial }: { tokenInicial?: string }) {
       <TelaAceiteLink
         token={tokenAceite}
         conteudo={estado.aceite}
+        aoLinkInvalido={() => setEstado({ tipo: 'invalido' })}
+      />
+    )
+  }
+
+  if (estado.finalidade === 'pesquisa_saida' && estado.pesquisaSaida) {
+    return (
+      <TelaPesquisaSaidaLink
+        token={tokenAceite}
+        conteudo={estado.pesquisaSaida}
         aoLinkInvalido={() => setEstado({ tipo: 'invalido' })}
       />
     )

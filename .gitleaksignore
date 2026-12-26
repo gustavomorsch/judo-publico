@@ -9,3 +9,7 @@ d3981c9e2680d6880bda811aefd8819096c1ad82:src/blocos/gestao/gestao.test.ts:generi
 # URL fictícia de pagamento na fixture de pior caso dos lembretes (DIN.15); o valor foi trocado no commit seguinte.
 # Fingerprint do commit inicial do card; não ignora o arquivo inteiro nem achados futuros.
 2fc875c8e58b60fc33d2dc9e50a2cc37ee61cbde:tests/fixtures/lembretes-pagamento.pior-caso.ts:generic-api-key:56
+
+# Constante fictícia de autenticação no teste da pesquisa de saída (RET.3); o valor foi trocado no commit seguinte.
+# Fingerprint do commit inicial do card; não ignora o arquivo inteiro nem achados futuros.
+4e27cc17902b88f29acac58e945f00ef9f7c1da8:src/blocos/retencao/pesquisa-saida.test.ts:generic-api-key:89

@@ -18,6 +18,7 @@ run_worker_first = ["/api/*", "/webhooks/*"]
 [vars]
 AMBIENTE = "desenvolvimento"
 EMAIL_REMETENTE = "Acesso <acesso@envio.mtd.management>"
+APP_URL = "http://localhost:8787"
 
 # Exclusivo de judo/desenvolvimento, aprovado no FUN.13. Não usar em produção.
 [[ratelimits]]
@@ -53,6 +54,7 @@ preview_urls = true
 [env.teste.vars]
 AMBIENTE = "teste"
 EMAIL_REMETENTE = "Acesso <acesso@envio.mtd.management>"
+APP_URL = "https://rahz-escola-teste.mtdmanagement.workers.dev"
 
 [env.teste.assets]
 directory = "./dist/web"
@@ -91,6 +93,7 @@ preview_urls = false
 [env.producao.vars]
 AMBIENTE = "producao"
 EMAIL_REMETENTE = "Acesso <acesso@envio.mtd.management>"
+APP_URL = "https://rahz-escola.mtdmanagement.workers.dev"
 
 [env.producao.assets]
 directory = "./dist/web"

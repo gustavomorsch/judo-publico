@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   FINALIDADES_LINK,
   PRAZO_LINK_ACEITE_DIAS,
+  PRAZO_LINK_PESQUISA_SAIDA_DIAS,
   PRAZO_MAXIMO_LINK_DIAS,
   PRAZO_PADRAO_LINK_DIAS,
   type FinalidadeLink,
@@ -136,10 +137,15 @@ export async function gerarLink(
   }
 
   const agora = opcoes.agora ?? new Date()
-  // Link de aceite (DOC.2) vale 30 dias; os demais, até 90.
-  const ehAceite = validado.data.finalidade === 'aceite'
-  const prazoMaximoDias = ehAceite ? PRAZO_LINK_ACEITE_DIAS : PRAZO_MAXIMO_LINK_DIAS
-  const prazoDias = validado.data.prazoDias ?? (ehAceite ? PRAZO_LINK_ACEITE_DIAS : PRAZO_PADRAO_LINK_DIAS)
+  // Links de aceite (DOC.2) e pesquisa de saída (RET.3) valem até 30 dias; os demais, até 90.
+  const prazoFinalidadeCurta =
+    validado.data.finalidade === 'aceite'
+      ? PRAZO_LINK_ACEITE_DIAS
+      : validado.data.finalidade === 'pesquisa_saida'
+        ? PRAZO_LINK_PESQUISA_SAIDA_DIAS
+        : null
+  const prazoMaximoDias = prazoFinalidadeCurta ?? PRAZO_MAXIMO_LINK_DIAS
+  const prazoDias = validado.data.prazoDias ?? (prazoFinalidadeCurta ?? PRAZO_PADRAO_LINK_DIAS)
   if (prazoDias > prazoMaximoDias) {
     return {
       ok: false,
@@ -332,6 +338,7 @@ export async function resolverLinkNaTransacaoPublica(
 
   await tx.execute(sql`select pg_catalog.set_config('app.espaco_id', ${linha.espaco_id}, true)`)
   await tx.execute(sql`select pg_catalog.set_config('app.link_pessoa_id', ${linha.pessoa_id}, true)`)
+  await tx.execute(sql`select pg_catalog.set_config('app.link_finalidade', ${linha.finalidade}, true)`)
 
   return {
     espacoId: linha.espaco_id,

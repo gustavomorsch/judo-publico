@@ -61,6 +61,7 @@ const TABELAS_SEMEADAS = [
   'public.conexoes',
   'public.riscos',
   'public.riscos_financeiros',
+  'public.respostas_saida',
   'public.receitas',
   'public.execucoes',
   'public.segmentos',

@@ -77,11 +77,12 @@ describe('isolamento e privilégios mínimos de app_publico (NUC.10)', () => {
       `,
     )
     expect(permissoes.rows.length).toBeGreaterThan(0)
-    // DOC.2: lê termos e versões do espaço do link e lê e insere aceites (sempre sob RLS); nada mais, e nunca UPDATE ou DELETE.
+    // DOC.2 e RET.3: lê termos e versões e lê/insere aceites e respostas_saida (sempre sob RLS); nada mais, e nunca UPDATE ou DELETE.
     const permitidas: Record<string, { sel: boolean; ins: boolean }> = {
       'public.termos': { sel: true, ins: false },
       'public.termo_versoes': { sel: true, ins: false },
       'public.aceites': { sel: true, ins: true },
+      'public.respostas_saida': { sel: true, ins: true },
     }
     for (const linha of permissoes.rows) {
       const esperado = permitidas[`${linha.esquema}.${linha.tabela}`] ?? { sel: false, ins: false }
@@ -156,7 +157,7 @@ describe('isolamento e privilégios mínimos de app_publico (NUC.10)', () => {
     `)
 
     const resultado = await verificarIsolamento(banco, CENARIO_DEMO)
-    expect(resultado.tabelasPublicoTestadas).toEqual(['aceites', 'pessoas', 'termo_versoes', 'termos'])
+    expect(resultado.tabelasPublicoTestadas).toEqual(['aceites', 'pessoas', 'respostas_saida', 'termo_versoes', 'termos'])
     expect(resultado.aprovado).toBe(false)
     expect(resultado.violacoes.some((v) => v.includes('app_publico com link do espaço A'))).toBe(true)
   })

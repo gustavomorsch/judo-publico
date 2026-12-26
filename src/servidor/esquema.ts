@@ -50,7 +50,9 @@ export const pagamentos = criarTabelaPagamentos(contasPagar)
 export const mensagens = criarTabelaMensagens(pessoas)
 export { conexoes } from '../blocos/integracoes/index.ts'
 export { riscos, riscosFinanceiros } from '../blocos/retencao/index.ts'
+import { criarTabelaRespostasSaida } from '../blocos/retencao/index.ts'
 export { execucoes, receitas } from '../blocos/automacoes/index.ts'
 export { segmentos } from '../blocos/pessoas/index.ts'
 export { excecoesLocal, feriados, feriadosIgnorados } from '../blocos/agenda/index.ts'
 export { metas } from '../blocos/gestao/index.ts'
+export const respostasSaida = criarTabelaRespostasSaida(vinculos)

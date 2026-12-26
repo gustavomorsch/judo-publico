@@ -113,7 +113,7 @@ describe('cobertura de autorização das rotas montadas', () => {
     expect(publicas.map(([chave]) => chave).sort()).toEqual([
       'GET /api/saude', 'GET /api/saude/banco', 'POST /api/auth/pedir-codigo',
       'POST /api/auth/segundo-fator/verificar',
-      'POST /api/auth/verificar-codigo', 'POST /api/publico/aceite', 'POST /api/publico/link', 'POST /webhooks/:origem',
+      'POST /api/auth/verificar-codigo', 'POST /api/publico/aceite', 'POST /api/publico/link', 'POST /api/publico/pesquisa-saida', 'POST /webhooks/:origem',
     ].sort())
     const semEspaco = Object.entries(CLASSIFICACAO_ROTAS).filter(([, r]) => 'autenticadaSemEspaco' in r)
     expect(semEspaco.map(([chave]) => chave).sort()).toEqual([
@@ -277,4 +277,16 @@ it('INT.1: rotas de teste do provedor falso exigem operadorRahz e ambientes dese
       ambientes: ['desenvolvimento', 'teste'],
     })
   }
+})
+
+it('RET.3: respostas de saída na ficha exigem dono e preparo demo fica restrito a desenvolvimento e teste', () => {
+  expect(CLASSIFICACAO_ROTAS['GET /api/retencao/pessoas/:pessoaId/respostas-saida']).toEqual({
+    bloco: 'pessoas',
+    papelMinimo: 'dono',
+  })
+  expect(CLASSIFICACAO_ROTAS['POST /api/demo/retencao/pesquisas-saida']).toEqual({
+    bloco: 'pessoas',
+    papelMinimo: 'dono',
+    ambientes: ['desenvolvimento', 'teste'],
+  })
 })

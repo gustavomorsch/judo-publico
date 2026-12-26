@@ -1,8 +1,8 @@
 import { sql } from 'drizzle-orm'
 import { compromissos } from '../../src/blocos/agenda/index.ts'
 import { presencas } from '../../src/blocos/presenca/index.ts'
-import { calcularRiscosDoEspacoNoBanco } from '../../src/blocos/retencao/index.ts'
-import { diaNoFuso } from '../../src/blocos/pessoas/index.ts'
+import { calcularRiscosDoEspacoNoBanco, respostasSaida } from '../../src/blocos/retencao/index.ts'
+import { diaNoFuso, pessoas, vinculos } from '../../src/blocos/pessoas/index.ts'
 import { somarDiasIso } from '../../src/lib/dinheiro.ts'
 import type { TransacaoNodePg } from '../../src/servidor/transacao.ts'
 import { DEMO_IDS, type SeedBloco } from './tipos.ts'
@@ -68,5 +68,86 @@ export const seedRetencao: SeedBloco = {
       await calcularRiscosDoEspacoNoBanco(db as unknown as TransacaoNodePg, espacoId, { agora })
     }
     await db.execute(sql`select pg_catalog.set_config('app.espaco_id', '', true)`)
+
+    // RET.3: saída encerrada com resposta da família em cada espaço para demonstração na ficha e isolamento.
+    await db
+      .insert(pessoas)
+      .values([
+        {
+          id: DEMO_IDS.exAlunoA,
+          espacoId: DEMO_IDS.espacoA,
+          organizacaoId: null,
+          nome: 'Helena Oliveira',
+          email: null,
+          telefone: '+5521999990091',
+          origem: 'indicacao',
+          dataNascimento: '2017-09-10',
+          camposExtras: {},
+        },
+        {
+          id: DEMO_IDS.exAlunoB,
+          espacoId: DEMO_IDS.espacoB,
+          organizacaoId: null,
+          nome: 'Rafael Filial',
+          email: null,
+          telefone: '+5511999990092',
+          origem: 'site',
+          dataNascimento: '2018-02-14',
+          camposExtras: {},
+        },
+      ])
+      .onConflictDoNothing()
+
+    await db
+      .insert(vinculos)
+      .values([
+        {
+          id: DEMO_IDS.vinculoSaidaA,
+          espacoId: DEMO_IDS.espacoA,
+          pessoaId: DEMO_IDS.exAlunoA,
+          grupoId: DEMO_IDS.grupoHojeSemEquipe,
+          localId: DEMO_IDS.localA,
+          inicioEm: '2026-01-10',
+          fimEm: '2026-10-15',
+          motivoSaida: 'horario',
+          observacaoSaida: 'Conflito com atividade no contraturno.',
+        },
+        {
+          id: DEMO_IDS.vinculoSaidaB,
+          espacoId: DEMO_IDS.espacoB,
+          pessoaId: DEMO_IDS.exAlunoB,
+          grupoId: DEMO_IDS.grupoB,
+          localId: DEMO_IDS.localB,
+          inicioEm: '2026-01-10',
+          fimEm: '2026-10-15',
+          motivoSaida: 'mudou_de_cidade',
+          observacaoSaida: null,
+        },
+      ])
+      .onConflictDoNothing()
+
+    await db
+      .insert(respostasSaida)
+      .values([
+        {
+          id: DEMO_IDS.respostaSaidaA,
+          espacoId: DEMO_IDS.espacoA,
+          vinculoId: DEMO_IDS.vinculoSaidaA,
+          pessoaId: DEMO_IDS.exAlunoA,
+          motivo: 'financeiro',
+          comentario: 'Gostamos muito das aulas, mas precisamos ajustar o orçamento neste semestre.',
+          respondidoEm: momentoSeed,
+        },
+        {
+          id: DEMO_IDS.respostaSaidaB,
+          espacoId: DEMO_IDS.espacoB,
+          vinculoId: DEMO_IDS.vinculoSaidaB,
+          pessoaId: DEMO_IDS.exAlunoB,
+          motivo: 'mudou_de_cidade',
+          comentario: 'Mudamos para outro bairro.',
+          respondidoEm: momentoSeed,
+        },
+      ])
+      .onConflictDoNothing()
   },
 }

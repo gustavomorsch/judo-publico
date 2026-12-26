@@ -531,6 +531,19 @@ it('DIN.2 normaliza rotas de descontos e tela Configurações > Descontos mascar
   expect(normalizarCaminhoRota('/api/descontos/Bolsa-Privada')).toBe('/api/descontos/:param')
 })
 
+it('AUT.3 preserva receitas e remove chave, parâmetros e texto livre dos diagnósticos', () => {
+  expect(normalizarCaminhoRota('/api/automacoes/receitas')).toBe('/api/automacoes/receitas')
+  expect(normalizarCaminhoRota('/api/automacoes/receitas/retencao.cuidado?faltasSeguidas=3')).toBe('/api/automacoes/receitas/:param')
+  expect(sanitizarValorExcecao('PARAMETROS_RECEITA_INVALIDOS')).toBe('PARAMETROS_RECEITA_INVALIDOS')
+  const evento = sanitizarEventoSentry({ request: {
+    method: 'PATCH', url: '/api/automacoes/receitas/retencao.cuidado',
+    data: { parametros: { faltasSeguidas: 3 }, texto: 'conteudo_privado_aut3' },
+  } })
+  expect(evento?.request).toEqual({ method: 'PATCH', url: '/api/automacoes/receitas/:param' })
+  expect(JSON.stringify(evento)).not.toContain('conteudo_privado_aut3')
+  expect(JSON.stringify(evento)).not.toContain('faltasSeguidas')
+})
+
 it('AGD.8 normaliza rotas do calendário mascarando UUIDs e datas', () => {
   expect(normalizarCaminhoRota('/configuracoes/calendario')).toBe('/configuracoes/calendario')
   expect(normalizarCaminhoRota('/api/calendario?ano=2026')).toBe('/api/calendario')

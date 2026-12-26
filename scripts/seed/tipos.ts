@@ -3,6 +3,7 @@ import type { PgliteDatabase } from 'drizzle-orm/pglite'
 
 // IDs determinísticos só para demonstração e testes locais; nunca usados em produção.
 export const DEMO_IDS = {
+  receitaCuidadoA: '019a0000-0000-7000-8000-000000002501',
   lancamentoA: '019a0000-0000-7000-8000-000000001801',
   lancamentoB: '019a0000-0000-7000-8000-000000001802',
   lancamentoReceitaAtualA: '019a0000-0000-7000-8000-000000002301',
@@ -195,6 +196,12 @@ export const DEMO_IDS = {
   metaAbaixoA: '019a0000-0000-7000-8000-000000002501',
   metaNoRitmoA: '019a0000-0000-7000-8000-000000002502',
   metaB: '019a0000-0000-7000-8000-000000002503',
+  exAlunoA: '019a0000-0000-7000-8000-000000002601',
+  exAlunoB: '019a0000-0000-7000-8000-000000002602',
+  vinculoSaidaA: '019a0000-0000-7000-8000-000000002611',
+  vinculoSaidaB: '019a0000-0000-7000-8000-000000002612',
+  respostaSaidaA: '019a0000-0000-7000-8000-000000002621',
+  respostaSaidaB: '019a0000-0000-7000-8000-000000002622',
 } as const
 
 // E-mails sintéticos (RFC 2606 .example) só para demonstração e testes locais.

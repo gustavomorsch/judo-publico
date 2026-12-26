@@ -27,7 +27,7 @@ describe('AUT.2: isolamento de receitas e execuções', () => {
   it('dono lê só o próprio espaço, equipe não lê nada e o membro dos dois vê um espaço por vez', async () => {
     const { donoA, equipeA, donoB } = CENARIO_DEMO
     const ambos = (espacoId: string): ContextoSessao => ({ usuarioId: DEMO_IDS.membroAmbos, espacoId, papel: 'rahz' }) as ContextoSessao
-    const doA = [[{ id: DEMO_IDS.receitaTesteA }], [{ id: DEMO_IDS.execucaoTesteA }]]
+    const doA = [[{ id: DEMO_IDS.receitaTesteA }, { id: DEMO_IDS.receitaCuidadoA }], [{ id: DEMO_IDS.execucaoTesteA }]]
     const doB = [[{ id: DEMO_IDS.receitaTesteB }], [{ id: DEMO_IDS.execucaoTesteB }]]
     const ver = async (contexto: ContextoSessao) => [await usuario(contexto, lerReceitas), await usuario(contexto, lerExecucoes)]
 
@@ -45,7 +45,7 @@ describe('AUT.2: isolamento de receitas e execuções', () => {
     expect(await codigo(usuario(CENARIO_DEMO.equipeA, sql`
       insert into public.receitas (id, espaco_id, chave) values (${DEMO_IDS.espacoA}::uuid, ${DEMO_IDS.espacoA}::uuid, 'prova.equipe')
     `))).toBe('42501')
-    expect(await usuario(CENARIO_DEMO.donoA, ligar)).toEqual([{ id: DEMO_IDS.receitaTesteA }])
+    expect(await usuario(CENARIO_DEMO.donoA, ligar)).toEqual([{ id: DEMO_IDS.receitaTesteA }, { id: DEMO_IDS.receitaCuidadoA }])
     expect((await banco.db.execute(sql`select ligada from public.receitas where id = ${DEMO_IDS.receitaTesteB}::uuid`)).rows)
       .toEqual([{ ligada: false }])
   })
@@ -76,7 +76,7 @@ describe('AUT.2: isolamento de receitas e execuções', () => {
         values (${DEMO_IDS.espacoB}::uuid, ${DEMO_IDS.espacoB}::uuid, ${DEMO_IDS.receitaTesteB}::uuid, 'prova.x', ${DEMO_IDS.eventoB}::uuid, 'evento:x', now())`,
     ]) expect(await codigo(sistema(DEMO_IDS.espacoA, comando))).toBe('42501')
     expect(await sistema(DEMO_IDS.espacoA, sql`update public.receitas set cursor_em = now() returning id::text as id`))
-      .toEqual([{ id: DEMO_IDS.receitaTesteA }])
+      .toEqual([{ id: DEMO_IDS.receitaTesteA }, { id: DEMO_IDS.receitaCuidadoA }])
     expect(await sistema(DEMO_IDS.espacoA, sql`update public.execucoes set resultado = '{}'::jsonb returning id::text as id`))
       .toEqual([{ id: DEMO_IDS.execucaoTesteA }])
   })

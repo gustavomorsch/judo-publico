@@ -43,6 +43,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'POST /api/auth/verificar-codigo': { publica: true, motivo: 'Valida código com limite por IP e por código.' },
   'POST /api/auth/segundo-fator/verificar': { publica: true, motivo: 'Conclui o login validando TOTP ou código de recuperação sobre o cookie assinado two_factor, sob limite em auth.limites_login e bloqueio por conta.' },
   'POST /api/publico/aceite': { publica: true, motivo: 'Aceite de termos pelo link pessoal (DOC.2): token no corpo, mesmo limite por IP do link e resposta 404 igual à de link inválido.' },
+  'POST /api/publico/pesquisa-saida': { publica: true, motivo: 'Registra resposta única da pesquisa de saída pelo link pessoal (RET.3): token no corpo, mesmo limite por IP do link e resposta 404 igual à de link inválido.' },
   'POST /api/publico/link': { publica: true, motivo: 'Resolve link pessoal sem senha por token no corpo, com limite de 30 tentativas/min por IP antes do banco e resposta indistinguível.' },
   'POST /webhooks/:origem': { publica: true, motivo: 'Autenticado por HMAC sobre corpo bruto e limite próprio por origem.' },
   'GET /api/auth/sessao': { autenticadaSemEspaco: true, motivo: 'Sessão validada antes de selecionar espaço.' },
@@ -63,6 +64,8 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'POST /api/rahz/rotinas/resumo-diario': { operadorRahz: true, motivo: 'Disparo manual idempotente do resumo diário de falhas restrito a operadores da Rahz.' },
   'POST /api/rahz/teste/cobrancas': { operadorRahz: true, ambientes: ['desenvolvimento', 'teste'], motivo: 'Criação de cobrança de teste no provedor falso restrita a operadores da Rahz fora da produção (INT.1).' },
   'POST /api/rahz/teste/pagar/:id': { operadorRahz: true, ambientes: ['desenvolvimento', 'teste'], motivo: 'Simulação de pagamento do provedor falso via webhook restrita a operadores da Rahz fora da produção (INT.1).' },
+  'GET /api/automacoes/receitas': { bloco: 'nucleo', papelMinimo: 'dono' },
+  'PATCH /api/automacoes/receitas/:chave': { bloco: 'nucleo', papelMinimo: 'dono' },
   'GET /api/automacoes/rotinas': { bloco: 'nucleo', papelMinimo: 'dono' },
   'GET /api/espacos/ativo': { bloco: 'nucleo', papelMinimo: 'equipe' },
   'GET /api/hoje': { bloco: 'nucleo', papelMinimo: 'equipe' },
@@ -232,6 +235,8 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'GET /api/demo/links': { bloco: 'nucleo', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'POST /api/demo/links': { bloco: 'nucleo', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'POST /api/demo/links/:id/revogar': { bloco: 'nucleo', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
+  'GET /api/retencao/pessoas/:pessoaId/respostas-saida': { bloco: 'pessoas', papelMinimo: 'dono' },
+  'POST /api/demo/retencao/pesquisas-saida': { bloco: 'pessoas', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
 }
 
 function classificacao(metodo: string, caminho: string, registro: Readonly<Record<string, unknown>> = CLASSIFICACAO_ROTAS): ClassificacaoRota | undefined {

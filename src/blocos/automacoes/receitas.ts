@@ -1,4 +1,6 @@
 import { and, eq, inArray, notExists, sql, type SQL } from 'drizzle-orm'
+import { esquemaParametrosReceita, parametrosAtuaisReceita, type CampoParametroReceita } from '../../lib/receitas.ts'
+import type { BlocoId } from '../../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import {
   enfileirarTarefaNoBanco,
@@ -38,6 +40,8 @@ export interface ContextoExecucaoReceita extends ContextoReceita {
 
 export interface DefinicaoReceita {
   chave: string
+  blocosNecessarios?: readonly BlocoId[]
+  camposParametros?: readonly CampoParametroReceita[]
   gatilho:
     | { tipo: 'evento'; eventos: readonly string[] }
     // Uma execução por alvo e por dia, a partir da hora informada no fuso do espaço.
@@ -49,6 +53,13 @@ export interface DefinicaoReceita {
   // Só grava no banco, pela porta de outro bloco. Saída para fora é outra tarefa, com chave própria.
   // O retorno guarda apenas IDs e códigos.
   acao: (ctx: ContextoExecucaoReceita) => Promise<Record<string, string>>
+}
+
+function validarParametros(definicao: DefinicaoReceita, parametros: Record<string, unknown>): Record<string, unknown> {
+  if (!definicao.camposParametros) return parametros
+  const validacao = esquemaParametrosReceita(definicao.camposParametros).safeParse(parametrosAtuaisReceita(definicao.camposParametros, parametros))
+  if (!validacao.success) throw new ErroTarefaCodigo('PARAMETROS_RECEITA_INVALIDOS')
+  return validacao.data
 }
 
 const PADRAO_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
@@ -232,7 +243,7 @@ export async function despacharReceitasNoBanco(
   )).orderBy(receitas.chave).for('update')
   if (ligadas.length === 0) return { criadas: 0 }
 
-  const { fuso } = await lerConfiguracaoEspacoNoBanco(tx, espacoId)
+  const { fuso, blocosLigados } = await lerConfiguracaoEspacoNoBanco(tx, espacoId)
   // O começo muda a cada hora para uma receita movimentada não deixar as outras sem vez.
   const inicio = Math.floor(agora.getTime() / 3_600_000) % ligadas.length
   let criadas = 0
@@ -241,10 +252,12 @@ export async function despacharReceitasNoBanco(
     const restante = LIMITE_EXECUCOES_POR_DESPACHO - criadas
     if (restante <= 0) break
     const definicao = definicoes.find((item) => item.chave === receita.chave)!
+    if (definicao.blocosNecessarios?.some((bloco) => !blocosLigados.includes(bloco))) continue
     const ctx: ContextoReceita = { tx, espacoId, fuso, agora, parametros: receita.parametros }
     // Cada receita no seu savepoint: o erro de uma, inclusive de SQL, não desfaz nem impede as outras.
     await tx.execute(sql`savepoint despacho_receita`)
     try {
+      ctx.parametros = validarParametros(definicao, receita.parametros)
       criadas += await despacharReceita(ctx, receita, definicao, restante)
       await tx.execute(sql`release savepoint despacho_receita`)
     } catch (erro) {
@@ -294,9 +307,12 @@ export async function executarReceitaNoBanco(
     }
   }
 
-  const { fuso } = await lerConfiguracaoEspacoNoBanco(tx, espacoId)
+  const { fuso, blocosLigados } = await lerConfiguracaoEspacoNoBanco(tx, espacoId)
+  if (definicao.blocosNecessarios?.some((bloco) => !blocosLigados.includes(bloco))) {
+    return concluir('ignorada', { motivo: 'BLOCO_DESLIGADO' })
+  }
   const ctx: ContextoExecucaoReceita = {
-    tx, espacoId, fuso, agora, parametros: receita.parametros,
+    tx, espacoId, fuso, agora, parametros: validarParametros(definicao, receita.parametros),
     execucaoId, gatilhoId: execucao.gatilhoId, evento,
   }
   const motivo = (await definicao.condicao?.(ctx)) ?? null

@@ -43,4 +43,13 @@ export const MODELOS_MENSAGEM_ARTES_MARCIAIS: readonly DefinicaoModeloMensagemPa
     texto:
       'Oi, {{responsavel}}! Sentimos falta de {{aluno}} aqui na {{escola}}. Quando quiser voltar a treinar com a gente, é só avisar.',
   },
+  {
+    chave: 'pesquisa_saida',
+    titulo: 'Pesquisa de saída',
+    categoriaMeta: 'utilidade',
+    variaveis: ['responsavel', 'aluno', 'link', 'escola'],
+    obrigatorias: ['link'],
+    texto:
+      'Oi, {{responsavel}}! Notamos que {{aluno}} encerrou as atividades na {{escola}}. Se puder nos contar o motivo em um toque, isso nos ajuda muito a melhorar: {{link}}',
+  },
 ] as const

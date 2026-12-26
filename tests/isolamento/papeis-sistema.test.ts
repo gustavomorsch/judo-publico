@@ -134,6 +134,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       'presencas_ligacoes',
       'progressoes',
       'relacoes',
+      'respostas_saida',
       'segmentos',
       'termo_versoes',
       'termos',
