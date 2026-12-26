@@ -287,6 +287,8 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'clique-google',
   'reputacao',
   'configuracao',
+  'eventos',
+  'inscricoes',
 ])
 
 export interface FrameSentryGenerico {

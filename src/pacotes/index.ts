@@ -11,6 +11,7 @@ import {
   type MotivoSaidaVinculo,
   type Pacote,
   type RegraContatoPessoa,
+  type TipoEventoPacote,
   type TipoOrganizacao,
   type TipoRelacao,
 } from './tipos.ts'
@@ -66,6 +67,18 @@ export function obterCamposExtrasPessoaPacote(
 ): readonly CampoExtraDefinicao[] {
   const campos = pacote?.camposExtras?.pessoa
   return campos && campos.length > 0 ? campos : []
+}
+
+export function obterCamposExtrasInscricaoPacote(
+  pacote?: Pick<Pacote, 'camposExtras'>,
+): readonly CampoExtraDefinicao[] {
+  return pacote?.camposExtras?.inscricao ?? []
+}
+
+export function obterTiposEventoPacote(
+  pacote?: Pick<Pacote, 'configuracao'>,
+): readonly TipoEventoPacote[] {
+  return pacote?.configuracao.eventos?.tipos ?? []
 }
 
 export function obterModelosMensagemPacote(

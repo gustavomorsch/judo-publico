@@ -139,6 +139,8 @@ describe('DOC.4: demais termos', () => {
     const lista = await listarTermos(executar, DONO)
     if (!lista.ok) throw new Error('Lista indisponível')
     const remover = lista.dados.filter((t) => ['mensagens', 'viagem'].includes(t.tipo))
+    // O evento de demonstração (EVT.1) exige o termo de viagem; um espaço antigo não tem essa referência.
+    await banco.db.execute(sql`update public.eventos_espaco set termo_exigido_id = null`)
     for (const t of remover) {
       await banco.db.delete(termoVersoes).where(eq(termoVersoes.termoId, t.id))
       await banco.db.delete(termos).where(eq(termos.id, t.id))

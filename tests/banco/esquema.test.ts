@@ -9,7 +9,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0140_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0142_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
   expect(atual.tables['public.espacos']?.columns.apelido).toBeDefined()
   expect(atual.tables['public.espacos']?.columns.url_avaliacao_google).toBeDefined()
@@ -53,6 +53,13 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.listas_elegibilidade_itens']?.foreignKeys.listas_elegibilidade_itens_espaco_lista_fk).toBeDefined()
   expect(atual.tables['public.listas_elegibilidade_itens']?.foreignKeys.listas_elegibilidade_itens_espaco_pessoa_fk).toBeDefined()
   expect(atual.tables['public.listas_elegibilidade_itens']?.checkConstraints.listas_elegibilidade_itens_decisao_valida).toBeDefined()
+  expect(atual.tables['public.eventos_espaco']?.foreignKeys.eventos_espaco_oferta_taxa_fk).toBeDefined()
+  expect(atual.tables['public.eventos_espaco']?.foreignKeys.eventos_espaco_termo_exigido_fk).toBeDefined()
+  expect(atual.tables['public.eventos_espaco']?.foreignKeys.eventos_espaco_local_fk).toBeDefined()
+  expect(atual.tables['public.eventos_espaco']?.checkConstraints.eventos_espaco_prazo_valido).toBeDefined()
+  expect(atual.tables['public.inscricoes']?.foreignKeys.inscricoes_espaco_evento_fk).toBeDefined()
+  expect(atual.tables['public.inscricoes']?.foreignKeys.inscricoes_espaco_pessoa_fk).toBeDefined()
+  expect(atual.tables['public.inscricoes']?.uniqueConstraints.inscricoes_espaco_evento_pessoa_unique).toBeDefined()
   expect(atual.tables['public.respostas_saida']).toBeDefined()
   expect(atual.tables['public.respostas_saida']?.uniqueConstraints.respostas_saida_espaco_id_id_unique).toBeDefined()
   expect(atual.tables['public.respostas_saida']?.uniqueConstraints.respostas_saida_espaco_vinculo_unique).toBeDefined()
