@@ -251,6 +251,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'GET /api/retencao/pessoas/:pessoaId/respostas-saida': { bloco: 'pessoas', papelMinimo: 'dono' },
   'POST /api/demo/retencao/pesquisas-saida': { bloco: 'pessoas', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'GET /api/reputacao/avaliacoes': { bloco: 'nucleo', papelMinimo: 'dono' },
+  'GET /api/reputacao/campanha': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/reputacao/pedidos': { bloco: 'nucleo', papelMinimo: 'dono' },
   'GET /api/reputacao/configuracao': { bloco: 'nucleo', papelMinimo: 'dono' },
   'PATCH /api/reputacao/configuracao': { bloco: 'nucleo', papelMinimo: 'rahz' },

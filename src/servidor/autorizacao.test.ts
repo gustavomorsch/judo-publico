@@ -302,6 +302,10 @@ it('REP.1: rotas de reputação ficam no bloco nucleo, leitura/pedidos exigem do
     bloco: 'nucleo',
     papelMinimo: 'dono',
   })
+  expect(CLASSIFICACAO_ROTAS['GET /api/reputacao/campanha']).toEqual({
+    bloco: 'nucleo',
+    papelMinimo: 'dono',
+  })
   expect(CLASSIFICACAO_ROTAS['POST /api/reputacao/pedidos']).toEqual({
     bloco: 'nucleo',
     papelMinimo: 'dono',

@@ -62,3 +62,41 @@
   body { @apply m-0 min-w-0 bg-background text-foreground antialiased; }
   a { @apply rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring; }
 }
+
+@media print {
+  body:has([data-impressao-qr-campanha="true"]) {
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body:has([data-impressao-qr-campanha="true"]) header,
+  body:has([data-impressao-qr-campanha="true"]) nav,
+  body:has([data-impressao-qr-campanha="true"]) footer,
+  body:has([data-impressao-qr-campanha="true"]) [data-ocultar-impressao-qr="true"] {
+    display: none !important;
+  }
+
+  body:has([data-impressao-qr-campanha="true"]) > #root > div {
+    min-height: 0 !important;
+    max-width: none !important;
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+
+  body:has([data-impressao-qr-campanha="true"]) main {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body:has([data-impressao-qr-campanha="true"]) [data-impressao-qr-campanha="true"] {
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 16px;
+    padding: 24px 16px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

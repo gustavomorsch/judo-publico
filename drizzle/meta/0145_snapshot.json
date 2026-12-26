@@ -1,5 +1,5 @@
 {
-  "id": "ab8d74d9-d71e-4ca7-a627-1b7631747f00",
+  "id": "5330a1c7-30e9-423f-a534-575805e6d507",
   "prevId": "46b81d9e-352a-4fc9-b52a-9bfac0f40baa",
   "version": "7",
   "dialect": "postgresql",
@@ -70,77 +70,77 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "aceites_espaco_id_espacos_id_fk": {
           "name": "aceites_espaco_id_espacos_id_fk",
           "tableFrom": "aceites",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "aceites_espaco_termo_versao_fk": {
           "name": "aceites_espaco_termo_versao_fk",
           "tableFrom": "aceites",
-          "tableTo": "termo_versoes",
           "columnsFrom": [
             "espaco_id",
             "termo_versao_id"
           ],
+          "tableTo": "termo_versoes",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "aceites_espaco_relacao_fk": {
           "name": "aceites_espaco_relacao_fk",
           "tableFrom": "aceites",
-          "tableTo": "relacoes",
           "columnsFrom": [
             "espaco_id",
             "em_nome_de",
             "aceito_por"
           ],
+          "tableTo": "relacoes",
           "columnsTo": [
             "espaco_id",
             "pessoa_id",
             "relacionada_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "aceites_espaco_id_id_unique": {
           "name": "aceites_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "aceites_espaco_versao_crianca_responsavel_unique": {
           "name": "aceites_espaco_versao_crianca_responsavel_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "termo_versao_id",
             "em_nome_de",
             "aceito_por"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -218,9 +218,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "acessos_suporte_operador_vigencia_idx": {
           "name": "acessos_suporte_operador_vigencia_idx",
@@ -245,38 +245,38 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "acessos_suporte_espaco_id_espacos_id_fk": {
           "name": "acessos_suporte_espaco_id_espacos_id_fk",
           "tableFrom": "acessos_suporte",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "acessos_suporte_operador_id_user_id_fk": {
           "name": "acessos_suporte_operador_id_user_id_fk",
           "tableFrom": "acessos_suporte",
-          "tableTo": "user",
-          "schemaTo": "auth",
           "columnsFrom": [
             "operador_id"
           ],
+          "tableTo": "user",
+          "schemaTo": "auth",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {
@@ -393,9 +393,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "acordos_espaco_pagador_criado_idx": {
           "name": "acordos_espaco_pagador_criado_idx",
@@ -426,80 +426,80 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "acordos_espaco_id_espacos_id_fk": {
           "name": "acordos_espaco_id_espacos_id_fk",
           "tableFrom": "acordos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "acordos_espaco_cobranca_fk": {
           "name": "acordos_espaco_cobranca_fk",
           "tableFrom": "acordos",
-          "tableTo": "cobrancas",
           "columnsFrom": [
             "espaco_id",
             "cobranca_id"
           ],
+          "tableTo": "cobrancas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "acordos_espaco_pagador_fk": {
           "name": "acordos_espaco_pagador_fk",
           "tableFrom": "acordos",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pagador_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "acordos_espaco_criado_por_fk": {
           "name": "acordos_espaco_criado_por_fk",
           "tableFrom": "acordos",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "criado_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "acordos_espaco_id_id_unique": {
           "name": "acordos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -651,10 +651,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"privado\".\"alertas_operacao\".\"situacao\" in ('pendente', 'falhou', 'enviando')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"privado\".\"alertas_operacao\".\"situacao\" in ('pendente', 'falhou', 'enviando')",
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -662,19 +662,19 @@
       "uniqueConstraints": {
         "alertas_operacao_conta_medida_dia_unique": {
           "name": "alertas_operacao_conta_medida_dia_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "conta_id",
             "medida",
             "dia_utc"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "alertas_operacao_chave_unique": {
           "name": "alertas_operacao_chave_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "chave_idempotencia"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -809,9 +809,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "alocacoes_grupo_periodo_idx": {
           "name": "alocacoes_grupo_periodo_idx",
@@ -842,54 +842,54 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "alocacoes_espaco_id_espacos_id_fk": {
           "name": "alocacoes_espaco_id_espacos_id_fk",
           "tableFrom": "alocacoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "alocacoes_espaco_id_pessoa_id_pessoas_espaco_id_id_fk": {
           "name": "alocacoes_espaco_id_pessoa_id_pessoas_espaco_id_id_fk",
           "tableFrom": "alocacoes",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "alocacoes_espaco_id_grupo_id_grupos_espaco_id_id_fk": {
           "name": "alocacoes_espaco_id_grupo_id_grupos_espaco_id_id_fk",
           "tableFrom": "alocacoes",
-          "tableTo": "grupos",
           "columnsFrom": [
             "espaco_id",
             "grupo_id"
           ],
+          "tableTo": "grupos",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {
@@ -1050,10 +1050,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"assinaturas\".\"fim_em\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"assinaturas\".\"fim_em\" is null",
+          "concurrently": false
         },
         "assinaturas_espaco_vinculo_inicio_idx": {
           "name": "assinaturas_espaco_vinculo_inicio_idx",
@@ -1090,9 +1090,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "assinaturas_espaco_recebedor_vigencia_idx": {
           "name": "assinaturas_espaco_recebedor_vigencia_idx",
@@ -1123,9 +1123,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "assinaturas_espaco_pagador_idx": {
           "name": "assinaturas_espaco_pagador_idx",
@@ -1144,9 +1144,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "assinaturas_espaco_oferta_fim_idx": {
           "name": "assinaturas_espaco_oferta_fim_idx",
@@ -1171,9 +1171,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "assinaturas_espaco_anterior_idx": {
           "name": "assinaturas_espaco_anterior_idx",
@@ -1192,126 +1192,126 @@
             }
           ],
           "isUnique": false,
-          "where": "\"assinaturas\".\"assinatura_anterior_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"assinaturas\".\"assinatura_anterior_id\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "assinaturas_espaco_id_espacos_id_fk": {
           "name": "assinaturas_espaco_id_espacos_id_fk",
           "tableFrom": "assinaturas",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "assinaturas_espaco_anterior_fk": {
           "name": "assinaturas_espaco_anterior_fk",
           "tableFrom": "assinaturas",
-          "tableTo": "assinaturas",
           "columnsFrom": [
             "espaco_id",
             "assinatura_anterior_id"
           ],
+          "tableTo": "assinaturas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "assinaturas_espaco_vinculo_fk": {
           "name": "assinaturas_espaco_vinculo_fk",
           "tableFrom": "assinaturas",
-          "tableTo": "vinculos",
           "columnsFrom": [
             "espaco_id",
             "vinculo_id"
           ],
+          "tableTo": "vinculos",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "assinaturas_espaco_oferta_fk": {
           "name": "assinaturas_espaco_oferta_fk",
           "tableFrom": "assinaturas",
-          "tableTo": "ofertas",
           "columnsFrom": [
             "espaco_id",
             "oferta_id"
           ],
+          "tableTo": "ofertas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "assinaturas_espaco_desconto_fk": {
           "name": "assinaturas_espaco_desconto_fk",
           "tableFrom": "assinaturas",
-          "tableTo": "descontos",
           "columnsFrom": [
             "espaco_id",
             "desconto_id"
           ],
+          "tableTo": "descontos",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "assinaturas_espaco_pagador_fk": {
           "name": "assinaturas_espaco_pagador_fk",
           "tableFrom": "assinaturas",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pagador_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "assinaturas_espaco_organizacao_recebedora_fk": {
           "name": "assinaturas_espaco_organizacao_recebedora_fk",
           "tableFrom": "assinaturas",
-          "tableTo": "organizacoes",
           "columnsFrom": [
             "espaco_id",
             "organizacao_recebedora_id"
           ],
+          "tableTo": "organizacoes",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "assinaturas_espaco_id_id_unique": {
           "name": "assinaturas_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -1460,25 +1460,25 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "account_user_id_user_id_fk": {
           "name": "account_user_id_user_id_fk",
           "tableFrom": "account",
-          "tableTo": "user",
-          "schemaTo": "auth",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
+          "schemaTo": "auth",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1522,9 +1522,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1607,35 +1607,35 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "session_user_id_user_id_fk": {
           "name": "session_user_id_user_id_fk",
           "tableFrom": "session",
-          "tableTo": "user",
-          "schemaTo": "auth",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
+          "schemaTo": "auth",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "session_token_unique": {
           "name": "session_token_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "token"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -1703,35 +1703,35 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "two_factor_user_id_user_id_fk": {
           "name": "two_factor_user_id_user_id_fk",
           "tableFrom": "two_factor",
-          "tableTo": "user",
-          "schemaTo": "auth",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
+          "schemaTo": "auth",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "auth_two_factor_user_id_unique": {
           "name": "auth_two_factor_user_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "user_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -1801,10 +1801,10 @@
       "uniqueConstraints": {
         "user_email_unique": {
           "name": "user_email_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "email"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -1866,9 +1866,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1977,10 +1977,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"avaliacoes\".\"pedido_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"avaliacoes\".\"pedido_id\" is not null",
+          "concurrently": false
         },
         "avaliacoes_clique_token_hash_uidx": {
           "name": "avaliacoes_clique_token_hash_uidx",
@@ -1993,10 +1993,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"avaliacoes\".\"clique_token_hash\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"avaliacoes\".\"clique_token_hash\" is not null",
+          "concurrently": false
         },
         "avaliacoes_espaco_respondido_idx": {
           "name": "avaliacoes_espaco_respondido_idx",
@@ -2021,9 +2021,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "avaliacoes_espaco_pessoa_idx": {
           "name": "avaliacoes_espaco_pessoa_idx",
@@ -2054,66 +2054,66 @@
             }
           ],
           "isUnique": false,
-          "where": "\"avaliacoes\".\"pessoa_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"avaliacoes\".\"pessoa_id\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "avaliacoes_espaco_id_espacos_id_fk": {
           "name": "avaliacoes_espaco_id_espacos_id_fk",
           "tableFrom": "avaliacoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "avaliacoes_espaco_pessoa_fk": {
           "name": "avaliacoes_espaco_pessoa_fk",
           "tableFrom": "avaliacoes",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "avaliacoes_espaco_pedido_fk": {
           "name": "avaliacoes_espaco_pedido_fk",
           "tableFrom": "avaliacoes",
-          "tableTo": "pedidos_avaliacao",
           "columnsFrom": [
             "espaco_id",
             "pedido_id"
           ],
+          "tableTo": "pedidos_avaliacao",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "avaliacoes_espaco_id_id_unique": {
           "name": "avaliacoes_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -2190,11 +2190,11 @@
       "uniqueConstraints": {
         "avisos_ignorados_origem_id_externo_unique": {
           "name": "avisos_ignorados_origem_id_externo_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "origem",
             "id_externo"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -2284,9 +2284,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "avisos_recebidos_limpeza_corpo_idx": {
           "name": "avisos_recebidos_limpeza_corpo_idx",
@@ -2299,36 +2299,36 @@
             }
           ],
           "isUnique": false,
-          "where": "\"privado\".\"avisos_recebidos\".\"corpo\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"privado\".\"avisos_recebidos\".\"corpo\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "avisos_recebidos_espaco_id_espacos_id_fk": {
           "name": "avisos_recebidos_espaco_id_espacos_id_fk",
           "tableFrom": "avisos_recebidos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "avisos_recebidos_origem_id_externo_unique": {
           "name": "avisos_recebidos_origem_id_externo_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "origem",
             "id_externo"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -2405,51 +2405,51 @@
         "categorias_espaco_id_espacos_id_fk": {
           "name": "categorias_espaco_id_espacos_id_fk",
           "tableFrom": "categorias",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "categorias_espaco_id_id_unique": {
           "name": "categorias_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "categorias_espaco_nome_unique": {
           "name": "categorias_espaco_nome_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "nome"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "categorias_espaco_chave_unique": {
           "name": "categorias_espaco_chave_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "chave_pacote"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "categorias_espaco_id_tipo_unique": {
           "name": "categorias_espaco_id_tipo_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id",
             "tipo"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -2585,9 +2585,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "cobranca_itens_espaco_assinatura_competencia_idx": {
           "name": "cobranca_itens_espaco_assinatura_competencia_idx",
@@ -2612,9 +2612,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "cobranca_itens_espaco_oferta_idx": {
           "name": "cobranca_itens_espaco_oferta_idx",
@@ -2633,10 +2633,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"cobranca_itens\".\"oferta_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"cobranca_itens\".\"oferta_id\" is not null",
+          "concurrently": false
         },
         "cobranca_itens_espaco_referencia_idx": {
           "name": "cobranca_itens_espaco_referencia_idx",
@@ -2661,10 +2661,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"cobranca_itens\".\"referencia_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"cobranca_itens\".\"referencia_id\" is not null",
+          "concurrently": false
         },
         "cobranca_itens_espaco_assinatura_competencia_uidx": {
           "name": "cobranca_itens_espaco_assinatura_competencia_uidx",
@@ -2689,81 +2689,81 @@
             }
           ],
           "isUnique": true,
-          "where": "\"cobranca_itens\".\"assinatura_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"cobranca_itens\".\"assinatura_id\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "cobranca_itens_espaco_id_espacos_id_fk": {
           "name": "cobranca_itens_espaco_id_espacos_id_fk",
           "tableFrom": "cobranca_itens",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "cobranca_itens_espaco_cobranca_fk": {
           "name": "cobranca_itens_espaco_cobranca_fk",
           "tableFrom": "cobranca_itens",
-          "tableTo": "cobrancas",
           "columnsFrom": [
             "espaco_id",
             "cobranca_id"
           ],
+          "tableTo": "cobrancas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "cobranca_itens_espaco_assinatura_fk": {
           "name": "cobranca_itens_espaco_assinatura_fk",
           "tableFrom": "cobranca_itens",
-          "tableTo": "assinaturas",
           "columnsFrom": [
             "espaco_id",
             "assinatura_id"
           ],
+          "tableTo": "assinaturas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "cobranca_itens_espaco_oferta_fk": {
           "name": "cobranca_itens_espaco_oferta_fk",
           "tableFrom": "cobranca_itens",
-          "tableTo": "ofertas",
           "columnsFrom": [
             "espaco_id",
             "oferta_id"
           ],
+          "tableTo": "ofertas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "cobranca_itens_espaco_id_id_unique": {
           "name": "cobranca_itens_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -2905,10 +2905,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"cobrancas\".\"id_externo\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"cobrancas\".\"id_externo\" is not null",
+          "concurrently": false
         },
         "cobrancas_espaco_situacao_vencimento_idx": {
           "name": "cobrancas_espaco_situacao_vencimento_idx",
@@ -2939,9 +2939,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "cobrancas_espaco_pagador_vencimento_idx": {
           "name": "cobrancas_espaco_pagador_vencimento_idx",
@@ -2972,9 +2972,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "cobrancas_espaco_vencimento_idx": {
           "name": "cobrancas_espaco_vencimento_idx",
@@ -2999,9 +2999,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "cobrancas_espaco_pendencia_provedor_idx": {
           "name": "cobrancas_espaco_pendencia_provedor_idx",
@@ -3026,51 +3026,51 @@
             }
           ],
           "isUnique": false,
-          "where": "\"cobrancas\".\"pendencia_provedor\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"cobrancas\".\"pendencia_provedor\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "cobrancas_espaco_id_espacos_id_fk": {
           "name": "cobrancas_espaco_id_espacos_id_fk",
           "tableFrom": "cobrancas",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "cobrancas_espaco_pagador_fk": {
           "name": "cobrancas_espaco_pagador_fk",
           "tableFrom": "cobrancas",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pagador_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "cobrancas_espaco_id_id_unique": {
           "name": "cobrancas_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -3105,7 +3105,7 @@
         },
         "cobrancas_pendencia_provedor_valida": {
           "name": "cobrancas_pendencia_provedor_valida",
-          "value": "(\"cobrancas\".\"pendencia_provedor\" is null and \"cobrancas\".\"pendencia_provedor_em\" is null) or (\"cobrancas\".\"pendencia_provedor\" is not null and \"cobrancas\".\"pendencia_provedor\" in ('estorno', 'pagamento_divergente', 'devolucao') and \"cobrancas\".\"pendencia_provedor_em\" is not null)"
+          "value": "(\"cobrancas\".\"pendencia_provedor\" is null and \"cobrancas\".\"pendencia_provedor_em\" is null) or (\"cobrancas\".\"pendencia_provedor\" is not null and \"cobrancas\".\"pendencia_provedor\" in ('estorno', 'pagamento_divergente') and \"cobrancas\".\"pendencia_provedor_em\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -3234,10 +3234,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"compromissos\".\"tipo\" = 'grupo'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"compromissos\".\"tipo\" = 'grupo'",
+          "concurrently": false
         },
         "compromissos_espaco_origem_uidx": {
           "name": "compromissos_espaco_origem_uidx",
@@ -3256,10 +3256,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"compromissos\".\"origem_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"compromissos\".\"origem_id\" is not null",
+          "concurrently": false
         },
         "compromissos_espaco_excecao_idx": {
           "name": "compromissos_espaco_excecao_idx",
@@ -3278,10 +3278,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"compromissos\".\"excecao_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"compromissos\".\"excecao_id\" is not null",
+          "concurrently": false
         },
         "compromissos_espaco_dia_hora_idx": {
           "name": "compromissos_espaco_dia_hora_idx",
@@ -3306,9 +3306,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "compromissos_espaco_grupo_dia_idx": {
           "name": "compromissos_espaco_grupo_dia_idx",
@@ -3333,95 +3333,95 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "compromissos_espaco_id_espacos_id_fk": {
           "name": "compromissos_espaco_id_espacos_id_fk",
           "tableFrom": "compromissos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "compromissos_espaco_grupo_fk": {
           "name": "compromissos_espaco_grupo_fk",
           "tableFrom": "compromissos",
-          "tableTo": "grupos",
           "columnsFrom": [
             "espaco_id",
             "grupo_id"
           ],
+          "tableTo": "grupos",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "compromissos_espaco_local_fk": {
           "name": "compromissos_espaco_local_fk",
           "tableFrom": "compromissos",
-          "tableTo": "locais",
           "columnsFrom": [
             "espaco_id",
             "local_id"
           ],
+          "tableTo": "locais",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "compromissos_espaco_origem_fk": {
           "name": "compromissos_espaco_origem_fk",
           "tableFrom": "compromissos",
-          "tableTo": "compromissos",
           "columnsFrom": [
             "espaco_id",
             "origem_id"
           ],
+          "tableTo": "compromissos",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "compromissos_espaco_excecao_fk": {
           "name": "compromissos_espaco_excecao_fk",
           "tableFrom": "compromissos",
-          "tableTo": "excecoes_local",
           "columnsFrom": [
             "espaco_id",
             "excecao_id"
           ],
+          "tableTo": "excecoes_local",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "compromissos_espaco_id_id_unique": {
           "name": "compromissos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -3569,10 +3569,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"conexoes\".\"situacao\" = 'ativa'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"conexoes\".\"situacao\" = 'ativa'",
+          "concurrently": false
         },
         "conexoes_numero_externo_ativo_uidx": {
           "name": "conexoes_numero_externo_ativo_uidx",
@@ -3585,10 +3585,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"conexoes\".\"situacao\" = 'ativa' and \"conexoes\".\"numero_externo_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"conexoes\".\"situacao\" = 'ativa' and \"conexoes\".\"numero_externo_id\" is not null",
+          "concurrently": false
         },
         "conexoes_espaco_tipo_idx": {
           "name": "conexoes_espaco_tipo_idx",
@@ -3613,35 +3613,35 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "conexoes_espaco_id_espacos_id_fk": {
           "name": "conexoes_espaco_id_espacos_id_fk",
           "tableFrom": "conexoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "conexoes_espaco_id_id_unique": {
           "name": "conexoes_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -3803,9 +3803,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "contas_pagar_espaco_pessoa_idx": {
           "name": "contas_pagar_espaco_pessoa_idx",
@@ -3824,106 +3824,106 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "contas_pagar_origem_fk": {
           "name": "contas_pagar_origem_fk",
           "tableFrom": "contas_pagar",
-          "tableTo": "contas_pagar",
           "columnsFrom": [
             "espaco_id",
             "recorrencia_origem_id"
           ],
+          "tableTo": "contas_pagar",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "contas_pagar_espaco_id_espacos_id_fk": {
           "name": "contas_pagar_espaco_id_espacos_id_fk",
           "tableFrom": "contas_pagar",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "contas_pagar_categoria_despesa_fk": {
           "name": "contas_pagar_categoria_despesa_fk",
           "tableFrom": "contas_pagar",
-          "tableTo": "categorias",
           "columnsFrom": [
             "espaco_id",
             "categoria_id",
             "categoria_tipo"
           ],
+          "tableTo": "categorias",
           "columnsTo": [
             "espaco_id",
             "id",
             "tipo"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "contas_pagar_pessoa_fk": {
           "name": "contas_pagar_pessoa_fk",
           "tableFrom": "contas_pagar",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "favorecido_pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "contas_pagar_organizacao_fk": {
           "name": "contas_pagar_organizacao_fk",
           "tableFrom": "contas_pagar",
-          "tableTo": "organizacoes",
           "columnsFrom": [
             "espaco_id",
             "favorecido_organizacao_id"
           ],
+          "tableTo": "organizacoes",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "contas_pagar_espaco_id_id_unique": {
           "name": "contas_pagar_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "contas_pagar_origem_competencia_unique": {
           "name": "contas_pagar_origem_competencia_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "recorrencia_origem_id",
             "competencia"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -4048,10 +4048,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"contratos_equipe\".\"fim_em\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"contratos_equipe\".\"fim_em\" is null",
+          "concurrently": false
         },
         "contratos_equipe_espaco_usuario_aberto_uidx": {
           "name": "contratos_equipe_espaco_usuario_aberto_uidx",
@@ -4070,10 +4070,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"contratos_equipe\".\"fim_em\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"contratos_equipe\".\"fim_em\" is null",
+          "concurrently": false
         },
         "contratos_equipe_espaco_fim_idx": {
           "name": "contratos_equipe_espaco_fim_idx",
@@ -4104,54 +4104,54 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "contratos_equipe_espaco_id_espacos_id_fk": {
           "name": "contratos_equipe_espaco_id_espacos_id_fk",
           "tableFrom": "contratos_equipe",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "contratos_equipe_espaco_pessoa_fk": {
           "name": "contratos_equipe_espaco_pessoa_fk",
           "tableFrom": "contratos_equipe",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "contratos_equipe_espaco_membro_fk": {
           "name": "contratos_equipe_espaco_membro_fk",
           "tableFrom": "contratos_equipe",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "usuario_id"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {
@@ -4247,49 +4247,49 @@
         "criterios_nivel_espaco_id_espacos_id_fk": {
           "name": "criterios_nivel_espaco_id_espacos_id_fk",
           "tableFrom": "criterios_nivel",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "criterios_nivel_espaco_nivel_fk": {
           "name": "criterios_nivel_espaco_nivel_fk",
           "tableFrom": "criterios_nivel",
-          "tableTo": "niveis",
           "columnsFrom": [
             "espaco_id",
             "nivel_id"
           ],
+          "tableTo": "niveis",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "criterios_nivel_espaco_id_id_unique": {
           "name": "criterios_nivel_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "criterios_nivel_espaco_nivel_unique": {
           "name": "criterios_nivel_espaco_nivel_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "nivel_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -4381,35 +4381,35 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "demo_marcacoes_espaco_id_espacos_id_fk": {
           "name": "demo_marcacoes_espaco_id_espacos_id_fk",
           "tableFrom": "demo_marcacoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "demo_marcacoes_espaco_id_id_unique": {
           "name": "demo_marcacoes_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -4507,35 +4507,35 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "descontos_espaco_id_espacos_id_fk": {
           "name": "descontos_espaco_id_espacos_id_fk",
           "tableFrom": "descontos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "descontos_espaco_id_id_unique": {
           "name": "descontos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -4662,10 +4662,10 @@
       "uniqueConstraints": {
         "espacos_apelido_unique": {
           "name": "espacos_apelido_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "apelido"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -4792,9 +4792,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "eventos_espaco_tipo_ocorrido_idx": {
           "name": "eventos_espaco_tipo_ocorrido_idx",
@@ -4825,9 +4825,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "eventos_app_instalado_unico_uidx": {
           "name": "eventos_app_instalado_unico_uidx",
@@ -4846,10 +4846,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"eventos\".\"tipo\" = 'nucleo.app_instalado' and \"eventos\".\"alvo_tipo\" = 'usuario'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"eventos\".\"tipo\" = 'nucleo.app_instalado' and \"eventos\".\"alvo_tipo\" = 'usuario'",
+          "concurrently": false
         },
         "eventos_implantacao_concluida_unica_uidx": {
           "name": "eventos_implantacao_concluida_unica_uidx",
@@ -4862,55 +4862,55 @@
             }
           ],
           "isUnique": true,
-          "where": "\"eventos\".\"tipo\" = 'nucleo.implantacao_concluida'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"eventos\".\"tipo\" = 'nucleo.implantacao_concluida'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "eventos_espaco_id_espacos_id_fk": {
           "name": "eventos_espaco_id_espacos_id_fk",
           "tableFrom": "eventos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "eventos_espaco_pessoa_fk": {
           "name": "eventos_espaco_pessoa_fk",
           "tableFrom": "eventos",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "eventos_espaco_ator_fk": {
           "name": "eventos_espaco_ator_fk",
           "tableFrom": "eventos",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "ator_id"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {
@@ -5073,80 +5073,80 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "eventos_espaco_espaco_id_espacos_id_fk": {
           "name": "eventos_espaco_espaco_id_espacos_id_fk",
           "tableFrom": "eventos_espaco",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "eventos_espaco_local_fk": {
           "name": "eventos_espaco_local_fk",
           "tableFrom": "eventos_espaco",
-          "tableTo": "locais",
           "columnsFrom": [
             "espaco_id",
             "local_id"
           ],
+          "tableTo": "locais",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "eventos_espaco_oferta_taxa_fk": {
           "name": "eventos_espaco_oferta_taxa_fk",
           "tableFrom": "eventos_espaco",
-          "tableTo": "ofertas",
           "columnsFrom": [
             "espaco_id",
             "oferta_taxa_id"
           ],
+          "tableTo": "ofertas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "eventos_espaco_termo_exigido_fk": {
           "name": "eventos_espaco_termo_exigido_fk",
           "tableFrom": "eventos_espaco",
-          "tableTo": "termos",
           "columnsFrom": [
             "espaco_id",
             "termo_exigido_id"
           ],
+          "tableTo": "termos",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "eventos_espaco_espaco_id_id_unique": {
           "name": "eventos_espaco_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -5260,60 +5260,60 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "excecoes_local_espaco_id_espacos_id_fk": {
           "name": "excecoes_local_espaco_id_espacos_id_fk",
           "tableFrom": "excecoes_local",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "excecoes_local_espaco_local_fk": {
           "name": "excecoes_local_espaco_local_fk",
           "tableFrom": "excecoes_local",
-          "tableTo": "locais",
           "columnsFrom": [
             "espaco_id",
             "local_id"
           ],
+          "tableTo": "locais",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "excecoes_local_espaco_id_id_unique": {
           "name": "excecoes_local_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "excecoes_local_espaco_local_periodo_unique": {
           "name": "excecoes_local_espaco_local_periodo_unique",
-          "nullsNotDistinct": true,
           "columns": [
             "espaco_id",
             "local_id",
             "inicio",
             "fim"
-          ]
+          ],
+          "nullsNotDistinct": true
         }
       },
       "policies": {},
@@ -5438,9 +5438,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "execucoes_espaco_gatilho_idx": {
           "name": "execucoes_espaco_gatilho_idx",
@@ -5459,46 +5459,46 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "execucoes_espaco_receita_fk": {
           "name": "execucoes_espaco_receita_fk",
           "tableFrom": "execucoes",
-          "tableTo": "receitas",
           "columnsFrom": [
             "espaco_id",
             "receita_id"
           ],
+          "tableTo": "receitas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "execucoes_espaco_id_id_unique": {
           "name": "execucoes_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "execucoes_espaco_receita_chave_unique": {
           "name": "execucoes_espaco_receita_chave_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "receita_id",
             "chave_idempotencia"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -5574,13 +5574,13 @@
       "uniqueConstraints": {
         "feriados_data_nome_lugar_unique": {
           "name": "feriados_data_nome_lugar_unique",
-          "nullsNotDistinct": true,
           "columns": [
             "data",
             "nome",
             "uf",
             "municipio_ibge"
-          ]
+          ],
+          "nullsNotDistinct": true
         }
       },
       "policies": {},
@@ -5631,34 +5631,34 @@
         "feriados_ignorados_espaco_id_espacos_id_fk": {
           "name": "feriados_ignorados_espaco_id_espacos_id_fk",
           "tableFrom": "feriados_ignorados",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "feriados_ignorados_espaco_id_id_unique": {
           "name": "feriados_ignorados_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "feriados_ignorados_espaco_data_unique": {
           "name": "feriados_ignorados_espaco_data_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "data"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -5780,9 +5780,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "grupos_espaco_fim_nome_idx": {
           "name": "grupos_espaco_fim_nome_idx",
@@ -5807,50 +5807,50 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "grupos_espaco_id_espacos_id_fk": {
           "name": "grupos_espaco_id_espacos_id_fk",
           "tableFrom": "grupos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "grupos_espaco_local_fk": {
           "name": "grupos_espaco_local_fk",
           "tableFrom": "grupos",
-          "tableTo": "locais",
           "columnsFrom": [
             "espaco_id",
             "local_id"
           ],
+          "tableTo": "locais",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "grupos_espaco_id_id_unique": {
           "name": "grupos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -5959,41 +5959,41 @@
         "importacoes_espaco_id_espacos_id_fk": {
           "name": "importacoes_espaco_id_espacos_id_fk",
           "tableFrom": "importacoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "importacoes_espaco_id_criado_por_membros_espaco_id_usuario_id_fk": {
           "name": "importacoes_espaco_id_criado_por_membros_espaco_id_usuario_id_fk",
           "tableFrom": "importacoes",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "criado_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "importacoes_espaco_id_unique": {
           "name": "importacoes_espaco_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -6097,81 +6097,81 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "inscricoes_espaco_id_espacos_id_fk": {
           "name": "inscricoes_espaco_id_espacos_id_fk",
           "tableFrom": "inscricoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "inscricoes_espaco_evento_fk": {
           "name": "inscricoes_espaco_evento_fk",
           "tableFrom": "inscricoes",
-          "tableTo": "eventos_espaco",
           "columnsFrom": [
             "espaco_id",
             "evento_id"
           ],
+          "tableTo": "eventos_espaco",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "inscricoes_espaco_pessoa_fk": {
           "name": "inscricoes_espaco_pessoa_fk",
           "tableFrom": "inscricoes",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "inscricoes_espaco_id_id_unique": {
           "name": "inscricoes_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "inscricoes_espaco_evento_pessoa_unique": {
           "name": "inscricoes_espaco_evento_pessoa_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "evento_id",
             "pessoa_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
       "checkConstraints": {
         "inscricoes_situacao_valida": {
           "name": "inscricoes_situacao_valida",
-          "value": "\"inscricoes\".\"situacao\" in ('convidado', 'inscrito', 'confirmado', 'compareceu', 'ausente', 'cancelado')"
+          "value": "\"inscricoes\".\"situacao\" in ('convidado', 'inscrito', 'confirmado', 'compareceu', 'ausente')"
         },
         "inscricoes_resultado_valido": {
           "name": "inscricoes_resultado_valido",
@@ -6281,9 +6281,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "lancamentos_espaco_categoria_idx": {
           "name": "lancamentos_espaco_categoria_idx",
@@ -6302,82 +6302,82 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "lancamentos_espaco_id_espacos_id_fk": {
           "name": "lancamentos_espaco_id_espacos_id_fk",
           "tableFrom": "lancamentos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "lancamentos_espaco_categoria_fk": {
           "name": "lancamentos_espaco_categoria_fk",
           "tableFrom": "lancamentos",
-          "tableTo": "categorias",
           "columnsFrom": [
             "espaco_id",
             "categoria_id"
           ],
+          "tableTo": "categorias",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "lancamentos_categoria_tipo_fk": {
           "name": "lancamentos_categoria_tipo_fk",
           "tableFrom": "lancamentos",
-          "tableTo": "categorias",
           "columnsFrom": [
             "espaco_id",
             "categoria_id",
             "tipo"
           ],
+          "tableTo": "categorias",
           "columnsTo": [
             "espaco_id",
             "id",
             "tipo"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "lancamentos_espaco_id_criado_por_membros_espaco_id_usuario_id_fk": {
           "name": "lancamentos_espaco_id_criado_por_membros_espaco_id_usuario_id_fk",
           "tableFrom": "lancamentos",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "criado_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "lancamentos_espaco_id_id_unique": {
           "name": "lancamentos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -6461,65 +6461,65 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "leituras_saude_espaco_id_espacos_id_fk": {
           "name": "leituras_saude_espaco_id_espacos_id_fk",
           "tableFrom": "leituras_saude",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "leituras_saude_espaco_id_observacao_id_observacoes_espaco_id_id_fk": {
           "name": "leituras_saude_espaco_id_observacao_id_observacoes_espaco_id_id_fk",
           "tableFrom": "leituras_saude",
-          "tableTo": "observacoes",
           "columnsFrom": [
             "espaco_id",
             "observacao_id"
           ],
+          "tableTo": "observacoes",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "leituras_saude_espaco_id_leitor_id_membros_espaco_id_usuario_id_fk": {
           "name": "leituras_saude_espaco_id_leitor_id_membros_espaco_id_usuario_id_fk",
           "tableFrom": "leituras_saude",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "leitor_id"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "leituras_saude_espaco_id_id_unique": {
           "name": "leituras_saude_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -6628,9 +6628,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "links_acesso_espaco_ativos_idx": {
           "name": "links_acesso_espaco_ativos_idx",
@@ -6649,58 +6649,58 @@
             }
           ],
           "isUnique": false,
-          "where": "\"links_acesso\".\"revogado_em\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"links_acesso\".\"revogado_em\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "links_acesso_espaco_id_espacos_id_fk": {
           "name": "links_acesso_espaco_id_espacos_id_fk",
           "tableFrom": "links_acesso",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "links_acesso_espaco_pessoa_fk": {
           "name": "links_acesso_espaco_pessoa_fk",
           "tableFrom": "links_acesso",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "links_acesso_espaco_id_id_unique": {
           "name": "links_acesso_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "links_acesso_token_hash_unique": {
           "name": "links_acesso_token_hash_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "token_hash"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -6780,50 +6780,50 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "listas_elegibilidade_espaco_id_espacos_id_fk": {
           "name": "listas_elegibilidade_espaco_id_espacos_id_fk",
           "tableFrom": "listas_elegibilidade",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "listas_elegibilidade_espaco_confirmada_por_fk": {
           "name": "listas_elegibilidade_espaco_confirmada_por_fk",
           "tableFrom": "listas_elegibilidade",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "confirmada_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "listas_elegibilidade_espaco_id_id_unique": {
           "name": "listas_elegibilidade_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -6908,104 +6908,104 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "listas_elegibilidade_itens_espaco_id_espacos_id_fk": {
           "name": "listas_elegibilidade_itens_espaco_id_espacos_id_fk",
           "tableFrom": "listas_elegibilidade_itens",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "listas_elegibilidade_itens_espaco_lista_fk": {
           "name": "listas_elegibilidade_itens_espaco_lista_fk",
           "tableFrom": "listas_elegibilidade_itens",
-          "tableTo": "listas_elegibilidade",
           "columnsFrom": [
             "espaco_id",
             "lista_id"
           ],
+          "tableTo": "listas_elegibilidade",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "listas_elegibilidade_itens_espaco_pessoa_fk": {
           "name": "listas_elegibilidade_itens_espaco_pessoa_fk",
           "tableFrom": "listas_elegibilidade_itens",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "listas_elegibilidade_itens_espaco_nivel_fk": {
           "name": "listas_elegibilidade_itens_espaco_nivel_fk",
           "tableFrom": "listas_elegibilidade_itens",
-          "tableTo": "niveis",
           "columnsFrom": [
             "espaco_id",
             "nivel_id"
           ],
+          "tableTo": "niveis",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "listas_elegibilidade_itens_espaco_proximo_nivel_fk": {
           "name": "listas_elegibilidade_itens_espaco_proximo_nivel_fk",
           "tableFrom": "listas_elegibilidade_itens",
-          "tableTo": "niveis",
           "columnsFrom": [
             "espaco_id",
             "proximo_nivel_id"
           ],
+          "tableTo": "niveis",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "listas_elegibilidade_itens_espaco_id_id_unique": {
           "name": "listas_elegibilidade_itens_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "listas_elegibilidade_itens_pessoa_unica": {
           "name": "listas_elegibilidade_itens_pessoa_unica",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "lista_id",
             "pessoa_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -7103,9 +7103,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "locais_espaco_organizacao_idx": {
           "name": "locais_espaco_organizacao_idx",
@@ -7124,50 +7124,50 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "locais_espaco_id_espacos_id_fk": {
           "name": "locais_espaco_id_espacos_id_fk",
           "tableFrom": "locais",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "locais_espaco_organizacao_fk": {
           "name": "locais_espaco_organizacao_fk",
           "tableFrom": "locais",
-          "tableTo": "organizacoes",
           "columnsFrom": [
             "espaco_id",
             "organizacao_id"
           ],
+          "tableTo": "organizacoes",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "locais_espaco_id_id_unique": {
           "name": "locais_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -7254,24 +7254,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "membros_espaco_id_espacos_id_fk": {
           "name": "membros_espaco_id_espacos_id_fk",
           "tableFrom": "membros",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {
@@ -7431,9 +7431,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "mensagens_espaco_origem_idx": {
           "name": "mensagens_espaco_origem_idx",
@@ -7470,9 +7470,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "mensagens_espaco_pessoa_idx": {
           "name": "mensagens_espaco_pessoa_idx",
@@ -7491,58 +7491,58 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "mensagens_espaco_id_espacos_id_fk": {
           "name": "mensagens_espaco_id_espacos_id_fk",
           "tableFrom": "mensagens",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "mensagens_espaco_pessoa_fk": {
           "name": "mensagens_espaco_pessoa_fk",
           "tableFrom": "mensagens",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "mensagens_espaco_id_id_unique": {
           "name": "mensagens_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "mensagens_espaco_chave_unique": {
           "name": "mensagens_espaco_chave_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "chave_idempotencia"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -7674,10 +7674,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"metas\".\"ativa\" = true",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"metas\".\"ativa\" = true",
+          "concurrently": false
         },
         "metas_espaco_ativa_fim_idx": {
           "name": "metas_espaco_ativa_fim_idx",
@@ -7702,50 +7702,50 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "metas_espaco_id_espacos_id_fk": {
           "name": "metas_espaco_id_espacos_id_fk",
           "tableFrom": "metas",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "metas_espaco_criado_por_fk": {
           "name": "metas_espaco_criado_por_fk",
           "tableFrom": "metas",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "criado_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "metas_espaco_id_id_unique": {
           "name": "metas_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -7829,34 +7829,34 @@
         "modelos_mensagem_espaco_id_espacos_id_fk": {
           "name": "modelos_mensagem_espaco_id_espacos_id_fk",
           "tableFrom": "modelos_mensagem",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "modelos_mensagem_espaco_id_id_unique": {
           "name": "modelos_mensagem_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "modelos_mensagem_espaco_chave_unique": {
           "name": "modelos_mensagem_espaco_chave_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "chave"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -7966,35 +7966,35 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "niveis_espaco_id_espacos_id_fk": {
           "name": "niveis_espaco_id_espacos_id_fk",
           "tableFrom": "niveis",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "niveis_espaco_id_id_unique": {
           "name": "niveis_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -8103,80 +8103,80 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "observacoes_espaco_id_espacos_id_fk": {
           "name": "observacoes_espaco_id_espacos_id_fk",
           "tableFrom": "observacoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "observacoes_espaco_id_pessoa_id_pessoas_espaco_id_id_fk": {
           "name": "observacoes_espaco_id_pessoa_id_pessoas_espaco_id_id_fk",
           "tableFrom": "observacoes",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "observacoes_espaco_id_autor_id_membros_espaco_id_usuario_id_fk": {
           "name": "observacoes_espaco_id_autor_id_membros_espaco_id_usuario_id_fk",
           "tableFrom": "observacoes",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "autor_id"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "observacoes_espaco_compromisso_fk": {
           "name": "observacoes_espaco_compromisso_fk",
           "tableFrom": "observacoes",
-          "tableTo": "compromissos",
           "columnsFrom": [
             "espaco_id",
             "compromisso_id"
           ],
+          "tableTo": "compromissos",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "observacoes_espaco_id_id_unique": {
           "name": "observacoes_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -8298,9 +8298,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "ofertas_espaco_local_idx": {
           "name": "ofertas_espaco_local_idx",
@@ -8319,50 +8319,50 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "ofertas_espaco_id_espacos_id_fk": {
           "name": "ofertas_espaco_id_espacos_id_fk",
           "tableFrom": "ofertas",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "ofertas_espaco_local_fk": {
           "name": "ofertas_espaco_local_fk",
           "tableFrom": "ofertas",
-          "tableTo": "locais",
           "columnsFrom": [
             "espaco_id",
             "local_id"
           ],
+          "tableTo": "locais",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "ofertas_espaco_id_id_unique": {
           "name": "ofertas_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -8417,16 +8417,16 @@
         "operadores_rahz_usuario_id_user_id_fk": {
           "name": "operadores_rahz_usuario_id_user_id_fk",
           "tableFrom": "operadores_rahz",
-          "tableTo": "user",
-          "schemaTo": "auth",
           "columnsFrom": [
             "usuario_id"
           ],
+          "tableTo": "user",
+          "schemaTo": "auth",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
@@ -8502,35 +8502,35 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "organizacoes_espaco_id_espacos_id_fk": {
           "name": "organizacoes_espaco_id_espacos_id_fk",
           "tableFrom": "organizacoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "organizacoes_espaco_id_id_unique": {
           "name": "organizacoes_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -8610,49 +8610,49 @@
         "pagamentos_espaco_id_espacos_id_fk": {
           "name": "pagamentos_espaco_id_espacos_id_fk",
           "tableFrom": "pagamentos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "pagamentos_conta_fk": {
           "name": "pagamentos_conta_fk",
           "tableFrom": "pagamentos",
-          "tableTo": "contas_pagar",
           "columnsFrom": [
             "espaco_id",
             "conta_id"
           ],
+          "tableTo": "contas_pagar",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "pagamentos_espaco_id_id_unique": {
           "name": "pagamentos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "pagamentos_espaco_conta_unique": {
           "name": "pagamentos_espaco_conta_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "conta_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -8766,9 +8766,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "pausas_espaco_ativa_fim_idx": {
           "name": "pausas_espaco_ativa_fim_idx",
@@ -8799,50 +8799,50 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "pausas_espaco_id_espacos_id_fk": {
           "name": "pausas_espaco_id_espacos_id_fk",
           "tableFrom": "pausas",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "pausas_espaco_assinatura_fk": {
           "name": "pausas_espaco_assinatura_fk",
           "tableFrom": "pausas",
-          "tableTo": "assinaturas",
           "columnsFrom": [
             "espaco_id",
             "assinatura_id"
           ],
+          "tableTo": "assinaturas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "pausas_espaco_id_id_unique": {
           "name": "pausas_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -8956,73 +8956,73 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "pedidos_avaliacao_espaco_id_espacos_id_fk": {
           "name": "pedidos_avaliacao_espaco_id_espacos_id_fk",
           "tableFrom": "pedidos_avaliacao",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "pedidos_avaliacao_espaco_pessoa_fk": {
           "name": "pedidos_avaliacao_espaco_pessoa_fk",
           "tableFrom": "pedidos_avaliacao",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "pedidos_avaliacao_espaco_link_fk": {
           "name": "pedidos_avaliacao_espaco_link_fk",
           "tableFrom": "pedidos_avaliacao",
-          "tableTo": "links_acesso",
           "columnsFrom": [
             "espaco_id",
             "link_id"
           ],
+          "tableTo": "links_acesso",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "pedidos_avaliacao_espaco_id_id_unique": {
           "name": "pedidos_avaliacao_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "pedidos_avaliacao_espaco_link_unique": {
           "name": "pedidos_avaliacao_espaco_link_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "link_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -9111,39 +9111,39 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "pedidos_titular_espaco_id_espacos_id_fk": {
           "name": "pedidos_titular_espaco_id_espacos_id_fk",
           "tableFrom": "pedidos_titular",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "pedidos_titular_espaco_id_feito_por_membros_espaco_id_usuario_id_fk": {
           "name": "pedidos_titular_espaco_id_feito_por_membros_espaco_id_usuario_id_fk",
           "tableFrom": "pedidos_titular",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "feito_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {
@@ -9274,9 +9274,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "pessoas_espaco_organizacao_idx": {
           "name": "pessoas_espaco_organizacao_idx",
@@ -9295,9 +9295,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "pessoas_espaco_nome_idx": {
           "name": "pessoas_espaco_nome_idx",
@@ -9316,9 +9316,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "pessoas_espaco_nome_busca_idx": {
           "name": "pessoas_espaco_nome_busca_idx",
@@ -9344,50 +9344,50 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "pessoas_espaco_id_espacos_id_fk": {
           "name": "pessoas_espaco_id_espacos_id_fk",
           "tableFrom": "pessoas",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "pessoas_espaco_organizacao_fk": {
           "name": "pessoas_espaco_organizacao_fk",
           "tableFrom": "pessoas",
-          "tableTo": "organizacoes",
           "columnsFrom": [
             "espaco_id",
             "organizacao_id"
           ],
+          "tableTo": "organizacoes",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "pessoas_espaco_id_id_unique": {
           "name": "pessoas_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -9496,59 +9496,59 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "precos_oferta_espaco_id_espacos_id_fk": {
           "name": "precos_oferta_espaco_id_espacos_id_fk",
           "tableFrom": "precos_oferta",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "precos_oferta_espaco_oferta_fk": {
           "name": "precos_oferta_espaco_oferta_fk",
           "tableFrom": "precos_oferta",
-          "tableTo": "ofertas",
           "columnsFrom": [
             "espaco_id",
             "oferta_id"
           ],
+          "tableTo": "ofertas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "precos_oferta_espaco_id_id_unique": {
           "name": "precos_oferta_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "precos_oferta_espaco_oferta_vale_desde_unique": {
           "name": "precos_oferta_espaco_oferta_vale_desde_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "oferta_id",
             "vale_desde"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -9650,9 +9650,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "presencas_espaco_pessoa_compromisso_idx": {
           "name": "presencas_espaco_pessoa_compromisso_idx",
@@ -9677,80 +9677,80 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "presencas_espaco_id_espacos_id_fk": {
           "name": "presencas_espaco_id_espacos_id_fk",
           "tableFrom": "presencas",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "presencas_espaco_compromisso_fk": {
           "name": "presencas_espaco_compromisso_fk",
           "tableFrom": "presencas",
-          "tableTo": "compromissos",
           "columnsFrom": [
             "espaco_id",
             "compromisso_id"
           ],
+          "tableTo": "compromissos",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "presencas_espaco_pessoa_fk": {
           "name": "presencas_espaco_pessoa_fk",
           "tableFrom": "presencas",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "presencas_espaco_marcado_por_fk": {
           "name": "presencas_espaco_marcado_por_fk",
           "tableFrom": "presencas",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "marcado_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "presencas_espaco_id_id_unique": {
           "name": "presencas_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -9838,88 +9838,88 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "presencas_ligacoes_espaco_id_espacos_id_fk": {
           "name": "presencas_ligacoes_espaco_id_espacos_id_fk",
           "tableFrom": "presencas_ligacoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "presencas_ligacoes_espaco_presenca_fk": {
           "name": "presencas_ligacoes_espaco_presenca_fk",
           "tableFrom": "presencas_ligacoes",
-          "tableTo": "presencas",
           "columnsFrom": [
             "espaco_id",
             "presenca_id"
           ],
+          "tableTo": "presencas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "presencas_ligacoes_espaco_pessoa_fk": {
           "name": "presencas_ligacoes_espaco_pessoa_fk",
           "tableFrom": "presencas_ligacoes",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "presencas_ligacoes_espaco_ligado_por_fk": {
           "name": "presencas_ligacoes_espaco_ligado_por_fk",
           "tableFrom": "presencas_ligacoes",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "ligado_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "presencas_ligacoes_espaco_id_id_unique": {
           "name": "presencas_ligacoes_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "presencas_ligacoes_espaco_presenca_unique": {
           "name": "presencas_ligacoes_espaco_presenca_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "presenca_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -10016,9 +10016,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "progressoes_espaco_nivel_idx": {
           "name": "progressoes_espaco_nivel_idx",
@@ -10037,103 +10037,103 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "progressoes_correcao_fk": {
           "name": "progressoes_correcao_fk",
           "tableFrom": "progressoes",
-          "tableTo": "progressoes",
           "columnsFrom": [
             "espaco_id",
             "corrige_id"
           ],
+          "tableTo": "progressoes",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "progressoes_espaco_id_espacos_id_fk": {
           "name": "progressoes_espaco_id_espacos_id_fk",
           "tableFrom": "progressoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "progressoes_espaco_pessoa_fk": {
           "name": "progressoes_espaco_pessoa_fk",
           "tableFrom": "progressoes",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "progressoes_espaco_nivel_fk": {
           "name": "progressoes_espaco_nivel_fk",
           "tableFrom": "progressoes",
-          "tableTo": "niveis",
           "columnsFrom": [
             "espaco_id",
             "nivel_id"
           ],
+          "tableTo": "niveis",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "progressoes_espaco_concedida_por_fk": {
           "name": "progressoes_espaco_concedida_por_fk",
           "tableFrom": "progressoes",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "concedida_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "progressoes_correcao_unica": {
           "name": "progressoes_correcao_unica",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "corrige_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "progressoes_espaco_id_id_unique": {
           "name": "progressoes_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -10272,9 +10272,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "recebimentos_espaco_recebido_em_idx": {
           "name": "recebimentos_espaco_recebido_em_idx",
@@ -10299,9 +10299,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "recebimentos_espaco_id_externo_uidx": {
           "name": "recebimentos_espaco_id_externo_uidx",
@@ -10320,81 +10320,81 @@
             }
           ],
           "isUnique": true,
-          "where": "\"recebimentos\".\"id_externo\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"recebimentos\".\"id_externo\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "recebimentos_espaco_id_espacos_id_fk": {
           "name": "recebimentos_espaco_id_espacos_id_fk",
           "tableFrom": "recebimentos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "recebimentos_espaco_cobranca_fk": {
           "name": "recebimentos_espaco_cobranca_fk",
           "tableFrom": "recebimentos",
-          "tableTo": "cobrancas",
           "columnsFrom": [
             "espaco_id",
             "cobranca_id"
           ],
+          "tableTo": "cobrancas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "recebimentos_espaco_registrado_por_fk": {
           "name": "recebimentos_espaco_registrado_por_fk",
           "tableFrom": "recebimentos",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "registrado_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "recebimentos_espaco_desfeito_por_fk": {
           "name": "recebimentos_espaco_desfeito_por_fk",
           "tableFrom": "recebimentos",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "desfeito_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "recebimentos_espaco_id_id_unique": {
           "name": "recebimentos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -10505,34 +10505,34 @@
         "receitas_espaco_id_espacos_id_fk": {
           "name": "receitas_espaco_id_espacos_id_fk",
           "tableFrom": "receitas",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "receitas_espaco_id_id_unique": {
           "name": "receitas_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "receitas_espaco_chave_unique": {
           "name": "receitas_espaco_chave_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "chave"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -10660,9 +10660,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "regras_periodo_espaco_local_idx": {
           "name": "regras_periodo_espaco_local_idx",
@@ -10681,51 +10681,51 @@
             }
           ],
           "isUnique": false,
-          "where": "\"regras_periodo\".\"local_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"regras_periodo\".\"local_id\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "regras_periodo_espaco_id_espacos_id_fk": {
           "name": "regras_periodo_espaco_id_espacos_id_fk",
           "tableFrom": "regras_periodo",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "regras_periodo_espaco_local_fk": {
           "name": "regras_periodo_espaco_local_fk",
           "tableFrom": "regras_periodo",
-          "tableTo": "locais",
           "columnsFrom": [
             "espaco_id",
             "local_id"
           ],
+          "tableTo": "locais",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "regras_periodo_espaco_id_id_unique": {
           "name": "regras_periodo_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -10837,10 +10837,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"relacoes\".\"contato_principal\"",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"relacoes\".\"contato_principal\"",
+          "concurrently": false
         },
         "relacoes_espaco_financeiro_uidx": {
           "name": "relacoes_espaco_financeiro_uidx",
@@ -10859,10 +10859,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"relacoes\".\"financeiro\"",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"relacoes\".\"financeiro\"",
+          "concurrently": false
         },
         "relacoes_espaco_par_sem_ciclo_uidx": {
           "name": "relacoes_espaco_par_sem_ciclo_uidx",
@@ -10875,21 +10875,21 @@
             },
             {
               "expression": "least(\"pessoa_id\", \"relacionada_id\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "greatest(\"pessoa_id\", \"relacionada_id\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "relacoes_espaco_relacionada_idx": {
           "name": "relacoes_espaco_relacionada_idx",
@@ -10908,74 +10908,74 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "relacoes_espaco_id_espacos_id_fk": {
           "name": "relacoes_espaco_id_espacos_id_fk",
           "tableFrom": "relacoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "relacoes_espaco_pessoa_fk": {
           "name": "relacoes_espaco_pessoa_fk",
           "tableFrom": "relacoes",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "relacoes_espaco_relacionada_fk": {
           "name": "relacoes_espaco_relacionada_fk",
           "tableFrom": "relacoes",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "relacionada_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "relacoes_espaco_id_id_unique": {
           "name": "relacoes_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "relacoes_espaco_pessoa_relacionada_unique": {
           "name": "relacoes_espaco_pessoa_relacionada_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "pessoa_id",
             "relacionada_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -11083,73 +11083,73 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "respostas_saida_espaco_id_espacos_id_fk": {
           "name": "respostas_saida_espaco_id_espacos_id_fk",
           "tableFrom": "respostas_saida",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "respostas_saida_espaco_pessoa_fk": {
           "name": "respostas_saida_espaco_pessoa_fk",
           "tableFrom": "respostas_saida",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "respostas_saida_espaco_vinculo_fk": {
           "name": "respostas_saida_espaco_vinculo_fk",
           "tableFrom": "respostas_saida",
-          "tableTo": "vinculos",
           "columnsFrom": [
             "espaco_id",
             "vinculo_id"
           ],
+          "tableTo": "vinculos",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "respostas_saida_espaco_id_id_unique": {
           "name": "respostas_saida_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "respostas_saida_espaco_vinculo_unique": {
           "name": "respostas_saida_espaco_vinculo_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "vinculo_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -11225,49 +11225,49 @@
         "riscos_espaco_id_espacos_id_fk": {
           "name": "riscos_espaco_id_espacos_id_fk",
           "tableFrom": "riscos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "riscos_espaco_pessoa_fk": {
           "name": "riscos_espaco_pessoa_fk",
           "tableFrom": "riscos",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "riscos_espaco_id_id_unique": {
           "name": "riscos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "riscos_espaco_pessoa_unique": {
           "name": "riscos_espaco_pessoa_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "pessoa_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -11343,49 +11343,49 @@
         "riscos_financeiros_espaco_id_espacos_id_fk": {
           "name": "riscos_financeiros_espaco_id_espacos_id_fk",
           "tableFrom": "riscos_financeiros",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "riscos_financeiros_espaco_pessoa_fk": {
           "name": "riscos_financeiros_espaco_pessoa_fk",
           "tableFrom": "riscos_financeiros",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "riscos_financeiros_espaco_id_id_unique": {
           "name": "riscos_financeiros_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "riscos_financeiros_espaco_pessoa_unique": {
           "name": "riscos_financeiros_espaco_pessoa_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "pessoa_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -11455,56 +11455,56 @@
             },
             {
               "expression": "lower(\"nome\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "segmentos_espaco_id_espacos_id_fk": {
           "name": "segmentos_espaco_id_espacos_id_fk",
           "tableFrom": "segmentos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "segmentos_espaco_criado_por_fk": {
           "name": "segmentos_espaco_criado_por_fk",
           "tableFrom": "segmentos",
-          "tableTo": "membros",
           "columnsFrom": [
             "espaco_id",
             "criado_por"
           ],
+          "tableTo": "membros",
           "columnsTo": [
             "espaco_id",
             "usuario_id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "segmentos_espaco_id_id_unique": {
           "name": "segmentos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -11639,10 +11639,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"tarefas\".\"situacao\" in ('pendente', 'falhou', 'rodando')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"tarefas\".\"situacao\" in ('pendente', 'falhou', 'rodando')",
+          "concurrently": false
         },
         "tarefas_espaco_criado_idx": {
           "name": "tarefas_espaco_criado_idx",
@@ -11661,43 +11661,43 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "tarefas_espaco_id_espacos_id_fk": {
           "name": "tarefas_espaco_id_espacos_id_fk",
           "tableFrom": "tarefas",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "tarefas_espaco_id_id_unique": {
           "name": "tarefas_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "tarefas_espaco_chave_unique": {
           "name": "tarefas_espaco_chave_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "chave_idempotencia"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -11772,50 +11772,50 @@
         "termo_versoes_espaco_id_espacos_id_fk": {
           "name": "termo_versoes_espaco_id_espacos_id_fk",
           "tableFrom": "termo_versoes",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "termo_versoes_espaco_termo_fk": {
           "name": "termo_versoes_espaco_termo_fk",
           "tableFrom": "termo_versoes",
-          "tableTo": "termos",
           "columnsFrom": [
             "espaco_id",
             "termo_id"
           ],
+          "tableTo": "termos",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "termo_versoes_espaco_id_id_unique": {
           "name": "termo_versoes_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         },
         "termo_versoes_espaco_termo_versao_unique": {
           "name": "termo_versoes_espaco_termo_versao_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "termo_id",
             "versao"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -11898,36 +11898,36 @@
             }
           ],
           "isUnique": true,
-          "where": "\"termos\".\"tipo\" <> 'outro'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"termos\".\"tipo\" <> 'outro'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "termos_espaco_id_espacos_id_fk": {
           "name": "termos_espaco_id_espacos_id_fk",
           "tableFrom": "termos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "termos_espaco_id_id_unique": {
           "name": "termos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -12040,10 +12040,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"vinculos\".\"fim_em\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"vinculos\".\"fim_em\" is null",
+          "concurrently": false
         },
         "vinculos_espaco_pessoa_inicio_idx": {
           "name": "vinculos_espaco_pessoa_inicio_idx",
@@ -12080,9 +12080,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "vinculos_espaco_grupo_fim_idx": {
           "name": "vinculos_espaco_grupo_fim_idx",
@@ -12107,9 +12107,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "vinculos_espaco_fim_pessoa_idx": {
           "name": "vinculos_espaco_fim_pessoa_idx",
@@ -12134,80 +12134,80 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "vinculos_espaco_id_espacos_id_fk": {
           "name": "vinculos_espaco_id_espacos_id_fk",
           "tableFrom": "vinculos",
-          "tableTo": "espacos",
           "columnsFrom": [
             "espaco_id"
           ],
+          "tableTo": "espacos",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "vinculos_espaco_pessoa_fk": {
           "name": "vinculos_espaco_pessoa_fk",
           "tableFrom": "vinculos",
-          "tableTo": "pessoas",
           "columnsFrom": [
             "espaco_id",
             "pessoa_id"
           ],
+          "tableTo": "pessoas",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "vinculos_espaco_grupo_fk": {
           "name": "vinculos_espaco_grupo_fk",
           "tableFrom": "vinculos",
-          "tableTo": "grupos",
           "columnsFrom": [
             "espaco_id",
             "grupo_id"
           ],
+          "tableTo": "grupos",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "vinculos_espaco_local_fk": {
           "name": "vinculos_espaco_local_fk",
           "tableFrom": "vinculos",
-          "tableTo": "locais",
           "columnsFrom": [
             "espaco_id",
             "local_id"
           ],
+          "tableTo": "locais",
           "columnsTo": [
             "espaco_id",
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "vinculos_espaco_id_id_unique": {
           "name": "vinculos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "espaco_id",
             "id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -12233,10 +12233,10 @@
     "auth": "auth",
     "privado": "privado"
   },
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

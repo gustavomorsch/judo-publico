@@ -1020,15 +1020,22 @@
     {
       "idx": 145,
       "version": "7",
-      "when": 1798324047191,
-      "tag": "0145_taxa_do_evento_din18",
+      "when": 1798323264857,
+      "tag": "0145_sistema_campanha_avaliacoes_rep4",
       "breakpoints": true
     },
     {
       "idx": 146,
       "version": "7",
-      "when": 1798324049982,
-      "tag": "0146_rls_taxa_do_evento_din18",
+      "when": 1798328205132,
+      "tag": "0146_taxa_do_evento_din18",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1798328206149,
+      "tag": "0147_rls_taxa_do_evento_din18",
       "breakpoints": true
     }
   ]

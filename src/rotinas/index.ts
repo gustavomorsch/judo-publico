@@ -9,6 +9,7 @@ import {
   type ExecutorTarefa,
   type RotinaAgendada,
 } from '../blocos/nucleo/index.ts'
+import { EXECUTORES_REPUTACAO, ROTINAS_REPUTACAO } from '../blocos/reputacao/index.ts'
 import { EXECUTORES_RETENCAO, ROTINAS_RETENCAO } from '../blocos/retencao/index.ts'
 import { RECEITAS_PRODUCAO } from '../receitas/index.ts'
 
@@ -17,6 +18,7 @@ export const ROTINAS_PRODUCAO: ReadonlyArray<RotinaAgendada> = [
   ...ROTINAS_AGENDA,
   ...ROTINAS_DINHEIRO,
   ...ROTINAS_RETENCAO,
+  ...ROTINAS_REPUTACAO,
   ...ROTINAS_DOCUMENTOS,
   ...ROTINAS_AUTOMACOES,
 ]
@@ -26,6 +28,7 @@ export const EXECUTORES_PRODUCAO: Readonly<Record<string, ExecutorTarefa>> = {
   ...EXECUTORES_AGENDA,
   ...EXECUTORES_DINHEIRO,
   ...EXECUTORES_RETENCAO,
+  ...EXECUTORES_REPUTACAO,
   ...EXECUTORES_DOCUMENTOS,
   ...criarExecutoresReceitas(RECEITAS_PRODUCAO),
 }
