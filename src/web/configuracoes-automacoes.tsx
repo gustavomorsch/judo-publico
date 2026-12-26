@@ -131,6 +131,7 @@ export default function TelaConfiguracoesAutomacoes({ espaco }: { espaco: Espaco
         </p>
       </div>
 
+      <a href="/aprovar" className="inline-flex min-h-11 items-center text-primary underline">Aprovar mensagens</a>
       <a href="/configuracoes/automacoes/registro" className="inline-flex min-h-11 items-center text-primary underline">Ver registro de automações</a>
       {consulta.isError && <Card><CardContent role="alert" className="flex flex-col gap-3 pt-6">
         <p>Não foi possível atualizar as rotinas. Os últimos dados continuam disponíveis.</p>
@@ -225,6 +226,9 @@ function FormularioReceita({ receita, espacoId }: { receita: ReceitaEspacoDto; e
   const [valores, definirValores] = useState(() => Object.fromEntries(Object.entries(receita.parametros).map(([chave, valor]) => [chave, typeof valor === 'number' || typeof valor === 'string' ? String(valor) : ''])))
   const [erros, definirErros] = useState<Record<string, string>>(receita.revisaoParametros ?? {})
   const [ligada, definirLigada] = useState(receita.ligada)
+  const [modo, definirModo] = useState(receita.modo)
+  const [confirmado, definirConfirmado] = useState(false)
+  const exigeConfirmacao = modo === 'automatico' && receita.modo !== 'automatico' && receita.exigeConfirmacaoAutomatico === true
   const [mensagem, definirMensagem] = useState('')
   const mutacao = useMutation({
     networkMode: 'always',
@@ -253,7 +257,8 @@ function FormularioReceita({ receita, espacoId }: { receita: ReceitaEspacoDto; e
       return
     }
     definirErros({})
-    mutacao.mutate({ ligada, modo: receita.modo, parametros: validacao.data })
+    if (exigeConfirmacao && !confirmado) { definirMensagem('Confirme a mudança para automático antes de salvar.'); return }
+    mutacao.mutate({ ligada, modo, parametros: validacao.data, ...(exigeConfirmacao && confirmado ? { confirmarAutomatico: true } : {}) })
   }
   return <li className="min-w-0">
     <Card className="min-w-0 wrap-anywhere"><CardContent className="flex min-w-0 flex-col gap-3 pt-6">
@@ -267,7 +272,17 @@ function FormularioReceita({ receita, espacoId }: { receita: ReceitaEspacoDto; e
             onChange={(evento) => definirLigada(evento.target.checked)} aria-label={`Ligar ${receita.nome}`} />
           {ligada ? 'Ligada' : 'Desligada'}
         </label>
-        <p className="text-sm">Modo: {receita.modo === 'aprovacao' ? 'Pedir aprovação' : 'Automático'}</p>
+        <Label htmlFor={`${receita.chave}-modo`}>Modo de {receita.nome}</Label>
+        <select id={`${receita.chave}-modo`} value={modo} disabled={mutacao.isPending}
+          onChange={(evento) => { definirModo(evento.target.value as AjusteReceita['modo']); definirConfirmado(false); definirMensagem(''); mutacao.reset() }}
+          className="min-h-11 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-foreground">
+          <option value="aprovacao">Pedir aprovação</option><option value="automatico">Automático</option>
+        </select>
+        {modo === 'automatico' && <p className="text-sm">Novas execuções poderão preparar mensagens sem aprovação. As que já esperam continuam pendentes.</p>}
+        {exigeConfirmacao && <div className="flex min-w-0 flex-col gap-2 rounded-md border border-warning p-3">
+          <p>Esta receita envolve dinheiro ou envio em massa. Confirme que deseja preparar as próximas mensagens automaticamente.</p>
+          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={confirmado} disabled={mutacao.isPending} onChange={(evento) => definirConfirmado(evento.target.checked)} />Confirmo a mudança para automático</label>
+        </div>}
         {receita.campos.map((campo) => {
           const id = `${receita.chave}-${campo.chave}`
           return <div key={campo.chave} className="flex min-w-0 flex-col gap-1">

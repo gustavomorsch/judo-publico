@@ -1016,6 +1016,13 @@
       "when": 1798319446946,
       "tag": "0144_rls_whatsapp_com3",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1798323484098,
+      "tag": "0145_aprovacao_receitas",
+      "breakpoints": true
     }
   ]
 }

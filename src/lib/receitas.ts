@@ -18,6 +18,7 @@ export interface ReceitaPacote {
   readonly disponivel: boolean
   readonly blocosNecessarios: readonly BlocoId[]
   readonly campos: readonly CampoParametroReceita[]
+  readonly envioEmMassa?: boolean
 }
 
 export interface ReceitaEspacoDto {
@@ -30,6 +31,7 @@ export interface ReceitaEspacoDto {
   parametros: Record<string, unknown>
   revisaoParametros?: Record<string, string>
   campos: readonly CampoParametroReceita[]
+  exigeConfirmacaoAutomatico?: boolean
 }
 
 export interface RespostaReceitasEspacoDto {
@@ -40,6 +42,7 @@ export const esquemaAjusteReceita = z.object({
   ligada: z.boolean(),
   modo: z.enum(['aprovacao', 'automatico']),
   parametros: z.record(z.string(), z.unknown()),
+  confirmarAutomatico: z.literal(true).optional(),
 }).strict()
 export type AjusteReceita = z.infer<typeof esquemaAjusteReceita>
 

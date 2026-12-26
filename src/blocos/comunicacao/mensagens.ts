@@ -71,6 +71,8 @@ export interface ResultadoPrepararDemoMensagens {
 export interface OpcoesServicoMensagens {
   agora?: () => Date
   modo?: 'usuario' | 'sistema'
+  // Guarda interna das automações. Nunca vem do corpo da rota de preparação.
+  previaEsperada?: { pessoaId: string; telefone: string; textoFinal: string }
 }
 
 interface LinhaMensagemBanco {
@@ -214,6 +216,10 @@ export async function prepararMensagemNoBanco(
   const textoFinal = linkEhOpcional
     ? renderizarTextoModeloComLinkOpcional(textoModelo, variaveisFinais)
     : renderizarTextoModelo(textoModelo, variaveisFinais).trim()
+  const esperada = opcoes?.previaEsperada
+  if (esperada && (esperada.pessoaId !== pessoa.id || normalizarTelefoneE164(esperada.telefone) !== telefoneNormalizado || esperada.textoFinal !== textoFinal)) {
+    return { ok: false, status: 409, code: 'PREVIA_ALTERADA', message: 'Os dados mudaram. Confira a prévia novamente.' }
+  }
   if (textoFinal.length < 1 || textoFinal.length > LIMITE_TEXTO_MENSAGEM) {
     return {
       ok: false,

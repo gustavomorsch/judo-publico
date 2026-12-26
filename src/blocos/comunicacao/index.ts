@@ -66,3 +66,5 @@ export {
   type FiltrosListarMensagens,
 } from './validacao.ts'
 export { listarMensagensDoRegistroNoBanco } from './registro-automacoes.ts'
+
+export { lerConfiguracaoEspacoNoBanco as lerConfiguracaoMensagensNoBanco } from './servico.ts'

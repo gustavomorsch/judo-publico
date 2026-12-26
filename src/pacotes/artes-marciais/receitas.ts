@@ -6,6 +6,7 @@ const hora: CampoParametroReceita = { chave: 'hora', rotulo: 'Horário (hora loc
 export const RECEITAS_ARTES_MARCIAIS: readonly ReceitaPacote[] = [
   {
     chave: 'agenda.compromisso_cancelado',
+    envioEmMassa: true,
     nome: (t) => `Cancelamento de ${t('compromisso')}`,
     descricao: (t) => `Prepara um aviso de cancelamento para ${flexaoGenero(t, 'contato_relacionado', 'os', 'as')} ${t('contato_relacionado', { plural: true })} ${flexaoGenero(t, 'grupo', 'do', 'da')} ${t('grupo')}, uma vez por família.`,
     disponivel: false, blocosNecessarios: ['agenda', 'pessoas'],
@@ -13,6 +14,7 @@ export const RECEITAS_ARTES_MARCIAIS: readonly ReceitaPacote[] = [
   },
   {
     chave: 'agenda.recesso', nome: () => 'Aviso de recesso',
+    envioEmMassa: true,
     descricao: (t) => `Prepara um aviso com as datas de recesso para ${flexaoGenero(t, 'contato_relacionado', 'os', 'as')} ${t('contato_relacionado', { plural: true })} de cada ${t('local')}.`,
     disponivel: false, blocosNecessarios: ['agenda', 'pessoas'],
     campos: [{ chave: 'antecedenciaDias', rotulo: 'Antecedência (dias)', minimo: 1, maximo: 30, padrao: 7 }, hora],

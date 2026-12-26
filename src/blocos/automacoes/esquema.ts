@@ -62,7 +62,7 @@ export const receitas = pgTable(
   ],
 )
 
-// Uma linha por acontecimento tratado por uma receita. Só o sistema grava.
+// Uma linha por acontecimento tratado por uma receita. Decisões do dono passam por função estreita.
 export const execucoes = pgTable(
   'execucoes',
   {
@@ -77,6 +77,9 @@ export const execucoes = pgTable(
     executarEm: timestamp('executar_em', { withTimezone: true }).notNull(),
     // Somente IDs e códigos, nunca nome, telefone ou texto.
     resultado: jsonb('resultado').$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+    aguardandoDesde: timestamp('aguardando_desde', { withTimezone: true }),
+    aprovacaoId: uuid('aprovacao_id'),
+    previaAprovada: text('previa_aprovada'),
     concluidaEm: timestamp('concluida_em', { withTimezone: true }),
     criadoEm: momento('criado_em'),
     atualizadoEm: momento('atualizado_em'),
@@ -91,6 +94,9 @@ export const execucoes = pgTable(
     }).onDelete('restrict'),
     index('execucoes_espaco_criado_idx').on(t.espacoId, t.criadoEm, t.id),
     index('execucoes_espaco_gatilho_idx').on(t.espacoId, t.gatilhoId),
+    index('execucoes_aprovacao_idx').on(t.espacoId, t.aguardandoDesde, t.id)
+      .where(sql`${t.situacao} = 'aguardando_aprovacao'`),
+    check('execucoes_previa_aprovada_valida', sql`${t.previaAprovada} is null or ${t.previaAprovada} ~ '^[0-9a-f]{64}$'`),
     check(
       'execucoes_gatilho_tipo_valido',
       sql`char_length(${t.gatilhoTipo}) <= 120 and ${t.gatilhoTipo} ~ '^[a-z][a-z0-9_.]*$'`,

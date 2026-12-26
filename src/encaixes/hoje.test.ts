@@ -175,6 +175,7 @@ describe('motor de encaixes da tela Hoje com transação somente leitura e savep
     expect(ENCAIXES_PRODUCAO.map((encaixe) => encaixe.id)).toEqual([
       'nucleo.implantacao',
       'nucleo.instalar_app',
+      'automacoes.aprovacoes',
       'agenda.grupos_alocados',
       'agenda.compromissos_hoje',
       'dinheiro.pendencias_provedor',
