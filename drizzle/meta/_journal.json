@@ -918,6 +918,20 @@
       "when": 1798242177891,
       "tag": "0130_feriados_2026_a_2028",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1798245671126,
+      "tag": "0131_gestao_metas",
+      "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1798245673096,
+      "tag": "0132_rls_metas",
+      "breakpoints": true
     }
   ]
 }

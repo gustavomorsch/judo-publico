@@ -219,6 +219,8 @@ test('GES.3 em 375 px: dono abre o painel, as listas e a tabela no pior caso; eq
     await expect(pagina).toHaveURL(/\/painel\/clientes$/)
     await expect(pagina.getByRole('heading', { name: 'Painel de alunos', exact: true })).toBeVisible()
     await expect(pagina.getByRole('button', { name: 'Entradas: 1', exact: true })).toBeVisible()
+    await expect(pagina.getByRole('heading', { name: 'Metas', exact: true })).toBeVisible()
+    await expect(pagina.getByText(/meta 22/)).toBeVisible()
     await conferirSemRolagemHorizontal(pagina)
 
     await pagina.getByRole('button', { name: `Em risco: ${total}`, exact: true }).click()

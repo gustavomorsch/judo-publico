@@ -6,6 +6,7 @@ import { seedComunicacao } from './comunicacao.ts'
 import { seedDinheiro } from './dinheiro.ts'
 import { seedDocumentos } from './documentos.ts'
 import { seedEquipe } from './equipe.ts'
+import { seedGestao } from './gestao.ts'
 import { seedIntegracoes } from './integracoes.ts'
 import { seedNiveis } from './niveis.ts'
 import { seedNucleo } from './nucleo.ts'
@@ -46,6 +47,7 @@ export const SEEDS_BLOCOS: readonly SeedBloco[] = [
   seedIntegracoes,
   seedRetencao,
   seedAutomacoes,
+  seedGestao,
 ]
 
 export function conferirAmbienteSeed(opcoes: Pick<OpcoesSeedDemo, 'ambiente'> = {}): void {

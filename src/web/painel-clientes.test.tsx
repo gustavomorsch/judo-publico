@@ -65,6 +65,7 @@ function criarDto(override: Partial<RespostaPainelClientesDto> = {}): RespostaPa
         gruposDoLocal: [linhaAzul, linhaVerde],
       },
     ],
+    metas: [],
     ...override,
   }
 }
@@ -151,6 +152,8 @@ describe('Painel de clientes (GES.3)', () => {
     )
     expect(screen.getByRole('link', { name: 'Ativos: 182 (+4 no mês)' })).toHaveAttribute('href', '/clientes?situacao=ativos')
     expect(screen.getByText(/Risco calculado em 15\/11\/2026 06:00/)).toBeVisible()
+    // Sem meta cadastrada, nada muda na tela.
+    expect(screen.queryByRole('heading', { name: 'Metas' })).not.toBeInTheDocument()
 
     const motivos = screen.getByRole('list', { name: 'Saídas do mês por motivo' })
     expect(within(motivos).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
@@ -288,6 +291,87 @@ describe('Painel de clientes (GES.3)', () => {
     const menu = screen.getByRole('navigation', { name: 'Funções do espaço' })
     expect(within(menu).getByRole('link', { name: 'Painel de atletas' })).toHaveAttribute('href', '/painel/clientes')
     expect(within(menu).getByRole('link', { name: 'Painel' })).toHaveAttribute('href', '/painel/financeiro')
+  })
+
+  it('GES.4 CA3: mostra o realizado contra a meta no painel quando há metas e exibe o aviso quando semHistoricoNoPrazo for verdadeiro', async () => {
+    abrir([
+      criarDto({
+        metas: [
+          {
+            metaId: ID(801),
+            indicadorId: 'pessoas.clientes_ativos',
+            indicadorNome: 'Alunos ativos',
+            unidade: 'numero',
+            sentidoBom: 'subir',
+            tipoRitmo: 'posicao',
+            inicio: '2026-10-15',
+            fim: '2027-03-31',
+            valorInicial: 178,
+            valorAtual: 182,
+            valorAlvo: 220,
+            faltam: 38,
+            ritmoNecessario: 8.5,
+            ritmoAtual: 4,
+            unidadeRitmo: 'mes',
+            percentualConcluido: 10,
+            situacao: 'abaixo_do_ritmo',
+            disponibilidade: 'disponivel',
+            semHistoricoNoPrazo: false,
+          },
+          {
+            metaId: ID(802),
+            indicadorId: 'pessoas.entradas',
+            indicadorNome: 'Entradas de alunos',
+            unidade: 'numero',
+            sentidoBom: 'subir',
+            tipoRitmo: 'fluxo_mensal',
+            inicio: '2026-11-01',
+            fim: '2026-11-30',
+            valorInicial: 0,
+            valorAtual: 9,
+            valorAlvo: 12,
+            faltam: 3,
+            ritmoNecessario: 1.4,
+            ritmoAtual: 4.2,
+            unidadeRitmo: 'semana',
+            percentualConcluido: 75,
+            situacao: 'no_ritmo',
+            disponibilidade: 'disponivel',
+            semHistoricoNoPrazo: false,
+          },
+          {
+            metaId: ID(803),
+            indicadorId: 'gestao.clientes_ativos_em_dia',
+            indicadorNome: 'Alunos ativos com pagamento em dia',
+            unidade: 'numero',
+            sentidoBom: 'subir',
+            tipoRitmo: 'posicao',
+            inicio: '2026-09-01',
+            fim: '2026-10-31',
+            valorInicial: 150,
+            valorAtual: 170,
+            valorAlvo: 180,
+            faltam: 10,
+            ritmoNecessario: null,
+            ritmoAtual: null,
+            unidadeRitmo: 'mes',
+            percentualConcluido: 67,
+            situacao: 'prazo_vencido',
+            disponibilidade: 'disponivel',
+            semHistoricoNoPrazo: true,
+          },
+        ],
+      }),
+    ])
+
+    expect(await screen.findByRole('heading', { name: 'Metas' })).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Gerenciar metas' })).toHaveAttribute('href', '/metas')
+    const listaMetas = screen.getByRole('list', { name: 'Metas' })
+    expect(within(listaMetas).getByText('Alunos ativos')).toBeVisible()
+    expect(within(listaMetas).getByText(/182 · meta 220 · Abaixo do ritmo · prazo 31\/03\/2027/)).toBeVisible()
+    expect(within(listaMetas).getByText('Entradas de alunos')).toBeVisible()
+    expect(within(listaMetas).getByText(/9 · meta 12 · No ritmo · prazo 30\/11\/2026/)).toBeVisible()
+    expect(within(listaMetas).getByText(/Este indicador não guarda histórico da data final/)).toBeVisible()
   })
 
   it('equipe não vê o menu, não abre a tela e não chama a API', async () => {

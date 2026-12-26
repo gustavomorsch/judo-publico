@@ -1,6 +1,7 @@
 // Contratos puros e formatadores do painel de clientes (GES.3).
 import type { MotivoSaidaVinculo } from '../pacotes/tipos.ts'
 import { calcularPercentualInteiro } from './indicadores.ts'
+import type { RealizadoContraMetaDto } from './metas.ts'
 
 export interface GrupoResumoPainelDto {
   id: string
@@ -67,6 +68,8 @@ export interface RespostaPainelClientesDto {
   frequenciaDisponivel: boolean
   // null: agenda desligada neste espaço.
   locais: LocalPainelClientesDto[] | null
+  // Realizado contra a meta dos indicadores com meta ativa que aparecem neste painel (GES.4 CA3).
+  metas: RealizadoContraMetaDto[]
 }
 
 export function calcularOcupacaoGrupo(ativos: number, capacidade: number | null): OcupacaoPainelDto {

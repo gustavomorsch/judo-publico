@@ -192,6 +192,9 @@ export const DEMO_IDS = {
   execucaoTesteB: '019a0000-0000-7000-8000-000000002412',
   segmentoFaixasAmarelasA: '019a0000-0000-7000-8000-000000002101',
   segmentoAtivosB: '019a0000-0000-7000-8000-000000002102',
+  metaAbaixoA: '019a0000-0000-7000-8000-000000002501',
+  metaNoRitmoA: '019a0000-0000-7000-8000-000000002502',
+  metaB: '019a0000-0000-7000-8000-000000002503',
 } as const
 
 // E-mails sintéticos (RFC 2606 .example) só para demonstração e testes locais.

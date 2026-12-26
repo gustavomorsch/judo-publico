@@ -37,7 +37,7 @@ import {
 import { receitaTeste } from '../receitas/teste.ts'
 import { criarRotasComunicacao, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
-import { criarRotasGestao, criarRotasPainel } from '../blocos/gestao/index.ts'
+import { criarRotasGestao, criarRotasMetas, criarRotasPainel } from '../blocos/gestao/index.ts'
 import { criarRotasRahzTesteIntegracoes } from '../blocos/integracoes/index.ts'
 import {
   criarRotasAssinaturas,
@@ -1977,6 +1977,16 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     '/api/painel',
     criarRotasPainel({
       executarTransacaoLeitura,
+      indicadores: dependencias.indicadores ?? INDICADORES_PRODUCAO,
+      agora,
+    }),
+  )
+  app.route(
+    '/api/metas',
+    criarRotasMetas({
+      executarTransacao,
+      executarTransacaoLeitura,
+      indicadores: dependencias.indicadores ?? INDICADORES_PRODUCAO,
       agora,
     }),
   )

@@ -8,6 +8,12 @@ import { formatarDataIsoBr, formatarMesAnoExtenso } from '@/lib/dinheiro'
 import type { FuncaoTradutorTermos } from '@/lib/dicionario'
 import { flexaoGenero } from '@/lib/implantacao'
 import {
+  formatarAvisoSemHistoricoMeta,
+  formatarRealizadoContraMetaTexto,
+  ROTULOS_SITUACAO_META,
+  type SituacaoMeta,
+} from '@/lib/metas'
+import {
   formatarNumero,
   formatarOcupacao,
   formatarVariacao,
@@ -167,6 +173,19 @@ const CLASSE_NUMERO =
   'flex min-h-14 w-full min-w-0 items-center rounded-lg border border-border bg-card px-3 py-3 text-left text-base font-semibold text-primary underline underline-offset-4 wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const CLASSE_NUMERO_TABELA =
   'inline-flex min-h-11 min-w-11 items-center text-left text-primary underline underline-offset-4 wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+
+function classeBadgeSituacaoMeta(situacao: SituacaoMeta): string {
+  if (situacao === 'atingida' || situacao === 'no_ritmo') {
+    return 'border-success/30 bg-success/10 text-success'
+  }
+  if (situacao === 'abaixo_do_ritmo') {
+    return 'border-warning/40 bg-warning/15 text-warning'
+  }
+  if (situacao === 'prazo_vencido') {
+    return 'border-destructive/30 bg-destructive/10 text-destructive'
+  }
+  return 'border-border bg-muted text-muted-foreground'
+}
 
 export default function TelaPainelClientes({ espaco }: { espaco: EspacoUsuario }) {
   const { t } = useTermos(espaco)
@@ -376,6 +395,51 @@ export default function TelaPainelClientes({ espaco }: { espaco: EspacoUsuario }
       </section>
 
       {selecao && lista ? <ListaPessoas key={JSON.stringify(selecao)} {...lista} aoFechar={fechar} /> : null}
+
+      {dados.metas.length > 0 ? (
+        <section aria-labelledby="titulo-metas-painel-clientes" className="flex min-w-0 flex-col gap-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <h2 id="titulo-metas-painel-clientes" className="text-lg font-semibold">
+              Metas
+            </h2>
+            <Link
+              to="/metas"
+              className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4"
+            >
+              Gerenciar metas
+            </Link>
+          </div>
+          <ul
+            aria-labelledby="titulo-metas-painel-clientes"
+            className="flex min-w-0 flex-col gap-2"
+          >
+            {dados.metas.map((meta) => (
+              <li key={meta.metaId} className="min-w-0">
+                <Card className="min-w-0">
+                  <CardContent className="flex min-w-0 flex-col gap-1.5 py-3">
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-semibold wrap-anywhere">{meta.indicadorNome}</span>
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${classeBadgeSituacaoMeta(meta.situacao)}`}
+                      >
+                        {ROTULOS_SITUACAO_META[meta.situacao]}
+                      </span>
+                    </div>
+                    <p className="text-sm text-foreground wrap-anywhere">
+                      {formatarRealizadoContraMetaTexto(meta)} · prazo {formatarDataIsoBr(meta.fim)}
+                    </p>
+                    {meta.semHistoricoNoPrazo ? (
+                      <p role="note" className="text-xs text-muted-foreground wrap-anywhere">
+                        {formatarAvisoSemHistoricoMeta(meta.fim)}
+                      </p>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section aria-labelledby="titulo-saidas-motivo" className="flex min-w-0 flex-col gap-3">
         <h2 id="titulo-saidas-motivo" className="text-lg font-semibold">Saídas do mês por motivo</h2>
