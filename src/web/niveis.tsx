@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import type { NivelDto } from '@/lib/niveis'
 import type { EspacoUsuario } from './espacos-api'
+import { chaveCriterios, CriterioDoNivel, listarCriteriosApi } from './niveis-criterios'
 import { useTermos } from './use-termos'
 
 interface ErroRespostaApi {
@@ -78,6 +79,13 @@ export default function TelaNiveis({ espaco }: { espaco: EspacoUsuario }) {
     queryFn: ({ signal }) => listarNiveisApi(signal),
   })
 
+  // Consulta própria: se os critérios falharem, a escala continua utilizável e o erro aparece como erro.
+  const criterios = useQuery({
+    queryKey: chaveCriterios(espaco.id),
+    queryFn: ({ signal }) => listarCriteriosApi(signal),
+    enabled: consulta.isSuccess && consulta.data.length > 0,
+  })
+
   function trocarNaLista(atualizados: NivelDto[]) {
     queryClient.setQueryData<NivelDto[]>(chave, (anterior) => {
       if (!anterior) return atualizados
@@ -117,6 +125,7 @@ export default function TelaNiveis({ espaco }: { espaco: EspacoUsuario }) {
   })
 
   const ocupado = ativo.isPending || ordem.isPending
+  const criterioDe = (nivelId: string) => criterios.data?.find((item) => item.nivelId === nivelId)
 
   function mover(escala: string, lista: NivelDto[], indice: number, deslocamento: -1 | 1) {
     const destino = indice + deslocamento
@@ -146,6 +155,19 @@ export default function TelaNiveis({ espaco }: { espaco: EspacoUsuario }) {
         <p role="alert" className="text-sm text-destructive wrap-anywhere">
           {erroAcao}
         </p>
+      ) : null}
+
+      {criterios.isError ? (
+        <div role="alert" className="flex min-w-0 flex-col gap-2">
+          <p className="text-sm text-destructive wrap-anywhere">
+            Não foi possível carregar os critérios de {t('avaliacao_progressao')}.
+          </p>
+          <div>
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => void criterios.refetch()}>
+              Carregar critérios de novo
+            </Button>
+          </div>
+        </div>
       ) : null}
 
       {consulta.isPending ? (
@@ -231,6 +253,20 @@ export default function TelaNiveis({ espaco }: { espaco: EspacoUsuario }) {
                         {nivel.ativo ? 'Desativar' : 'Reativar'}
                       </Button>
                     </div>
+                    {/* O último nível ativo não tem avaliação seguinte, então não tem critério. */}
+                    {criterioDe(nivel.id) && grupo.niveis.slice(indice + 1).some((seguinte) => seguinte.ativo) ? (
+                      <div className="min-w-0">
+                        <CriterioDoNivel
+                          espaco={espaco}
+                          nivel={nivel}
+                          criterio={criterioDe(nivel.id)!}
+                          aoSalvar={(texto) => {
+                            setErroAcao(null)
+                            setMensagem(texto)
+                          }}
+                        />
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ol>

@@ -762,3 +762,78 @@ export async function obterFrequenciaMediaEspacoNoBanco(
     Number(linha?.realizadas ?? 0),
   )
 }
+
+// Frequência de várias pessoas numa consulta só, com a mesma regra de frequencia() (PRE.7). Cada pessoa tem o seu início.
+// Quem não teve compromisso elegível no período não aparece no mapa.
+export async function obterFrequenciaPessoasNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  pedidos: ReadonlyArray<{ pessoaId: string; inicio: string }>,
+  fim: string,
+): Promise<Map<string, { presencas: number; realizadas: number }>> {
+  if (pedidos.length === 0) return new Map()
+  const entrada = JSON.stringify(pedidos.map((p) => ({ pessoa_id: p.pessoaId, inicio: p.inicio })))
+  const res = await tx.execute<{ pessoa_id: string; presencas: number; realizadas: number }>(sql`
+    with pedidos as (
+      select x.pessoa_id, x.inicio
+      from jsonb_to_recordset(${entrada}::jsonb) as x(pessoa_id uuid, inicio date)
+    ),
+    -- Cada tabela é lida uma vez só: as políticas de acesso rodam por linha lida, e juntar direto com
+    -- presenca_atual refaria a visão inteira para cada par de pessoa e aula.
+    compromissos_do_periodo as materialized (
+      select c.id, c.grupo_id, c.dia
+      from public.compromissos c
+      where c.espaco_id = ${espacoId}::uuid
+        and c.situacao = 'realizada'
+        and c.dia >= (select min(inicio) from pedidos)
+        and c.dia <= ${fim}::date
+    ),
+    marcacoes as materialized (
+      select pa.compromisso_id, pa.pessoa_id, pa.situacao
+      from public.presenca_atual pa
+      where pa.espaco_id = ${espacoId}::uuid
+        and pa.compromisso_id = any (array(select id from compromissos_do_periodo))
+    ),
+    vinculos_pedidos as materialized (
+      select pd.pessoa_id, pd.inicio, v.grupo_id, v.inicio_em, v.fim_em
+      from pedidos pd
+      inner join public.vinculos v
+        on v.espaco_id = ${espacoId}::uuid
+       and v.pessoa_id = pd.pessoa_id
+    ),
+    -- Fica de fora o compromisso que só tem experimental ou visitante.
+    compromissos_elegiveis as (
+      select c.id, c.grupo_id, c.dia
+      from compromissos_do_periodo c
+      left join (
+        select compromisso_id, bool_or(situacao in ('presente', 'falta', 'falta_justificada')) as regular
+        from marcacoes
+        group by compromisso_id
+      ) m on m.compromisso_id = c.id
+      where coalesce(m.regular, true)
+    ),
+    pares as (
+      select distinct ce.id as compromisso_id, ce.grupo_id, vp.pessoa_id
+      from vinculos_pedidos vp
+      inner join compromissos_elegiveis ce
+        on ce.dia >= vp.inicio
+       and vp.inicio_em <= ce.dia
+       and (vp.fim_em is null or vp.fim_em > ce.dia)
+       and (ce.grupo_id is null or ce.grupo_id = vp.grupo_id)
+    )
+    select
+      p.pessoa_id::text as pessoa_id,
+      count(*)::int as realizadas,
+      count(*) filter (where pa.situacao = 'presente')::int as presencas
+    from pares p
+    left join marcacoes pa
+      on pa.compromisso_id = p.compromisso_id
+     and pa.pessoa_id = p.pessoa_id
+    where pa.situacao in ('presente', 'falta', 'falta_justificada')
+       or (pa.situacao is null and p.grupo_id is not null)
+    group by p.pessoa_id
+  `)
+  return new Map(
+    res.rows.map((l) => [l.pessoa_id, { presencas: Number(l.presencas), realizadas: Number(l.realizadas) }]),
+  )
+}

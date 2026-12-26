@@ -34,6 +34,7 @@ export {
   frequenciaGrupo,
   listarFrequenciaGrupos,
   obterFrequenciaMediaEspacoNoBanco,
+  obterFrequenciaPessoasNoBanco,
   obterResumoFrequenciaPessoa,
   type OpcoesFrequencia,
 } from './frequencia.ts'

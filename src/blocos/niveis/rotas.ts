@@ -5,10 +5,15 @@ import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { Bindings } from '../../servidor/bindings.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { exigirPapel } from '../nucleo/index.ts'
+import { listarCriterios, salvarCriterio } from './criterios.ts'
+import { confirmarElegibilidade, montarElegibilidade } from './elegibilidade.ts'
 import { atualizarNivel, listarNiveis, reordenarNiveis } from './servico.ts'
 import {
   esquemaAtualizarNivel,
+  esquemaConfirmarElegibilidade,
+  esquemaCriterioNivel,
   esquemaListarNiveis,
+  esquemaMontarElegibilidade,
   esquemaParametroIdNivel,
   esquemaReordenarNiveis,
 } from './validacao.ts'
@@ -109,6 +114,48 @@ export function criarRotasNiveis(dependencias: { executarTransacao: ExecutorTran
     } catch (erro) {
       registrarErroSemDadoPessoal('/api/niveis/progressoes/:id/desfazer', erro, c.get('contexto'))
       return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível desfazer. Recarregue o histórico antes de tentar novamente.' } }, 500)
+    }
+  })
+
+  // Lista de elegibilidade (NIV.3). Papel mínimo equipe; o banco limita a equipe aos grupos em que é titular.
+  rotas.get('/elegibilidade', exigirPapel('equipe'), zValidator('query', esquemaMontarElegibilidade, respostaValidacao('Escolha uma data válida.')), async (c) => {
+    try {
+      const resultado = await montarElegibilidade(executar(c), c.get('contexto'), c.req.valid('query'), lerAgora())
+      if (!resultado.ok) return c.json({ error: resultado }, resultado.status)
+      return c.json(resultado.dados, 200)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/niveis/elegibilidade', erro, c.get('contexto'))
+      return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível montar a lista.' } }, 500)
+    }
+  })
+  rotas.post('/elegibilidade', exigirPapel('equipe'), zValidator('json', esquemaConfirmarElegibilidade, respostaValidacao('Confira a data e as pessoas marcadas.')), async (c) => {
+    try {
+      const resultado = await confirmarElegibilidade(executar(c), c.get('contexto'), c.req.valid('json'), lerAgora())
+      if (!resultado.ok) return c.json({ error: resultado }, resultado.status)
+      return c.json(resultado.dados, 201)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/niveis/elegibilidade', erro, c.get('contexto'))
+      return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível confirmar a lista. Atualize a lista antes de tentar de novo.' } }, 500)
+    }
+  })
+  rotas.get('/criterios', exigirPapel('dono'), async (c) => {
+    try {
+      const resultado = await listarCriterios(executar(c), c.get('contexto'))
+      if (!resultado.ok) return c.json({ error: resultado }, resultado.status)
+      return c.json({ criterios: resultado.dados }, 200)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/niveis/criterios', erro, c.get('contexto'))
+      return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível carregar os critérios.' } }, 500)
+    }
+  })
+  rotas.put('/:id/criterio', exigirPapel('dono'), zValidator('param', esquemaParametroIdNivel, respostaValidacao('Identificador de nível inválido.')), zValidator('json', esquemaCriterioNivel, respostaValidacao('Confira os valores do critério.')), async (c) => {
+    try {
+      const resultado = await salvarCriterio(executar(c), c.get('contexto'), c.req.valid('param').id, c.req.valid('json'))
+      if (!resultado.ok) return c.json({ error: resultado }, resultado.status)
+      return c.json({ criterio: resultado.dados }, 200)
+    } catch (erro) {
+      registrarErroSemDadoPessoal('/api/niveis/:id/criterio', erro, c.get('contexto'), c.req.valid('param').id)
+      return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível salvar o critério.' } }, 500)
     }
   })
 

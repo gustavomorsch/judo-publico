@@ -960,6 +960,20 @@
       "when": 1798287808060,
       "tag": "0136_rls_sistema_calendario_agd9",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1798289806399,
+      "tag": "0137_niveis_criterios_elegibilidade",
+      "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1798289808232,
+      "tag": "0138_rls_niveis_criterios_niv3",
+      "breakpoints": true
     }
   ]
 }

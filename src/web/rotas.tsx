@@ -65,6 +65,7 @@ const TelaDemoOperacaoPreguicosa = lazy(() => import('./demo-operacao'))
 const ControleBlocosPreguicoso = lazy(() => import('./prova-blocos'))
 const TelaLocaisPreguicosa = lazy(() => import('./locais'))
 const TelaGraduacaoPreguicosa = lazy(() => import('./graduacao'))
+const TelaMontarExamePreguicosa = lazy(() => import('./montar-exame'))
 const TelaNiveisPreguicosa = lazy(() => import('./niveis'))
 const TelaImportacaoPreguicosa = lazy(() => import('./importacao'))
 const TelaTermosPreguicosa = lazy(() => import('./termos'))
@@ -900,6 +901,10 @@ function PaginaLocais() {
 
 function PaginaGraduacao() {
   return <RotaAutenticada><ConteudoComEspaco papelMinimo="dono">{({ espaco }) => <GuardaBloco espaco={espaco} bloco="niveis"><Suspense fallback={<p aria-busy="true">Carregando graduação...</p>}><TelaGraduacaoPreguicosa key={espaco.id} espaco={espaco} /></Suspense></GuardaBloco>}</ConteudoComEspaco></RotaAutenticada>
+}
+
+function PaginaMontarExame() {
+  return <RotaAutenticada><ConteudoComEspaco papelMinimo="equipe">{({ espaco }) => <GuardaBloco espaco={espaco} bloco="niveis"><Suspense fallback={<p aria-busy="true">Carregando...</p>}><TelaMontarExamePreguicosa key={espaco.id} espaco={espaco} /></Suspense></GuardaBloco>}</ConteudoComEspaco></RotaAutenticada>
 }
 
 function PaginaNiveis() {
@@ -2052,6 +2057,7 @@ const componentesBlocos = {
   locais: PaginaLocais,
   niveis: PaginaNiveis,
   graduacao: PaginaGraduacao,
+  'montar-exame': PaginaMontarExame,
   termos: PaginaTermos,
   'termos-pendentes': PaginaTermosPendentes,
   equipe: PaginaEquipe,

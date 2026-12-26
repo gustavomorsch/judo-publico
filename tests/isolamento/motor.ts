@@ -18,7 +18,7 @@ import type { BancoTeste } from '../banco/preparar'
 
 const IDENTIFICADOR_SQL = /^[a-z_][a-z0-9_]*$/
 // Tabelas cuja política RLS de SELECT é restrita a dono e rahz (equipe deve receber 0 linhas).
-const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'mensagens', 'metas', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo', 'respostas_saida', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes'])
+const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'listas_elegibilidade', 'listas_elegibilidade_itens', 'mensagens', 'metas', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo', 'respostas_saida', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes'])
 
 export interface TabelaIsolada {
   tabela: string
@@ -494,6 +494,29 @@ async function verificarEscritaTabela(
         where p.espaco_id = ${cenario.espacoA}::uuid
           and not exists (
             select 1 from public.${sql.identifier(item.tabela)} r where r.espaco_id = p.espaco_id and r.pessoa_id = p.id
+          )
+        order by p.id limit 1
+      `)
+      dadosBaseA = { ...amostraA.dados, pessoa_id: livre.rows[0]!.id }
+    } else if (item.tabela === 'criterios_nivel') {
+      // Um critério por nível: o clone usa um nível do espaço que ainda não tem.
+      const livre = await banco.db.execute<{ id: string }>(sql`
+        select n.id from public.niveis n
+        where n.espaco_id = ${cenario.espacoA}::uuid
+          and not exists (
+            select 1 from public.criterios_nivel c where c.espaco_id = n.espaco_id and c.nivel_id = n.id
+          )
+        order by n.id limit 1
+      `)
+      dadosBaseA = { ...amostraA.dados, nivel_id: livre.rows[0]!.id }
+    } else if (item.tabela === 'listas_elegibilidade_itens') {
+      // Uma linha por pessoa em cada lista: o clone usa alguém do espaço que ainda não está nela.
+      const livre = await banco.db.execute<{ id: string }>(sql`
+        select p.id from public.pessoas p
+        where p.espaco_id = ${cenario.espacoA}::uuid
+          and not exists (
+            select 1 from public.listas_elegibilidade_itens i
+            where i.espaco_id = p.espaco_id and i.lista_id = ${String(amostraA.dados.lista_id)}::uuid and i.pessoa_id = p.id
           )
         order by p.id limit 1
       `)
