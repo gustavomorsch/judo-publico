@@ -1740,25 +1740,33 @@ export async function listarVinculadosNaDataNoBanco(
   parametros: { hoje: string; data: string; limite: number },
 ): Promise<PessoaVinculadaNaData[]> {
   const res = await tx.execute<{ pessoa_id: string; nome: string; data_nascimento: string | null; grupos: string[] }>(sql`
+    -- Cada tabela é lida uma vez só, e o alcance é conferido uma vez por vínculo. Na junção direta, com o banco ainda
+    -- sem estatísticas (logo depois de uma importação), as funções de acesso rodavam para cada par de vínculo e pessoa.
+    with lidos as materialized (
+      select v.pessoa_id, v.grupo_id, v.inicio_em, v.fim_em, privado.pode_acessar_grupo(v.grupo_id, true) as ao_alcance
+      from public.vinculos v
+      where v.espaco_id = ${espacoId}::uuid
+    ),
+    cadastros as materialized (
+      select id, nome, data_nascimento
+      from public.pessoas
+      where espaco_id = ${espacoId}::uuid
+        and id = any (array(
+          select pessoa_id from lidos
+          where inicio_em <= ${parametros.data}::date and (fim_em is null or fim_em > ${parametros.data}::date)
+        ))
+    )
     select
       p.id::text as pessoa_id,
       p.nome,
       to_char(p.data_nascimento, 'YYYY-MM-DD') as data_nascimento,
       array_agg(distinct g.nome) as grupos
-    from public.vinculos v
-    inner join public.pessoas p on p.espaco_id = v.espaco_id and p.id = v.pessoa_id
-    inner join public.grupos g on g.espaco_id = v.espaco_id and g.id = v.grupo_id
-    where v.espaco_id = ${espacoId}::uuid
-      and v.inicio_em <= ${parametros.hoje}::date
+    from lidos v
+    inner join cadastros p on p.id = v.pessoa_id
+    inner join public.grupos g on g.espaco_id = ${espacoId}::uuid and g.id = v.grupo_id
+    where v.inicio_em <= ${parametros.hoje}::date
       and (v.fim_em is null or v.fim_em > ${parametros.hoje}::date)
-      and privado.pode_acessar_grupo(v.grupo_id, true)
-      and exists (
-        select 1 from public.vinculos vd
-        where vd.espaco_id = v.espaco_id
-          and vd.pessoa_id = v.pessoa_id
-          and vd.inicio_em <= ${parametros.data}::date
-          and (vd.fim_em is null or vd.fim_em > ${parametros.data}::date)
-      )
+      and v.ao_alcance
     group by p.id, p.nome, p.data_nascimento
     order by p.nome, p.id
     limit ${parametros.limite + 1}

@@ -21,6 +21,7 @@ import {
 } from './elegibilidade.ts'
 import { criarRotasNiveis } from './rotas.ts'
 import type { ExecutorTransacaoNiveis } from './servico.ts'
+import { LIMITE_PESSOAS_ELEGIBILIDADE } from './validacao.ts'
 
 const DONO: ContextoSessao = { usuarioId: DEMO_IDS.donoA, espacoId: DEMO_IDS.espacoA, papel: 'dono' }
 const EQUIPE: ContextoSessao = { ...DONO, usuarioId: DEMO_IDS.equipeA, papel: 'equipe' }
@@ -115,7 +116,7 @@ describe('NIV.3 lista de elegibilidade', () => {
     const recente = await criarPessoa('Faixa recente', { concedidaEm: '2026-06-29' })
     const lista = await montar()
     expect(achar(lista, pouca)?.situacao).toBe('quase_apto')
-    expect(motivos(achar(lista, pouca))).toEqual(['Frequência de 55%, mínimo 70%'])
+    expect(motivos(achar(lista, pouca))).toEqual(['Frequência de 55%, mínimo 70% (11 de 20 aulas)'])
     expect(motivos(achar(lista, recente))).toEqual(['Faltam 2 semanas de faixa (completa em 29/12/2026)'])
   })
 
@@ -201,8 +202,14 @@ describe('NIV.3 lista de elegibilidade', () => {
     expect(achar(await montar(), id)).toMatchObject({ situacao: 'apto', requisitos: { frequencia: { presencas: 14, realizadas: 20 } } })
     const individual = await frequencia(executar, DONO, id, { inicio: '2026-09-01', fim: '2026-12-01' }, { agora: () => AGORA })
     expect(individual).toMatchObject({ ok: true, dados: { presencas: 14, realizadas: 20 } })
+    // Apagar o recesso devolve as aulas passadas como previstas. Sem chamada, continuam sem contar.
+    const periodo = await banco.db.execute<{ id: string }>(sql`select id::text as id from public.excecoes_local where descricao = 'Recesso sintético'`)
+    expect((await calendario.request(`/excecoes/${periodo.rows[0]!.id}`, { method: 'DELETE' })).status).toBeLessThan(300)
+    const devolvidas = await banco.db.execute<{ total: number }>(sql`
+      select count(*)::int as total from public.compromissos where situacao = 'prevista' and id = any(${`{${doRecesso.join(',')}}`}::uuid[])`)
+    expect(devolvidas.rows[0]!.total).toBe(5)
+    expect(achar(await montar(), id)).toMatchObject({ situacao: 'apto', requisitos: { frequencia: { presencas: 14, realizadas: 20 } } })
     // Pior caso: falta e cancelamento gravados ao mesmo tempo deixam uma aula cancelada com falta. Também não conta.
-    await banco.db.execute(sql`update public.compromissos set situacao = 'prevista', motivo_cancelamento = null, excecao_id = null where id = ${doRecesso[0]!}::uuid`)
     await banco.db.execute(sql`
       insert into public.presencas (id, espaco_id, compromisso_id, pessoa_id, situacao, marcado_em)
       values (${gerarId()}::uuid, ${DONO.espacoId}::uuid, ${doRecesso[0]!}::uuid, ${id}::uuid, 'falta', ${AGORA.toISOString()}::timestamptz)`)
@@ -210,7 +217,7 @@ describe('NIV.3 lista de elegibilidade', () => {
     expect(achar(await montar(), id)).toMatchObject({ situacao: 'apto', requisitos: { frequencia: { presencas: 14, realizadas: 20 } } })
     // Controle: se as mesmas aulas tivessem acontecido, contariam.
     await banco.db.execute(sql`update public.compromissos set situacao = 'realizada', motivo_cancelamento = null, excecao_id = null where id = any(${`{${doRecesso.join(',')}}`}::uuid[])`)
-    expect(motivos(achar(await montar(), id))).toEqual(['Frequência de 56%, mínimo 70%'])
+    expect(motivos(achar(await montar(), id))).toEqual(['Frequência de 56%, mínimo 70% (14 de 25 aulas)'])
   })
 
   it('CA3: desmarcar um apto e marcar um quase apto grava as duas mudanças, e reabrir mostra como ficou', async () => {
@@ -276,6 +283,36 @@ describe('NIV.3 lista de elegibilidade', () => {
     expect(await confirmar({})).toMatchObject({ ok: false, status: 409 })
     expect(await total()).toBe(inicial)
   })
+
+  it('no limite de pessoas a lista abre e grava todas; uma a mais é recusada com aviso', async () => {
+    const [{ total }] = (await banco.db.execute<{ total: number }>(sql`
+      select count(distinct pessoa_id)::int as total from public.vinculos
+      where espaco_id = ${DONO.espacoId}::uuid and fim_em is null`)).rows as [{ total: number }]
+    const criar = (quantas: number) => banco.db.execute(sql`
+      with novas as (
+        insert into public.pessoas (id, espaco_id, nome, data_nascimento)
+        select gen_random_uuid(), ${DONO.espacoId}::uuid, 'Pessoa sintética', '2015-01-01' from generate_series(1, ${quantas}::int) returning id
+      ), matriculadas as (
+        insert into public.vinculos (id, espaco_id, pessoa_id, grupo_id, local_id, inicio_em)
+        select gen_random_uuid(), ${DONO.espacoId}::uuid, id, ${grupoId}::uuid, ${DEMO_IDS.localA}::uuid, '2026-01-10' from novas
+      )
+      insert into public.progressoes (id, espaco_id, pessoa_id, nivel_id, concedida_em, origem)
+      select gen_random_uuid(), ${DONO.espacoId}::uuid, id, ${idNivelDemo(1, AMARELA)}::uuid, '2026-01-10', 'exame' from novas`)
+    await criar(LIMITE_PESSOAS_ELEGIBILIDADE - total)
+    const lista = await montar()
+    expect(lista.candidatos).toHaveLength(LIMITE_PESSOAS_ELEGIBILIDADE)
+    const incluidos = lista.candidatos.filter((c) => c.proximoNivel).map((c) => c.pessoaId)
+    const r = await confirmarElegibilidade(executar, DONO, { dataAvaliacao: EXAME, versao: lista.versao, incluidos }, AGORA)
+    if (!r.ok) throw new Error(r.message)
+    const gravados = await banco.db.execute<{ n: number }>(sql`
+      select count(*)::int as n from public.listas_elegibilidade_itens where lista_id = ${r.dados.id}::uuid and incluido`)
+    expect(gravados.rows[0]!.n).toBe(incluidos.length)
+
+    await criar(1)
+    expect(await montarElegibilidade(executar, DONO, { dataAvaliacao: EXAME }, AGORA)).toMatchObject({
+      ok: false, status: 409, message: expect.stringContaining(`A lista passa de ${LIMITE_PESSOAS_ELEGIBILIDADE} pessoas.`),
+    })
+  }, 60_000)
 
   it('equipe: titular vê e confirma só os seus; auxiliar e outro espaço não veem ninguém; critério é do dono', async () => {
     const pessoa = await criarPessoa('Do titular')
@@ -359,7 +396,7 @@ describe('NIV.3 lista de elegibilidade', () => {
     const lista = await montar()
     expect(achar(lista, DEMO_IDS.bentoA)?.situacao).toBe('apto')
     expect(achar(lista, DEMO_IDS.anaA)?.situacao).toBe('quase_apto')
-    expect(motivos(achar(lista, DEMO_IDS.anaA))).toEqual([expect.stringMatching(/^Frequência de \d+%, mínimo 80%$/)])
+    expect(motivos(achar(lista, DEMO_IDS.anaA))).toEqual([expect.stringMatching(/^Frequência de \d+%, mínimo 80% \(\d+ de \d+ aulas\)$/)])
   })
 
   it('rotas: contratos de leitura e gravação, 403 para equipe nos critérios e 400 com entrada inválida', async () => {

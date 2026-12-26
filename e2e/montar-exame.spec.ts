@@ -111,11 +111,17 @@ test('NIV.3: dono monta o exame, confirma com duas mudanças e o critério novo 
     const ana = quase.getByRole('checkbox', { name: 'Ana Souza' })
     await expect(bento).toBeChecked()
     await expect(ana).not.toBeChecked()
-    await expect(quase.getByText(/^Frequência de \d+%, mínimo 80%$/)).toBeVisible()
+    await expect(quase.getByText(/^Frequência de \d+%, mínimo 80% \(\d+ de \d+ aulas\)$/)).toBeVisible()
     await expect(quase.getByText('Faltam 2 semanas de faixa (completa em 29/12/2026)')).toBeVisible()
     await bento.uncheck()
     await ana.check()
-    await page.getByRole('button', { name: /^Confirmar lista/ }).click()
+    // Mudar a data sem abrir a lista nova não deixa confirmar a antiga.
+    const confirmar = page.getByRole('button', { name: /^Confirmar lista/ })
+    await page.getByLabel('Data do exame de faixa').fill('2027-02-20')
+    await expect(page.getByText(/esta lista ainda é de 15\/12\/2026/)).toBeVisible()
+    await expect(confirmar).toBeDisabled()
+    await page.getByLabel('Data do exame de faixa').fill('2026-12-15')
+    await confirmar.click()
     await expect(page.getByRole('status').filter({ hasText: '1 sugestão desmarcada, 1 fora da sugestão' })).toBeVisible()
     const itens = await ambiente.banco.db.execute<{ pessoa_id: string; sugerido: boolean; incluido: boolean }>(sql`
       select i.pessoa_id::text, i.sugerido, i.incluido from public.listas_elegibilidade_itens i
@@ -155,6 +161,9 @@ test('NIV.3: pior caso sem rolagem horizontal e equipe sem acesso aos critérios
     await page.route('**/api/niveis/elegibilidade*', (rota) => rota.fulfill({ json: ELEGIBILIDADE_PIOR_CASO }))
     await abrirLista(page, ambiente.base)
     await expect(page.getByRole('button', { name: 'Confirmar lista (2)' })).toBeVisible()
+    await expect(page.getByText(/pode ser diferente da que o dono vê/)).toBeVisible()
+    await page.getByLabel('Data do exame de faixa').fill('2027-02-20')
+    await expect(page.getByText(/esta lista ainda é de 15\/12\/2026/)).toBeVisible()
     await conferirLarguras(page)
     await page.screenshot({ path: 'test-results/pior-caso/montar-exame.png', fullPage: true })
   } finally { await ambiente.fechar() }

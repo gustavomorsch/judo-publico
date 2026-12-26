@@ -106,7 +106,7 @@ function diasEntre(inicioIso: string, fimIso: string): number {
   return Math.round((Date.parse(`${fimIso}T00:00:00Z`) - Date.parse(`${inicioIso}T00:00:00Z`)) / 86_400_000)
 }
 
-function formatarDia(dataIso: string): string {
+export function formatarDia(dataIso: string): string {
   const [ano, mes, dia] = dataIso.split('-')
   return `${dia}/${mes}/${ano}`
 }
@@ -163,12 +163,13 @@ export function descreverRequisitos(
     })
   } else {
     const percentual = formatarPercentualFrequencia(frequencia.presencas, frequencia.realizadas, frequencia.minimo)
+    const contagem = `${frequencia.presencas} de ${frequencia.realizadas} ${t('compromisso', { plural: frequencia.realizadas !== 1 })}`
     motivos.push({
       chave: 'frequencia',
       atende: frequencia.atende,
       texto: frequencia.atende
-        ? `Frequência de ${percentual} (mínimo ${frequencia.minimo}%)`
-        : `Frequência de ${percentual}, mínimo ${frequencia.minimo}%`,
+        ? `Frequência de ${percentual} (mínimo ${frequencia.minimo}%), ${contagem}`
+        : `Frequência de ${percentual}, mínimo ${frequencia.minimo}% (${contagem})`,
     })
   }
   if (idade) {

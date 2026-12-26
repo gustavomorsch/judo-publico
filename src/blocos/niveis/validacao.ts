@@ -118,8 +118,9 @@ const esquemaDataAvaliacao = z.string().trim().refine(ehDataCalendarioValida, 'I
 
 export const esquemaMontarElegibilidade = z.object({ dataAvaliacao: esquemaDataAvaliacao }).strict()
 
-// Teto da lista: acima disso a montagem é recusada, para caber no tempo de CPU do Worker.
-export const LIMITE_PESSOAS_ELEGIBILIDADE = 1000
+// Teto da lista: acima disso a montagem é recusada, para caber nos 10 ms de CPU do Worker com folga.
+// Medidas em docs/decisoes/2026-12-26-criterios-do-exame.md.
+export const LIMITE_PESSOAS_ELEGIBILIDADE = 500
 
 export const esquemaConfirmarElegibilidade = z
   .object({

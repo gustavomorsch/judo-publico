@@ -9,6 +9,7 @@ import { formatarDataHoraLocalBr } from '@/lib/automacoes'
 import {
   descreverRequisitos,
   descreverSemAvaliacao,
+  formatarDia,
   podeEntrarNaLista,
   type CandidatoElegibilidadeDto,
   type EntradaConfirmarElegibilidade,
@@ -22,13 +23,13 @@ import { useTermos } from './use-termos'
 
 const SITUACOES: readonly SituacaoElegibilidade[] = ['apto', 'quase_apto', 'sem_avaliacao']
 
-function resumirConfirmacao(resultado: ResultadoConfirmacaoDto): string {
+function resumirConfirmacao(resultado: ResultadoConfirmacaoDto, dataAvaliacao: string): string {
   const partes = [`${resultado.incluidos} na lista`]
   if (resultado.desmarcados > 0) {
     partes.push(`${resultado.desmarcados} ${resultado.desmarcados === 1 ? 'sugestão desmarcada' : 'sugestões desmarcadas'}`)
   }
   if (resultado.acrescentados > 0) partes.push(`${resultado.acrescentados} fora da sugestão`)
-  return `Lista confirmada: ${partes.join(', ')}.`
+  return `Lista de ${formatarDia(dataAvaliacao)} confirmada: ${partes.join(', ')}.`
 }
 
 function Candidato({
@@ -89,7 +90,16 @@ function Candidato({
   )
 }
 
-function ListaParaConferir({ espaco, dataAvaliacao }: { espaco: EspacoUsuario; dataAvaliacao: string }) {
+// dataNoCampo: o que está escrito no campo agora. Se mudou depois de abrir a lista, ela não pode ser confirmada.
+function ListaParaConferir({
+  espaco,
+  dataAvaliacao,
+  dataNoCampo,
+}: {
+  espaco: EspacoUsuario
+  dataAvaliacao: string
+  dataNoCampo: string
+}) {
   const { t, dicionario } = useTermos(espaco)
   const queryClient = useQueryClient()
   const chave = ['elegibilidade', espaco.id, dataAvaliacao] as const
@@ -151,7 +161,7 @@ function ListaParaConferir({ espaco, dataAvaliacao }: { espaco: EspacoUsuario; d
       <Card>
         <CardContent className="flex min-w-0 flex-col gap-2 pt-6">
           <p className="text-base font-semibold wrap-anywhere">
-            {feminino ? 'Nenhuma' : 'Nenhum'} {t('cliente')} para avaliar nesta data
+            {feminino ? 'Nenhuma' : 'Nenhum'} {t('cliente')} para avaliar em {formatarDia(dataAvaliacao)}
           </p>
           <p className="text-sm text-muted-foreground wrap-anywhere">
             {espaco.papel === 'equipe'
@@ -173,17 +183,26 @@ function ListaParaConferir({ espaco, dataAvaliacao }: { espaco: EspacoUsuario; d
     sem_avaliacao: 'Sem avaliação',
   }
   const ocupado = confirmar.isPending || consulta.isFetching
+  const outraData = dataNoCampo !== dataAvaliacao
 
   return (
     <form
       className="flex min-w-0 flex-col gap-4"
       onSubmit={(evento) => {
         evento.preventDefault()
-        if (enviando.current || incluidos.length === 0) return
+        if (enviando.current || outraData || incluidos.length === 0) return
         enviando.current = true
         confirmar.mutate({ dataAvaliacao, versao: lista.versao, incluidos })
       }}
     >
+      <h2 className="text-xl font-semibold wrap-anywhere">Lista para {formatarDia(dataAvaliacao)}</h2>
+      {espaco.papel === 'equipe' ? (
+        <p className="rounded-md border border-border bg-muted px-3 py-2 text-sm text-foreground wrap-anywhere">
+          A frequência considera só {dicionario.compromisso.genero === 'f' ? 'as' : 'os'} {t('compromisso', { plural: true })}{' '}
+          {dicionario.grupo.genero === 'f' ? 'das' : 'dos'} {t('grupo', { plural: true })} a que você tem acesso e pode ser
+          diferente da que o dono vê.
+        </p>
+      ) : null}
       {lista.criteriosIniciais ? (
         <p className="rounded-md border border-warning/60 bg-warning/15 px-3 py-2 text-sm text-foreground wrap-anywhere">
           Há critérios com o valor inicial, ainda não conferidos.{' '}
@@ -211,9 +230,9 @@ function ListaParaConferir({ espaco, dataAvaliacao }: { espaco: EspacoUsuario; d
           <section key={situacao} aria-label={titulos[situacao]} className="min-w-0">
             <Card className="min-w-0">
               <CardContent className="flex min-w-0 flex-col gap-1 pt-6">
-                <h2 className="text-lg font-semibold">
+                <h3 className="text-lg font-semibold">
                   {titulos[situacao]} ({candidatos.length.toLocaleString('pt-BR')})
-                </h2>
+                </h3>
                 {candidatos.length === 0 ? (
                   <p className="text-sm text-muted-foreground">Ninguém nesta situação.</p>
                 ) : (
@@ -260,13 +279,19 @@ function ListaParaConferir({ espaco, dataAvaliacao }: { espaco: EspacoUsuario; d
       ) : null}
       {confirmar.isSuccess ? (
         <p role="status" className="text-sm font-medium text-primary wrap-anywhere">
-          {resumirConfirmacao(confirmar.data)}
+          {resumirConfirmacao(confirmar.data, dataAvaliacao)}
+        </p>
+      ) : null}
+      {outraData ? (
+        <p role="alert" className="rounded-md border border-warning/60 bg-warning/15 px-3 py-2 text-sm text-foreground wrap-anywhere">
+          Você mudou a data, e esta lista ainda é de {formatarDia(dataAvaliacao)}. Toque em Ver lista para abrir a da nova
+          data antes de confirmar.
         </p>
       ) : null}
       {incluidos.length === 0 ? (
         <p className="text-sm text-muted-foreground">Marque pelo menos uma pessoa para confirmar.</p>
       ) : null}
-      <Button type="submit" className="h-auto min-h-11 whitespace-normal" disabled={ocupado || incluidos.length === 0}>
+      <Button type="submit" className="h-auto min-h-11 whitespace-normal" disabled={ocupado || outraData || incluidos.length === 0}>
         {confirmar.isPending ? 'Confirmando...' : `Confirmar lista (${incluidos.length.toLocaleString('pt-BR')})`}
       </Button>
     </form>
@@ -305,7 +330,7 @@ export default function TelaMontarExame({ espaco }: { espaco: EspacoUsuario }) {
           Ver lista
         </Button>
       </form>
-      {dataEscolhida ? <ListaParaConferir key={dataEscolhida} espaco={espaco} dataAvaliacao={dataEscolhida} /> : null}
+      {dataEscolhida ? <ListaParaConferir key={dataEscolhida} espaco={espaco} dataAvaliacao={dataEscolhida} dataNoCampo={data} /> : null}
     </div>
   )
 }

@@ -37,10 +37,11 @@ describe('meses de calendário (NIV.3)', () => {
 
 describe('textos da lista (NIV.3)', () => {
   it('mostra o motivo de quem está apto', () => {
-    expect(textos({})).toEqual(['7 meses de faixa (mínimo 6)', 'Frequência de 70% (mínimo 70%)', '11 anos na data (mínimo 10)'])
+    expect(textos({})).toEqual(['7 meses de faixa (mínimo 6)', 'Frequência de 70% (mínimo 70%), 14 de 20 aulas', '11 anos na data (mínimo 10)'])
   })
   it('CA2: frequência abaixo do mínimo mostra o valor e o mínimo', () => {
-    expect(textos({ frequencia: { ...base.frequencia, atende: false, presencas: 11 } })[1]).toBe('Frequência de 55%, mínimo 70%')
+    expect(textos({ frequencia: { ...base.frequencia, atende: false, presencas: 11 } })[1]).toBe('Frequência de 55%, mínimo 70% (11 de 20 aulas)')
+    expect(textos({ frequencia: { ...base.frequencia, atende: false, presencas: 0, realizadas: 1 } })[1]).toBe('Frequência de 0%, mínimo 70% (0 de 1 aula)')
   })
   it('quem não alcança o mínimo nunca aparece com o percentual do mínimo', () => {
     expect(formatarPercentualFrequencia(16, 23, 70)).toBe('69,5%')

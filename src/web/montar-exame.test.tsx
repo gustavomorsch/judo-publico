@@ -49,7 +49,7 @@ describe('Montar exame (NIV.3)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível carregar.')
     expect(screen.queryByText(/Nenhum aluno/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
-    expect(await screen.findByText('Nenhum aluno para avaliar nesta data')).toBeVisible()
+    expect(await screen.findByText('Nenhum aluno para avaliar em 15/12/2026')).toBeVisible()
   })
 
   it('CA1 e CA2: aptos vêm marcados com o motivo, quase aptos mostram o que falta e quem não tem próxima faixa não é marcável', async () => {
@@ -59,12 +59,13 @@ describe('Montar exame (NIV.3)', () => {
     expect(caixa(MARIA!.nome)).toBeChecked()
     expect(caixa(CARLA!.nome)).not.toBeChecked()
     expect(secao('Aptos').getAllByText('11 meses de faixa (mínimo 6)')).toHaveLength(2)
-    expect(secao('Quase aptos').getByText('Frequência de 55%, mínimo 70%')).toBeVisible()
+    expect(secao('Quase aptos').getByText('Frequência de 55%, mínimo 70% (11 de 20 aulas)')).toBeVisible()
     expect(secao('Quase aptos').getByText('Faltam 2 semanas de faixa (completa em 29/12/2026)')).toBeVisible()
     expect(secao('Sem avaliação').getAllByRole('checkbox')).toHaveLength(1)
     expect(caixa('Sem critério')).not.toBeChecked()
     expect(screen.getByRole('link', { name: 'Conferir em Configurações' })).toHaveAttribute('href', '/configuracoes/niveis')
     expect(screen.getByRole('button', { name: 'Confirmar lista (2)' })).toBeEnabled()
+    expect(screen.queryByText(/pode ser diferente da que o dono vê/)).not.toBeInTheDocument()
     expect(container.textContent).not.toMatch(/undefined|null|NaN|Invalid Date|\[object Object\]/)
   })
 
@@ -77,7 +78,7 @@ describe('Montar exame (NIV.3)', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: BRUNO!.nome }))
     fireEvent.click(caixa(CARLA!.nome))
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar lista (2)' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Lista confirmada: 2 na lista, 1 sugestão desmarcada, 1 fora da sugestão.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Lista de 15/12/2026 confirmada: 2 na lista, 1 sugestão desmarcada, 1 fora da sugestão.')
     const envio = fetch.mock.calls.find(([, init]) => init?.method === 'POST')!
     expect(JSON.parse(String(envio[1]?.body))).toEqual({
       dataAvaliacao: '2026-12-15', versao: ELEGIBILIDADE_PIOR_CASO.versao, incluidos: [MARIA!.pessoaId, CARLA!.pessoaId],
@@ -123,11 +124,39 @@ describe('Montar exame (NIV.3)', () => {
     expect(screen.getByText('Marque pelo menos uma pessoa para confirmar.')).toBeVisible()
   })
 
+  it('mudar a data sem abrir a lista nova impede confirmar a antiga', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
+      init?.method === 'POST'
+        ? responder({ id: 'lista', confirmadaEm: '2026-12-01T15:00:00.000Z', incluidos: 2, desmarcados: 0, acrescentados: 0 }, 201)
+        : responder(ELEGIBILIDADE_PIOR_CASO))
+    const envios = () => fetch.mock.calls.filter(([, init]) => init?.method === 'POST')
+    await montar()
+    expect(await screen.findByRole('heading', { name: 'Lista para 15/12/2026' })).toBeVisible()
+    const campo = screen.getByLabelText('Data do exame de faixa')
+    fireEvent.change(campo, { target: { value: '2027-02-20' } })
+    const confirmar = screen.getByRole('button', { name: 'Confirmar lista (2)' })
+    expect(confirmar).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent('esta lista ainda é de 15/12/2026')
+    fireEvent.submit(confirmar.closest('form')!)
+    fireEvent.change(campo, { target: { value: '' } })
+    expect(confirmar).toBeDisabled()
+    expect(envios()).toHaveLength(0)
+
+    fireEvent.change(campo, { target: { value: '2027-02-20' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ver lista' }))
+    expect(await screen.findByRole('heading', { name: 'Lista para 20/02/2027' })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar lista (2)' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Lista de 20/02/2027 confirmada: 2 na lista.')
+    expect(envios().map(([, init]) => (JSON.parse(String(init!.body)) as { dataAvaliacao: string }).dataAvaliacao)).toEqual(['2027-02-20'])
+  })
+
   it('equipe não recebe link de configuração, e 200 pessoas cabem na lista', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(responder(ELEGIBILIDADE_MUITOS))
     await montar({ ...DONO, papel: 'equipe' })
     expect(await screen.findByRole('button', { name: 'Confirmar lista (200)' })).toBeEnabled()
     expect(screen.getByText(/Peça ao dono para conferir/)).toBeVisible()
+    expect(screen.getByText('A frequência considera só as aulas das turmas a que você tem acesso e pode ser diferente da que o dono vê.')).toBeVisible()
     expect(screen.queryByRole('link', { name: 'Conferir em Configurações' })).not.toBeInTheDocument()
   })
 })
