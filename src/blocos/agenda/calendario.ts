@@ -214,7 +214,7 @@ export async function criarExcecaoLocal(
   })
 }
 
-// Apaga o período e devolve à agenda os compromissos futuros que ele cancelou (AGD.9). A geração em seguida cria os
+// Apaga o período e devolve à agenda os compromissos que ele cancelou (AGD.9). A geração em seguida cria os
 // que a rotina deixou de criar por causa dele.
 export async function apagarExcecaoLocal(
   executar: ExecutorTransacaoAgenda,
@@ -226,7 +226,7 @@ export async function apagarExcecaoLocal(
   const { espacoId } = contexto
   return executar(contexto, async (tx) => {
     await travarAgendaNoBanco(tx, espacoId)
-    const soltos = await soltarDaExcecaoNoBanco(tx, { espacoId, excecaoId: id, agora })
+    const soltos = await soltarDaExcecaoNoBanco(tx, { espacoId, excecaoId: id })
     const [apagada] = await tx
       .delete(excecoesLocal)
       .where(and(eq(excecoesLocal.espacoId, contexto.espacoId), eq(excecoesLocal.id, id)))

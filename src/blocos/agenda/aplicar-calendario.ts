@@ -84,19 +84,19 @@ export async function cancelarPorExcecaoNoBanco(
 }
 
 /**
- * Solta os compromissos que um período cancelou, antes de apagá-lo. Volta a previsto o que ainda não começou e não
- * está fechado por outro motivo. Se outro período fecha o dia, o compromisso passa a pertencer a ele. O que já passou
- * continua cancelado. Devolve quantos voltaram.
+ * Solta os compromissos que um período cancelou, antes de apagá-lo. Voltam a previstos todos os que não estão
+ * fechados por outro motivo, inclusive os que já passaram: o período pode ter sido um engano, e uma presença enviada
+ * depois do cancelamento só é aceita se o compromisso voltar. Se outro período fecha o dia, o compromisso passa a
+ * pertencer a ele. Devolve quantos voltaram.
  */
 export async function soltarDaExcecaoNoBanco(
   tx: ExecutorSql,
-  opcoes: { espacoId: string; excecaoId: string; agora: Date },
+  opcoes: { espacoId: string; excecaoId: string },
 ): Promise<number> {
   const resultado = (await tx.execute(sql`
     with alvo as (
       select
         c.id,
-        ${aindaNaoComecouSql(opcoes.agora.toISOString())} as futuro,
         c.tipo = 'grupo' and ${ehFeriadoSql(sql`c.espaco_id`, sql`c.dia`)} as feriado,
         (
           select x.id
@@ -107,15 +107,14 @@ export async function soltarDaExcecaoNoBanco(
           limit 1
         ) as outra_id
       from public.compromissos c
-      inner join public.espacos e on e.id = c.espaco_id
       where c.espaco_id = ${opcoes.espacoId}::uuid and c.excecao_id = ${opcoes.excecaoId}::uuid
     )
     update public.compromissos c
     set
       excecao_id = a.outra_id,
-      situacao = case when a.outra_id is null and a.futuro and not a.feriado then 'prevista' else 'cancelada' end,
+      situacao = case when a.outra_id is null and not a.feriado then 'prevista' else 'cancelada' end,
       motivo_cancelamento = case
-        when a.outra_id is not null or not a.futuro then ${MOTIVO_RECESSO}
+        when a.outra_id is not null then ${MOTIVO_RECESSO}
         when a.feriado then 'feriado'
       end
     from alvo a

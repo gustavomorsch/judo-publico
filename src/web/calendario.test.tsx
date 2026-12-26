@@ -206,6 +206,12 @@ describe('Configurações > Calendário (AGD.8)', () => {
     fireEvent.change(screen.getByLabelText('Descrição'), { target: { value: 'Recesso' } })
     fireEvent.change(screen.getByLabelText('Início'), { target: { value: '2026-07-01' } })
     fireEvent.change(screen.getByLabelText('Fim'), { target: { value: '2026-07-05' } })
+    // O aviso vem antes de salvar, e só para o tipo que cancela.
+    const antesDeSalvar = 'Ao salvar, as aulas previstas no período são canceladas, menos as que já têm chamada.'
+    expect(screen.getByText(antesDeSalvar)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'horario_especial' } })
+    expect(screen.queryByText(antesDeSalvar)).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'sem_aula' } })
     fireEvent.click(screen.getByRole('button', { name: 'Salvar período' }))
     expect(await screen.findByText(cadastrado)).toBeInTheDocument()
     expect(screen.getByText(aviso)).toHaveAttribute('role', 'status')

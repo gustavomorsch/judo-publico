@@ -18,7 +18,7 @@ export interface CompromissoDto {
   tipo: TipoCompromisso
   origemId: string | null
   motivoCancelamento: string | null
-  // Descrição do período que cancelou, quando o motivo é "recesso" (AGD.9). Vazia se o período já foi apagado.
+  // Descrição do período que cancelou, quando o motivo é "recesso" (AGD.9).
   motivoDetalhe?: string | null
   // Dia da aula extra criada pela remarcação desta aula (AGD.5).
   remarcadaPara: string | null

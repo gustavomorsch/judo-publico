@@ -84,6 +84,9 @@ export default function TelaCalendario({ espaco }: { espaco: EspacoUsuario }) {
     sem_aula: `Sem ${t('compromisso')}`,
     horario_especial: 'Horário especial',
   }
+  const generoCompromisso = flexaoGenero(t, 'compromisso', 'o', 'a')
+  const avisoSemCompromisso =
+    `Ao salvar, ${generoCompromisso}s ${t('compromisso', { plural: true })} previst${generoCompromisso}s no período são cancelad${generoCompromisso}s, menos ${generoCompromisso}s que já têm ${t('presenca')}.`
 
   const [ano, setAno] = useState<number | null>(null)
   const [localFiltro, setLocalFiltro] = useState('')
@@ -158,11 +161,10 @@ export default function TelaCalendario({ espaco }: { espaco: EspacoUsuario }) {
 
   async function aoCriar(criada: ExcecaoLocalDto, { cancelados, comPresenca }: EfeitoCriarExcecaoDto) {
     setFormularioAberto(false)
-    const sufixo = flexaoGenero(t, 'compromisso', 'o', 'a')
     setMensagemStatus(
       [
         `Período "${criada.descricao}" cadastrado.`,
-        cancelados > 0 ? `${contar(cancelados)} ${cancelados === 1 ? `cancelad${sufixo}` : `cancelad${sufixo}s`}.` : '',
+        cancelados > 0 ? `${contar(cancelados)} ${cancelados === 1 ? `cancelad${generoCompromisso}` : `cancelad${generoCompromisso}s`}.` : '',
       ].filter(Boolean).join(' '),
     )
     setAvisoPresenca(
@@ -232,6 +234,7 @@ export default function TelaCalendario({ espaco }: { espaco: EspacoUsuario }) {
           locaisProntos={consultaLocais.isSuccess}
           localInicial={locais.some((local) => local.ativo && local.id === localFiltro) ? localFiltro : ''}
           rotuloTipo={rotuloTipo}
+          avisoSemCompromisso={avisoSemCompromisso}
           aoCriar={aoCriar}
           aoCancelar={() => setFormularioAberto(false)}
         />
@@ -556,11 +559,12 @@ function FormularioLocalizacao({ atual, aoIniciar, aoSalvar, aoFalhar }: {
   )
 }
 
-function FormularioExcecao({ locais, locaisProntos, localInicial, rotuloTipo, aoCriar, aoCancelar }: {
+function FormularioExcecao({ locais, locaisProntos, localInicial, rotuloTipo, avisoSemCompromisso, aoCriar, aoCancelar }: {
   locais: readonly LocalOpcao[]
   locaisProntos: boolean
   localInicial: string
   rotuloTipo: Record<TipoExcecaoLocal, string>
+  avisoSemCompromisso: string
   aoCriar: (criada: ExcecaoLocalDto, efeito: EfeitoCriarExcecaoDto) => Promise<void>
   aoCancelar: () => void
 }) {
@@ -671,10 +675,14 @@ function FormularioExcecao({ locais, locaisProntos, localInicial, rotuloTipo, ao
               className={CLASSE_SELECT}
               value={tipo}
               disabled={mutacao.isPending}
+              aria-describedby={tipo === 'sem_aula' ? 'periodo-tipo-aviso' : undefined}
               onChange={(evento) => setTipo(evento.target.value as TipoExcecaoLocal)}
             >
               {TIPOS_EXCECAO_LOCAL.map((opcao) => <option key={opcao} value={opcao}>{rotuloTipo[opcao]}</option>)}
             </select>
+            {tipo === 'sem_aula' ? (
+              <p id="periodo-tipo-aviso" className="text-sm text-muted-foreground wrap-anywhere">{avisoSemCompromisso}</p>
+            ) : null}
           </div>
           {erros.geral ? (
             <p role="alert" className="text-sm text-destructive wrap-anywhere">{erros.geral}</p>

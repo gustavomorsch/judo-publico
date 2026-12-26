@@ -11,7 +11,7 @@ import {
   type TransacaoNodePg,
 } from '../../servidor/transacao.ts'
 import { espacos, eventos, gerarId } from '../nucleo/index.ts'
-import { presencas } from '../presenca/index.ts'
+import { gravarPresencaFila, presencas } from '../presenca/index.ts'
 import { cancelarCompromisso, criarCompromissoExtra } from './acoes-compromisso.ts'
 import {
   apagarExcecaoLocal,
@@ -231,15 +231,37 @@ describe('apagar o período devolve o que ele cancelou (AGD.9)', () => {
     expect(await banco.db.select().from(excecoesLocal)).toEqual([])
   })
 
-  it('no meio do recesso, só volta o que ainda não começou; o que passou continua cancelado', async () => {
+  it('no meio do recesso, voltam todas as que ele cancelou, inclusive as que já passaram', async () => {
     await rotina()
-    const { id } = await criar()
-    // 25/11 às 17:30 em São Paulo: a aula das 17:00 já começou.
-    expect(await apagar(id, new Date('2026-11-25T20:30:00.000Z'))).toBeGreaterThanOrEqual(2)
+    const { id, cancelados } = await criar()
+    expect(cancelados).toBe(5)
+    // 25/11 às 17:30 em São Paulo: três das cinco aulas já começaram.
+    expect(await apagar(id, new Date('2026-11-25T20:30:00.000Z'))).toBeGreaterThanOrEqual(5)
     expect(await situacoes(NO_COLEGIO)).toMatchObject({
-      '2026-11-23': 'recesso', '2026-11-24': 'recesso', '2026-11-25': 'recesso', '2026-11-26': 'prevista', '2026-11-27': 'prevista',
+      '2026-11-23': 'prevista', '2026-11-24': 'prevista', '2026-11-25': 'prevista', '2026-11-26': 'prevista', '2026-11-27': 'prevista',
     })
     expect((await doGrupo(NO_COLEGIO)).every((c) => c.excecaoId === null)).toBe(true)
+  })
+
+  it('período que começa no passado: a chamada enviada depois é recusada, e volta a ser aceita ao apagar o período', async () => {
+    await rotina()
+    // 25/11 ao meio-dia em São Paulo: a aula de 23/11 passou, e a chamada dela ainda não chegou.
+    const agora = new Date('2026-11-25T15:00:00.000Z')
+    const semChamada = await idDoDia(NO_COLEGIO, '2026-11-23')
+    const { id } = await criar()
+    expect((await situacoes(NO_COLEGIO))['2026-11-23']).toBe('recesso')
+
+    const enviarChamada = () => executar(DONO_A, (tx) => gravarPresencaFila(tx, DONO_A, { id: gerarId() }, {
+      compromissoId: semChamada, pessoaId: null, nomeVisitante: 'Visitante Fictício',
+      situacao: 'visitante', marcadoEm: '2026-11-23T20:30:00.000Z',
+    }))
+    // CANCELADO é a tradução do PRE03 do banco.
+    await expect(enviarChamada()).rejects.toMatchObject({ codigo: 'CANCELADO' })
+
+    await apagar(id, agora)
+    expect((await situacoes(NO_COLEGIO))['2026-11-23']).toBe('prevista')
+    expect(await enviarChamada()).toBe('aceito')
+    expect((await situacoes(NO_COLEGIO))['2026-11-23']).toBe('realizada')
   })
 
   it('cria as que a rotina deixou de criar por causa do período', async () => {

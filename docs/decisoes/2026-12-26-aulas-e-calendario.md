@@ -14,13 +14,13 @@ A rotina que gera as aulas pula feriados e períodos "sem aula". Cadastrar um pe
 
 1. **O card dizia "sem migration", mas foram necessárias duas.** Sem guardar qual período cancelou cada aula, não há como devolver só as dele (critério 3). E a rotina, que roda como `app_sistema`, não tinha leitura do calendário.
 2. **A aula volta com o mesmo registro**, não é criada outra. Ao apagar, a geração também cria as que a rotina tinha deixado de criar por causa do período.
-3. **O que já passou não volta.** Apagado o período no meio do recesso, as aulas anteriores continuam canceladas. Como o período não existe mais, a agenda mostra só "Cancelada: recesso".
-4. **Período com data passada também cancela** as aulas previstas que ficaram sem chamada, e elas não voltam ao apagar.
+3. **Apagar o período desfaz tudo o que ele cancelou, inclusive aulas que já passaram.** Elas voltam a previstas e aceitam a chamada. Só continua cancelada a aula fechada por outro período ou por um feriado.
+4. **Período com data passada também cancela** as aulas previstas que ficaram sem chamada. Se foi engano, apagar o período as devolve. O formulário avisa, antes de salvar, que as aulas previstas serão canceladas.
 5. **Aula extra prevista dentro do período também é cancelada** e também volta. Criar uma extra ou remarcar para um dia fechado continua permitido, porque é escolha de quem está na tela.
 6. **"Horário especial" não cancela nada.**
 7. **Marcar ou desmarcar um feriado e mudar a cidade refaz a grade na hora.** Se a data passa a ser feriado, as aulas recorrentes previstas dos dias seguintes são apagadas, como se a rotina rodasse naquele momento. Ficam as de hoje, as extras, as que têm chamada e as já canceladas.
 8. **Mudar o horário ou o local do grupo durante o recesso** tira da agenda as aulas dele que o recesso cancelou. Ao apagar o período, volta só a grade nova.
-9. **Aula já gerada em feriado antes desta versão** continua na agenda até uma mudança de calendário, de grade ou cancelamento manual. Nada é apagado na publicação.
+9. **Aula já gerada em feriado antes desta versão** continua na agenda até uma mudança de calendário, de grade ou cancelamento manual. Nada é apagado na publicação. Do mesmo modo, **período cadastrado antes desta versão** impede a rotina de criar aulas novas, mas não cancela as já geradas: para isso, é preciso apagar o período e cadastrá-lo de novo.
 10. **"Recesso" não aparece na lista de motivos** do cancelamento manual: só o sistema usa.
 11. **Dependências novas:** nenhuma.
 
@@ -36,7 +36,7 @@ A rotina que gera as aulas pula feriados e períodos "sem aula". Cadastrar um pe
 
 ## 4. Limitações
 
-- Entre salvar uma chamada e cancelar a mesma aula existe uma janela de milissegundos, que já existia no cancelamento manual.
+- **Chamada feita sem sinal.** Ela pode chegar horas depois de o recesso cancelar a aula, e então é recusada ("aula cancelada"). Para recuperar, o dono apaga o período e a chamada é refeita. A equipe só consegue refazer até o fim do dia seguinte ao da aula; depois disso, só o dono. O cancelamento manual já recusava a chamada do mesmo jeito.
 - O PGlite tem uma conexão só: os testes provam que a trava é pedida antes de gravar, não a disputa real entre duas transações.
 - Um app antigo em cache pode não reconhecer o motivo novo até se atualizar.
 - `listarDiasFechadosNoBanco` (AGD.8) continua exportada, mas a geração usa a mesma regra em SQL. Um teste compara as duas.
@@ -56,13 +56,13 @@ Com `SHA` igual ao commit desta branch:
 | --- | --- |
 | CA1: a rotina não cria aulas em 20/11 nem nas férias do Colégio X, para os grupos daquele local | `src/blocos/agenda/aplicar-calendario.test.ts`, com o papel `app_sistema` |
 | CA2: exceção criada depois cancela as aulas, com "Recesso: Férias do Colégio X" | `aplicar-calendario.test.ts`, `src/web/agenda-acoes.test.tsx` (texto) e `e2e/calendario.spec.ts` |
-| CA3: apagar a exceção devolve as que ela cancelou; as outras canceladas continuam | `aplicar-calendario.test.ts` e `e2e/calendario.spec.ts` |
+| CA3: apagar a exceção devolve as que ela cancelou, também as que já passaram; as outras canceladas continuam | `aplicar-calendario.test.ts` e `e2e/calendario.spec.ts` |
 | CA4: aula com chamada não é cancelada, e a tela mostra "1 aula com chamada ficou fora do recesso" | `aplicar-calendario.test.ts` (chamada gravada em `presencas`), `src/web/calendario.test.tsx` e `e2e/calendario.spec.ts` |
 | Isolamento e papéis | `aplicar-calendario.test.ts`, `tests/isolamento/isolamento.test.ts` e `tests/isolamento/papeis-sistema.test.ts` |
 
 ## 7. Verificação local
 
-Base: `694c50cb778dd977c05cd584fa75641fd1551e17`. Comandos no Mac, via `mise exec --`:
+Base: `694c50cb778dd977c05cd584fa75641fd1551e17`. Comandos no Mac, via `mise exec --`, no primeiro commit do card (`9ab5b9d`):
 
 | Comando | Resultado |
 | --- | --- |
@@ -76,3 +76,14 @@ Base: `694c50cb778dd977c05cd584fa75641fd1551e17`. Comandos no Mac, via `mise exe
 
 - A primeira rodada de `pnpm test`, sem limite de processos, teve dois tempos esgotados ao preparar o banco (`graduacao.test.ts` e `campos-extras.test.ts`), com o Mac em carga 23. Os dois passam sozinhos e na rodada da tabela.
 - O seed tem recesso do Colégio X em julho e da filial no fim de dezembro, e agora não gera aulas nesses dias. Para achar testes que dependessem da época do ano, os 80 arquivos de banco que usam o seed e o e2e inteiro rodaram com o relógio do Node em 13/07/2027. Um teste dependia (`acoes-compromisso.test.ts`) e foi corrigido depois da rodada completa; o arquivo passou nas duas datas. Outras sete falhas (três em `documentos`, quatro no e2e) se repetem com o relógio em março, fora de recesso: são efeito do relógio deslocado, não deste card.
+
+Depois da revisão independente, na correção que devolve também as aulas passadas:
+
+| Comando | Resultado |
+| --- | --- |
+| `pnpm typecheck`, `pnpm lint`, `pnpm checar:termos`, `pnpm checar:tabelas`, `pnpm build` e `pnpm tamanho` | Aprovados |
+| Testes da agenda, da presença, do painel de gestão e das telas ligadas a eles | Aprovados (23 arquivos, 182 testes) |
+| e2e de calendário, agenda e chamada | Aprovado (4 testes) |
+| Semgrep 1.185.0, `p/default` | Nenhum achado |
+
+A suíte completa, o isolamento e o e2e inteiro não foram repetidos nessa correção.
