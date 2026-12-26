@@ -116,7 +116,7 @@ describe('cobertura de autorização das rotas montadas', () => {
       'POST /api/auth/verificar-codigo', 'POST /api/publico/aceite',
       'POST /api/publico/avaliacao', 'POST /api/publico/avaliacao/clique-google',
       'POST /api/publico/avaliacao/contexto', 'POST /api/publico/avaliacao/geral',
-      'POST /api/publico/link', 'POST /api/publico/pesquisa-saida', 'POST /webhooks/:origem',
+      'POST /api/publico/link', 'POST /api/publico/pesquisa-saida', 'GET /webhooks/:origem', 'POST /webhooks/:origem',
     ].sort())
     const semEspaco = Object.entries(CLASSIFICACAO_ROTAS).filter(([, r]) => 'autenticadaSemEspaco' in r)
     expect(semEspaco.map(([chave]) => chave).sort()).toEqual([
@@ -134,13 +134,16 @@ describe('cobertura de autorização das rotas montadas', () => {
     expect(operador.map(([chave]) => chave).sort()).toEqual([
       'GET /api/rahz/acesso',
       'GET /api/rahz/espacos',
+      'GET /api/rahz/espacos/:id/conexoes',
       'GET /api/rahz/rotinas',
       'POST /api/rahz/espacos',
+      'POST /api/rahz/espacos/:id/conexoes/whatsapp/mensagem-teste',
       'POST /api/rahz/espacos/:id/suporte',
       'POST /api/rahz/rotinas/resumo-diario',
       'POST /api/rahz/rotinas/tarefas/:id/tentar-novamente',
       'POST /api/rahz/teste/cobrancas',
       'POST /api/rahz/teste/pagar/:id',
+      'PUT /api/rahz/espacos/:id/conexoes/whatsapp',
     ].sort())
     for (const [, rota] of [...publicas, ...semEspaco, ...operador]) expect('motivo' in rota && rota.motivo).toBeTruthy()
   })

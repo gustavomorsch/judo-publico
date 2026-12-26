@@ -14,6 +14,7 @@ import {
   tarefas,
   TIPO_TAREFA_BATIMENTO,
 } from '../../src/blocos/nucleo'
+import { conexoes } from '../../src/blocos/integracoes'
 import { extrairCodigoErroBanco } from '../../src/servidor/banco'
 import {
   comTransacaoNoBanco,
@@ -566,6 +567,87 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         ),
       '42501',
     )
+  })
+
+  it('COM.3: só app_sistema acha o espaço pelo número, e ninguém lê nem grava direto em avisos_ignorados', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+    const numeroA = '100000000000001'
+    const numeroB = '100000000000002'
+    const conexao = (espacoId: string, numeroExternoId: string) => ({
+      id: gerarId(),
+      espacoId,
+      tipo: 'whatsapp' as const,
+      provedor: 'meta',
+      credencialCifrada: `v1:${'A'.repeat(16)}:${'B'.repeat(40)}`,
+      contaExternaId: '200000000000001',
+      numeroExternoId,
+      numeroExibicao: '+55 11 90000-0001',
+    })
+    const conexaoA = conexao(DEMO_IDS.espacoA, numeroA)
+    const conexaoB = conexao(DEMO_IDS.espacoB, numeroB)
+    await banco.db.insert(conexoes).values([conexaoA, conexaoB])
+
+    // Dois espaços com o mesmo número ativo: o índice recusa. Inativo não conta.
+    await esperarErroPg(
+      () => banco!.db.update(conexoes).set({ numeroExternoId: numeroA }).where(eq(conexoes.id, conexaoB.id)),
+      '23505',
+    )
+
+    const privs = await banco.db.execute(sql`
+      select p.papel,
+        pg_catalog.has_table_privilege(p.papel, 'privado.avisos_ignorados', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE') as tabela,
+        pg_catalog.has_function_privilege(p.papel, 'privado.espacos_dos_numeros_whatsapp(text[])', 'EXECUTE') as busca,
+        pg_catalog.has_function_privilege(p.papel, 'privado.registrar_avisos_ignorados(text, jsonb, timestamptz)', 'EXECUTE') as registro,
+        pg_catalog.has_column_privilege(p.papel, 'public.conexoes', 'teste_resumo', 'SELECT') as resumo,
+        pg_catalog.has_column_privilege(p.papel, 'public.conexoes', 'teste_situacao', 'UPDATE') as teste,
+        pg_catalog.has_column_privilege(p.papel, 'public.conexoes', 'numero_externo_id', 'UPDATE') as numero
+      from (values ('app_auth'), ('app_publico'), ('app_sistema'), ('app_usuario')) as p(papel)
+      order by p.papel
+    `)
+    const nada = { tabela: false, busca: false, registro: false, resumo: false, teste: false, numero: false }
+    expect(privs.rows).toEqual([
+      { papel: 'app_auth', ...nada },
+      { papel: 'app_publico', ...nada },
+      { papel: 'app_sistema', ...nada, busca: true, registro: true, resumo: true, teste: true },
+      { papel: 'app_usuario', ...nada, teste: true, numero: true },
+    ])
+
+    // A função só responde pelos números perguntados e só devolve o par número e espaço.
+    const achados = await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
+      tx.execute(sql`select * from privado.espacos_dos_numeros_whatsapp(array[${numeroA}, '100000000000009'])`),
+    )
+    expect(achados.rows).toEqual([{ numero_externo_id: numeroA, espaco_id: DEMO_IDS.espacoA }])
+    for (const contexto of [CENARIO_DEMO.donoA, CENARIO_DEMO.membroAmbosAtivoA]) {
+      await esperarErroPg(
+        () =>
+          comTransacaoNoBanco(banco!.db, contexto, (tx) =>
+            tx.execute(sql`select * from privado.espacos_dos_numeros_whatsapp(array[${numeroB}])`),
+          ),
+        '42501',
+      )
+    }
+
+    // No espaço A, app_sistema atualiza o teste de A, não alcança B e não troca número nem situação.
+    const marcarTeste = (id: string) =>
+      comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+        tx
+          .update(conexoes)
+          .set({ testeEm: new Date(), testeSituacao: 'aceita' })
+          .where(eq(conexoes.id, id))
+          .returning({ id: conexoes.id }),
+      )
+    expect(await marcarTeste(conexaoA.id)).toEqual([{ id: conexaoA.id }])
+    expect(await marcarTeste(conexaoB.id)).toEqual([])
+    for (const mudanca of [{ numeroExternoId: numeroB }, { situacao: 'inativa' as const }]) {
+      await esperarErroPg(
+        () =>
+          comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+            tx.update(conexoes).set(mudanca).where(eq(conexoes.id, conexaoA.id)),
+          ),
+        '42501',
+      )
+    }
   })
 
   it('restringe privado.alertas_operacao e reserva apenas a app_sistema (sem DELETE/TRUNCATE) e nega acesso a app_usuario e app_auth (FUN.11)', async () => {

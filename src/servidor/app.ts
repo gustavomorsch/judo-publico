@@ -40,7 +40,11 @@ import { receitaTeste } from '../receitas/teste.ts'
 import { criarRotasComunicacao, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
 import { criarRotasGestao, criarRotasMetas, criarRotasPainel } from '../blocos/gestao/index.ts'
-import { criarRotasRahzTesteIntegracoes } from '../blocos/integracoes/index.ts'
+import {
+  criarRotasConexoesRahz,
+  criarRotasRahzTesteIntegracoes,
+  type BuscarGraph,
+} from '../blocos/integracoes/index.ts'
 import {
   criarRotasAssinaturas,
   criarRotasCobrancas,
@@ -171,6 +175,7 @@ import {
 import {
   criarRotasWebhooks,
   type DefinicaoOrigemWebhook,
+  type ExecutorTransacaoSistemaSemEspacoWebhook,
   type ExecutorTransacaoSistemaWebhook,
   type ProcessadorTarefaWebhookAgora,
 } from './webhooks.ts'
@@ -204,6 +209,7 @@ export interface DependenciasApp {
   executarTransacao?: ExecutorTransacaoApp
   executarTransacaoPublicaSemLink?: ExecutorTransacaoPublicaSemLinkApp
   executarTransacaoSistema?: ExecutorTransacaoSistemaWebhook
+  executarTransacaoSistemaSemEspaco?: ExecutorTransacaoSistemaSemEspacoWebhook
   executarAgendador?: ExecutorAgendadorApp
   executarResumoFalhasRotinas?: ExecutorResumoFalhasRotinasComEnv
   rotinas?: ReadonlyArray<RotinaAgendada>
@@ -217,6 +223,8 @@ export interface DependenciasApp {
   indicadores?: readonly Indicador[]
   capturarErro?: (erro: unknown, contexto: ContextoErroWorker) => void
   fetchEmail?: FetchEmail
+  // Só para testes (COM.3): por padrão, o fetch do Worker.
+  buscarGraph?: BuscarGraph
   agora?: () => Date
   agendarSegundoPlano?: (promessa: Promise<unknown>) => void
 }
@@ -2306,11 +2314,22 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   const rotasWebhooks = criarRotasWebhooks({
     origens: dependencias.origensWebhook,
     executarTransacaoSistema: dependencias.executarTransacaoSistema,
+    executarTransacaoSistemaSemEspaco: dependencias.executarTransacaoSistemaSemEspaco,
     processarTarefaAgora: dependencias.processarTarefaAgora ?? processarTarefaAgora,
     agora,
     agendarSegundoPlano: dependencias.agendarSegundoPlano,
   })
   app.route('/webhooks', rotasWebhooks)
+  app.route(
+    '/api/rahz/espacos',
+    criarRotasConexoesRahz({
+      executarTransacao,
+      executarTransacaoSistema,
+      processarTarefaAgora: dependencias.processarTarefaAgora ?? processarTarefaAgora,
+      buscarGraph: dependencias.buscarGraph,
+      agora,
+    }),
+  )
   app.route(
     '/api/rahz/teste',
     criarRotasRahzTesteIntegracoes({

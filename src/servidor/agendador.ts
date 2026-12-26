@@ -12,6 +12,7 @@ import {
   type Tarefa,
 } from '../blocos/nucleo/index.ts'
 import { criarExecutoresReceitas } from '../blocos/automacoes/index.ts'
+import { criarExecutoresWhatsapp } from '../blocos/integracoes/index.ts'
 import { receitasDoAmbiente } from '../receitas/index.ts'
 import { EXECUTORES_PRODUCAO, ROTINAS_PRODUCAO } from '../rotinas/index.ts'
 import { comBanco, type AmbienteBanco, type FabricaClienteBanco } from './banco.ts'
@@ -293,6 +294,8 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
   const executores = opcoes.executores ?? {
     ...EXECUTORES_PADRAO,
     ...criarExecutoresReceitas(receitasDoAmbiente(opcoes.env?.AMBIENTE)),
+    // Precisam da chave de cifra do ambiente, por isso não entram em EXECUTORES_PADRAO (COM.3).
+    ...criarExecutoresWhatsapp({ chaveCifra: opcoes.env?.CONEXOES_CHAVE_CIFRA }),
   }
 
   const resumo: ResumoRodadaAgendador = {

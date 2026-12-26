@@ -36,6 +36,12 @@ export const COLUNAS_RESUMO_CONEXAO = {
   tipo: conexoes.tipo,
   provedor: conexoes.provedor,
   situacao: conexoes.situacao,
+  contaExternaId: conexoes.contaExternaId,
+  numeroExternoId: conexoes.numeroExternoId,
+  numeroExibicao: conexoes.numeroExibicao,
+  testeEm: conexoes.testeEm,
+  testeSituacao: conexoes.testeSituacao,
+  testeCodigo: conexoes.testeCodigo,
   criadoEm: conexoes.criadoEm,
   atualizadoEm: conexoes.atualizadoEm,
 }
@@ -85,7 +91,7 @@ export const esquemaAtualizarConexao = z.object({
 export type EntradaSalvarConexao = z.input<typeof esquemaSalvarConexao>
 export type EntradaAtualizarConexao = z.input<typeof esquemaAtualizarConexao>
 
-function formatarErrosZod(
+export function formatarErrosZod(
   issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>,
 ): Record<string, string[]> {
   const detalhes: Record<string, string[]> = {}
@@ -98,7 +104,7 @@ function formatarErrosZod(
   return detalhes
 }
 
-function mapearErroCriptografia(erro: ErroCriptografiaConexao): ResultadoServicoIntegracoes<never> {
+export function mapearErroCriptografia(erro: ErroCriptografiaConexao): ResultadoServicoIntegracoes<never> {
   if (erro.code === 'CONEXOES_CHAVE_AUSENTE' || erro.code === 'CONEXOES_CHAVE_INVALIDA') {
     return {
       ok: false,
@@ -415,6 +421,12 @@ export async function obterCredencialConexaoSistemaNoBanco(
     tipo: linha.tipo,
     provedor: linha.provedor,
     situacao: linha.situacao,
+    contaExternaId: linha.contaExternaId,
+    numeroExternoId: linha.numeroExternoId,
+    numeroExibicao: linha.numeroExibicao,
+    testeEm: linha.testeEm,
+    testeSituacao: linha.testeSituacao,
+    testeCodigo: linha.testeCodigo,
     criadoEm: linha.criadoEm,
     atualizadoEm: linha.atualizadoEm,
   }

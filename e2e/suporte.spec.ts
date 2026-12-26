@@ -4,13 +4,16 @@ import { extname, resolve } from 'node:path'
 import { sql } from 'drizzle-orm'
 import { expect, test, type Page } from '@playwright/test'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../scripts/seed-demo.ts'
+import { gerarChaveCifraConexaoBase64 } from '../src/blocos/integracoes/index.ts'
 import { MENSAGEM_MOTIVO_OBRIGATORIO } from '../src/lib/suporte.ts'
 import { MENSAGEM_ENVIO_CODIGO } from '../src/lib/validacao-auth.ts'
+import { processarTarefaAgoraNoBanco } from '../src/servidor/agendador.ts'
 import { criarApp } from '../src/servidor/app.ts'
 import { comBancoAuthNoBanco, type TransacaoAuth } from '../src/servidor/autenticacao.ts'
 import type { Bindings } from '../src/servidor/bindings.ts'
 import {
   comTransacaoNoBanco,
+  comTransacaoSistemaNoBanco,
   comTransacaoUsuarioNoBanco,
   type TransacaoNodePg,
 } from '../src/servidor/transacao.ts'
@@ -72,6 +75,7 @@ async function subirServidorSuporteE2e() {
     RESEND_API_KEY: 're_' + 'x'.repeat(20),
     EMAIL_REMETENTE: 'Acesso <acesso@envio.mtd.management>',
     LIMITE_SAUDE: { limit: async () => ({ success: true }) },
+    CONEXOES_CHAVE_CIFRA: gerarChaveCifraConexaoBase64(),
   }
 
   const app = criarApp({
@@ -81,6 +85,14 @@ async function subirServidorSuporteE2e() {
       comTransacaoUsuarioNoBanco(banco.db, usuarioId, (tx) => fn(tx as unknown as TransacaoNodePg)),
     executarTransacao: (_env, contexto, fn) =>
       comTransacaoNoBanco(banco.db, contexto, (tx) => fn(tx as unknown as TransacaoNodePg)),
+    executarTransacaoSistema: (_env, espacoId, fn) =>
+      comTransacaoSistemaNoBanco(banco.db, espacoId, (tx) => fn(tx as unknown as TransacaoNodePg)),
+    processarTarefaAgora: (_env, alvo, opcoes) => processarTarefaAgoraNoBanco(banco.db, alvo, opcoes),
+    // Graph API simulada (COM.3), com dados fictícios: aceita a conexão e bloqueia o envio.
+    buscarGraph: async (_url, init) =>
+      init.method === 'POST'
+        ? Response.json({ error: { code: 130497 } }, { status: 400 })
+        : Response.json({ data: [{ id: '100000000000001', display_phone_number: '+55 11 90000-0001' }] }),
     fetchEmail: async (_url, init) => {
       const corpo = JSON.parse(String(init?.body ?? '{}')) as { to?: string[]; text?: string }
       const match = corpo.text?.match(/\b(\d{6})\b/)
@@ -265,6 +277,44 @@ test('NUC.9: operador entra em suporte com motivo, vê "Modo suporte" em todas a
   } finally {
     await contextoOperador.close()
     await contextoDono.close()
+    await srv.fechar()
+  }
+})
+
+test('COM.3: operador em suporte liga o WhatsApp, vê o número e entende a falha do teste, sem rolagem horizontal', async ({
+  page,
+}) => {
+  const srv = await subirServidorSuporteE2e()
+  const semRolagem = async () =>
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
+    ).toBe(false)
+
+  try {
+    await entrarComCodigo(page, srv.urlBase, DEMO_EMAILS.operadorSuporte, srv.aguardarCodigo, srv.banco)
+    await page.goto(`${srv.urlBase}/rahz/espacos`)
+    await page.getByRole('link', { name: 'Conexões de Judô Exemplo' }).click()
+    await page.getByRole('link', { name: 'Entrar em suporte' }).click()
+    await page.getByLabel('Motivo do acesso').fill('Ligar o WhatsApp da escola')
+    await page.getByRole('button', { name: 'Entrar em modo suporte' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Modo suporte' })).toBeVisible()
+
+    await page.goto(`${srv.urlBase}/rahz/espacos/${DEMO_IDS.espacoA}/conexoes`)
+    await expect(page.getByText(/Nenhum número ligado/)).toBeVisible()
+    await page.getByLabel('ID do número').fill('100000000000001')
+    await page.getByLabel('ID da conta').fill('200000000000001')
+    await page.getByLabel('Token').fill('token-ficticio-do-e2e')
+    await semRolagem()
+    await page.getByRole('button', { name: 'Ligar WhatsApp' }).click()
+    await expect(page.getByText('WhatsApp ligado')).toBeVisible()
+    await expect(page.getByText('+55 11 90000-0001')).toBeVisible()
+
+    await page.getByLabel('Celular para o teste').fill('(11) 90000-0077')
+    await page.getByRole('button', { name: 'Enviar mensagem de teste' }).click()
+    await expect(page.getByText(/código 130497/)).toBeVisible()
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' })
+    await semRolagem()
+  } finally {
     await srv.fechar()
   }
 })
