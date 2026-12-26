@@ -258,6 +258,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'GET /api/eventos/:id': { bloco: 'nucleo', papelMinimo: 'equipe' },
   'POST /api/eventos/:id/inscricoes': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/eventos/inscricoes/:id/confirmar': { bloco: 'nucleo', papelMinimo: 'dono' },
+  'POST /api/eventos/inscricoes/:id/cancelar': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/demo/eventos': { bloco: 'nucleo', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
 }
 

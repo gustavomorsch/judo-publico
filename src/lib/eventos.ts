@@ -4,7 +4,7 @@ import type { ValoresCamposExtras } from '../pacotes/tipos.ts'
 export const SITUACOES_EVENTO_ESPACO = ['aberto', 'encerrado', 'cancelado'] as const
 export type SituacaoEventoEspaco = (typeof SITUACOES_EVENTO_ESPACO)[number]
 
-export const SITUACOES_INSCRICAO = ['convidado', 'inscrito', 'confirmado', 'compareceu', 'ausente'] as const
+export const SITUACOES_INSCRICAO = ['convidado', 'inscrito', 'confirmado', 'compareceu', 'ausente', 'cancelado'] as const
 export type SituacaoInscricao = (typeof SITUACOES_INSCRICAO)[number]
 
 export const TIPOS_PUBLICO_EVENTO = ['segmento', 'grupo', 'lista_avaliacao'] as const
@@ -56,6 +56,11 @@ export interface InscricaoDto {
   situacao: SituacaoInscricao
   resultado: string | null
   camposExtras: ValoresCamposExtras
+}
+
+// Só o dono cancela, e só ele recebe o aviso da taxa.
+export interface InscricaoCanceladaDto extends InscricaoDto {
+  avisoTaxa: string | null
 }
 
 export interface EventoComInscricoesDto extends EventoEspacoDto {
