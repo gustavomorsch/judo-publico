@@ -2,8 +2,8 @@
 
 - **Data:** 2026-12-26
 - **Card:** DIN.18, blocos `dinheiro` e `eventos`
-- **Status:** Implementado localmente sobre `3abcc9153fd6697dc8c5da1d10d4cf47a8a02e98`, aguardando revisão independente local
-- **Superfície sensível:** dinheiro, migrations (`0145` e `0146`), RLS de `app_sistema`, funções `SECURITY DEFINER` e LGPD
+- **Status:** Implementado sobre `3abcc9153fd6697dc8c5da1d10d4cf47a8a02e98` e aprovado na revisão independente em `cfc74b3e26461ddc07d9ccc95872754c6667f99c`. Depois integrou o REP.4 (`38a78014be54728e62badac10d829729b7162562`), com as migrations renumeradas e duas correções da revisão. A diferença aguarda conferência
+- **Superfície sensível:** dinheiro, migrations (`0146` e `0147`), RLS de `app_sistema`, funções `SECURITY DEFINER` e LGPD
 - **Relacionadas:** EVT.1 (`2026-12-26-eventos-e-inscricoes.md`), DIN.10 (cobrança avulsa), DIN.14 (acordos), INT.3 (baixa automática)
 
 ## 1. O que faz
@@ -36,7 +36,7 @@
 
 - **Sem ciclo entre blocos.** `eventos` usa `dinheiro` pelo `index.ts`. `dinheiro` não conhece `eventos`: aceita um `OuvinteCobranca`, ligado em `src/servidor/app.ts`. A origem de webhook do pagamento chama o mesmo ouvinte. `src/servidor/webhooks.ts` não mudou.
 - **Falha desfaz tudo.** Uma falha da cobrança dentro da inscrição lança erro interno, que desfaz a transação e volta ao cliente como a recusa original.
-- **Migration foi necessária**, ao contrário do que a história previa. A `0145` acrescenta `cancelado` às inscrições e `devolucao` às pendências da cobrança. A `0146` dá a `app_sistema` leitura de cinco colunas de `inscricoes` e a mudança de `inscrito` para `confirmado`, nada mais, e atualiza duas funções da LGPD.
+- **Migration foi necessária**, ao contrário do que a história previa. A `0146` acrescenta `cancelado` às inscrições e `devolucao` às pendências da cobrança. A `0147` dá a `app_sistema` leitura de cinco colunas de `inscricoes` e a mudança de `inscrito` para `confirmado`, nada mais, e atualiza duas funções da LGPD.
 - **O aviso reaproveita `pendencia_provedor`**, embora a devolução não venha do provedor. Assim ele já aparece no cartão do Hoje, que é só do dono, e sai pela rota `POST /api/cobrancas/:id/conferir-pendencia`. A resposta do cancelamento também traz `avisoTaxa`. A coluna guarda uma pendência por vez: um estorno posterior substitui a devolução, e uma cobrança que já tinha pagamento divergente mantém esse aviso.
 - **Equipe** não cancela, não recebe valor, cobrança nem aviso. Vê só que a inscrição está cancelada.
 - **Histórico:** `eventos.inscricao_cancelada` e `eventos.confirmacao_desfeita`, com o ID do evento. Os registros do dinheiro não levam o ID da inscrição.
@@ -44,12 +44,12 @@
 
 ## 4. Renumerar as migrations
 
-REP.4, AUT.4 e COM.4 podem usar a mesma faixa. Quando o revisor avisar:
+Já renumeradas uma vez, de `0145` e `0146` para `0146` e `0147`, porque a `0145` é do REP.4. AUT.4 e COM.4 podem usar a mesma faixa. Se for preciso de novo:
 
-1. guarde o SQL da `0146` fora da pasta e apague `0145`, `0146`, os dois snapshots e as duas entradas do `_journal.json`;
+1. guarde o SQL da `0147` fora da pasta e apague `0146`, `0147`, os dois snapshots e as duas entradas do `_journal.json`;
 2. atualize a branch com a `main` nova e rode `pnpm exec drizzle-kit generate --name=taxa_do_evento_din18`;
 3. rode `pnpm exec drizzle-kit generate --custom --name=rls_taxa_do_evento_din18` e cole o SQL guardado;
-4. **refaça `previa_titular` e `apagar_dados_titular_bloco`** a partir da versão mais recente da `main`. Acrescente só os trechos com `inscricao_evento`: seis na prévia e um no ramo `eventos` da exclusão. Colar a versão antiga apagaria, sem erro, o que outro card incluiu;
+4. **refaça `previa_titular` e `apagar_dados_titular_bloco`** a partir da versão mais recente da `main`. Acrescente só os trechos com `inscricao_evento`: seis na prévia e um no ramo `eventos` da exclusão. Colar a versão antiga apagaria, sem erro, o que outro card incluiu. Na integração do REP.4 a versão mais recente ainda era a da `0142`, e a comparação mostrou só esses sete trechos;
 5. ajuste o número do snapshot em `tests/banco/esquema.test.ts`.
 
 ## 5. Decisões para o Gustavo
@@ -61,6 +61,12 @@ REP.4, AUT.4 e COM.4 podem usar a mesma faixa. Quando o revisor avisar:
 5. **Aceite depois do pagamento.** O dono confirma. Se preferir confirmar sozinho no aceite, o lugar é o link da EVT.3.
 6. **Inscrições anteriores a este card** em evento com taxa não têm cobrança, inclusive as da demonstração. A saída é cancelar e inscrever de novo dentro do prazo.
 
-## 6. Fora deste card
+## 6. Riscos conhecidos, apontados na revisão
+
+1. **Evento cancelado.** Nenhuma rota cancela evento hoje. O card que criar isso precisa encerrar as inscrições e as cobranças, impedir a confirmação e transformar pagamento tardio em aviso de devolução.
+2. **Taxa paga em parte por quem cancelou** continua contando como dívida em atraso.
+3. **Confirmar a inscrição e desfazer o recebimento no mesmo instante** pode deixar a inscrição confirmada com a cobrança aberta. Correção futura: travar a cobrança em `confirmarInscricao`.
+
+## 7. Fora deste card
 
 Devolução automática, telas de eventos (EVT.2), Pix (DIN.16) e cancelamento de todas as inscrições quando o evento é cancelado.

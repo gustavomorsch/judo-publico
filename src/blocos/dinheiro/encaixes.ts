@@ -154,13 +154,20 @@ export const encaixePendenciasProvedor: Encaixe = {
     if (linhas.length === 0) return []
 
     const somenteEstorno = linhas.every((l) => l.pendenciaProvedor === 'estorno')
-    // A devolução precisa dizer de quem é a taxa: a descrição do item traz a oferta e o primeiro nome.
+    // A devolução precisa dizer de quem é a taxa: a descrição do item ligado à inscrição traz a oferta e o primeiro nome.
+    // Um desconto acrescenta outro item, sem referência, que não serve de rótulo.
     const devolucoes = linhas.filter((l) => l.pendenciaProvedor === 'devolucao').map((l) => l.id)
     const itens = devolucoes.length
       ? await ctx.tx
           .select({ cobrancaId: cobrancaItens.cobrancaId, descricao: cobrancaItens.descricao })
           .from(cobrancaItens)
-          .where(and(eq(cobrancaItens.espacoId, ctx.espacoId), inArray(cobrancaItens.cobrancaId, devolucoes)))
+          .where(
+            and(
+              eq(cobrancaItens.espacoId, ctx.espacoId),
+              inArray(cobrancaItens.cobrancaId, devolucoes),
+              isNotNull(cobrancaItens.referenciaTipo),
+            ),
+          )
       : []
     const descricoes = new Map(itens.map((item) => [item.cobrancaId, `${item.descricao} · `]))
     const rotuloCobrancas = ctx.t('cobranca', { plural: true })

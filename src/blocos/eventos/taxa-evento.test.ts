@@ -429,6 +429,33 @@ describe('taxa do evento: papéis, espaços e titular (DIN.18)', () => {
     expect(await codigo(sql`update public.inscricoes set situacao = 'confirmado' where id = ${id}::uuid returning id`, donoB.espacoId)).toBe(0)
   })
 
+  it('app_sistema não confirma quem é só convidado, mesmo com a taxa paga, e só alcança as colunas de que precisa', async () => {
+    const { id, eventoId } = await novaInscricao()
+    await pagar((await taxaDe(id)).id)
+    dadosDe(await cancelar(id))
+    dadosDe(await pedir(eventoId, DEMO_IDS.anaA, 'convidado'))
+    expect((await taxaDe(id)).situacao).toBe('paga')
+    // O gatilho aceitaria: quem barra é a política, que só alcança "inscrito".
+    const { rows } = await executarSistema(donoA.espacoId, (tx) =>
+      tx.execute(sql`update public.inscricoes set situacao = 'confirmado' where id = ${id}::uuid returning id`),
+    )
+    expect(rows).toEqual([])
+    expect(await situacaoDe(id)).toBe('convidado')
+
+    const colunas = await banco.db.execute<{ coluna: string; le: boolean; altera: boolean; insere: boolean }>(sql`
+      select attname::text as coluna,
+        has_column_privilege('app_sistema', attrelid, attnum, 'SELECT') as le,
+        has_column_privilege('app_sistema', attrelid, attnum, 'UPDATE') as altera,
+        has_column_privilege('app_sistema', attrelid, attnum, 'INSERT') as insere
+      from pg_attribute
+      where attrelid = 'public.inscricoes'::regclass and attnum > 0 and not attisdropped
+      order by attname
+    `)
+    expect(colunas.rows.filter((linha) => linha.le).map((linha) => linha.coluna)).toEqual(['espaco_id', 'evento_id', 'id', 'pessoa_id', 'situacao'])
+    expect(colunas.rows.filter((linha) => linha.altera).map((linha) => linha.coluna)).toEqual(['situacao'])
+    expect(colunas.rows.filter((linha) => linha.insere)).toEqual([])
+  })
+
   it('titular: taxa em aberto impede a exclusão mesmo com outro pagador; depois, a cobrança fica sem nome nem ligação', async () => {
     const { id } = await novaInscricao({}, DEMO_IDS.bentoA)
     const taxa = await taxaDe(id)
@@ -557,6 +584,20 @@ describe('taxa do evento: pelo app (DIN.18)', () => {
     })
     expect((await chamar(dono, `/api/cobrancas/${taxaManual.id}/conferir-pendencia`, {})).status).toBe(200)
     expect(await cartao(dono)).toMatchObject({ titulo: AVISO })
+
+    // Com desconto, o cartão continua dizendo de quem é a taxa, e não o nome do ajuste.
+    const comDesconto = await inscreverPelaRota()
+    const taxaComDesconto = await taxaDe(comDesconto)
+    expect((await chamar(dono, `/api/cobrancas/${taxaAutomatica.id}/conferir-pendencia`, {})).status).toBe(200)
+    expect((await chamar(dono, `/api/cobrancas/${taxaComDesconto.id}/recebimentos`, { valorCentavos: 5_000, forma: 'dinheiro' })).status).toBe(201)
+    const desconto = await chamar(dono, `/api/cobrancas/${taxaComDesconto.id}/acordos`, { tipo: 'desconto', valorCentavos: 4_000, motivo: 'outro' })
+    expect(desconto.status).toBe(201)
+    expect(await situacaoDe(comDesconto)).toBe('confirmado')
+    expect((await chamar(dono, `/api/eventos/inscricoes/${comDesconto}/cancelar`, {})).status).toBe(200)
+    expect(await cartao(dono)).toMatchObject({
+      titulo: AVISO,
+      conteudo: { mensagem: expect.stringMatching(/^Taxa de exame: Ana · R\$ 50,00/) },
+    })
 
     // Sem pagamento, a cobrança é cancelada junto.
     const semPagar = await inscreverPelaRota()
