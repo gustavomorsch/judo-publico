@@ -155,6 +155,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'espacos',
   'rahz',
   'automacoes',
+  'registro',
   'rotinas',
   'receitas',
   'tarefas',
