@@ -21,6 +21,7 @@ import {
   frequencia,
   frequenciaGrupo,
   listarFrequenciaGrupos,
+  obterFrequenciaMediaEspacoNoBanco,
   obterResumoFrequenciaPessoa,
 } from './frequencia.ts'
 
@@ -441,6 +442,68 @@ describe('frequência (PRE.7)', () => {
       agora: () => new Date('2026-11-28T15:00:00.000Z'),
     })
     expect(depois).toEqual(antes)
+  })
+
+  it('frequência média do espaço: conta por pessoa e aula, com visitante, experimental, cancelada, matrícula reaberta e aluno em duas turmas', async () => {
+    banco = await prepararBanco()
+    const db = banco.db
+    await semearEspacosDemo(db, { agora: new Date('2026-11-28T15:00:00.000Z') })
+    await limparPresencasECompromissosA(banco)
+    await db.execute(sql`truncate public.vinculos cascade`)
+    const [duasTurmas, reaberta, semMatricula] = [DEMO_IDS.filhoA1, DEMO_IDS.filhoA2, DEMO_IDS.pessoaA2]
+    const matricular = (pessoaId: string, grupoId: string, inicioEm: string, fimEm: string | null = null) =>
+      db.insert(vinculos).values({
+        id: gerarId(),
+        espacoId: DEMO_IDS.espacoA,
+        pessoaId,
+        grupoId,
+        localId: DEMO_IDS.localColegioX,
+        inicioEm,
+        fimEm,
+        motivoSaida: fimEm ? 'horario' : null,
+      })
+    await matricular(duasTurmas, DEMO_IDS.grupoA, '2026-11-01')
+    await matricular(duasTurmas, DEMO_IDS.grupoHojeSemEquipe, '2026-11-01')
+    await matricular(reaberta, DEMO_IDS.grupoA, '2026-11-01', '2026-11-10')
+    await matricular(reaberta, DEMO_IDS.grupoA, '2026-11-20')
+
+    // Turma da equipe: 4 presenças em 8.
+    const a1 = await criarCompromisso(banco, { dia: '2026-11-05' }) // 1 de 2
+    await marcarPresenca(banco, { compromissoId: a1, pessoaId: duasTurmas, situacao: 'presente' })
+    await marcarPresenca(banco, { compromissoId: a1, pessoaId: reaberta, situacao: 'falta' })
+    const a2 = await criarCompromisso(banco, { dia: '2026-11-12' }) // 1 de 1: a outra matrícula está encerrada
+    await marcarPresenca(banco, { compromissoId: a2, pessoaId: duasTurmas, situacao: 'presente' })
+    await marcarPresenca(banco, { compromissoId: a2, pessoaId: null, nomeVisitante: 'Visita', situacao: 'visitante' })
+    await marcarPresenca(banco, { compromissoId: a2, pessoaId: semMatricula, situacao: 'experimental' })
+    const a3 = await criarCompromisso(banco, { dia: '2026-11-24' }) // 1 de 2: sem marcação conta como ausência
+    await marcarPresenca(banco, { compromissoId: a3, pessoaId: reaberta, situacao: 'presente' })
+    await criarCompromisso(banco, { dia: '2026-11-25', situacao: 'cancelada', motivoCancelamento: 'feriado' })
+    const soVisitante = await criarCompromisso(banco, { dia: '2026-11-26' }) // fora da conta
+    await marcarPresenca(banco, {
+      compromissoId: soVisitante,
+      pessoaId: null,
+      nomeVisitante: 'Visita',
+      situacao: 'visitante',
+    })
+    const a4 = await criarCompromisso(banco, { dia: '2026-11-27' }) // 1 de 1: experimental de matriculado não conta
+    await marcarPresenca(banco, { compromissoId: a4, pessoaId: duasTurmas, situacao: 'experimental' })
+    await marcarPresenca(banco, { compromissoId: a4, pessoaId: reaberta, situacao: 'presente' })
+    await criarCompromisso(banco, { dia: '2026-11-28' }) // 0 de 2: aula sem nenhuma marcação
+
+    // Turma em que a equipe não está: 2 de 2.
+    for (const dia of ['2026-11-06', '2026-11-13']) {
+      const id = await criarCompromisso(banco, { dia, grupoId: DEMO_IDS.grupoHojeSemEquipe })
+      await marcarPresenca(banco, { compromissoId: id, pessoaId: duasTurmas, situacao: 'presente' })
+    }
+
+    const executar = criarExecutorLeitura(banco)
+    const media = (contexto: ContextoSessao, inicio: string) =>
+      executar(contexto, (tx) =>
+        obterFrequenciaMediaEspacoNoBanco(tx, contexto.espacoId, { inicio, fim: '2026-11-30' }),
+      )
+    expect(await media(DONO_A, '2026-11-01')).toBe(60) // 6 de 10
+    expect(await media(EQUIPE_A, '2026-11-01')).toBe(50) // 4 de 8
+    expect(await media(DONO_A, '2026-11-29')).toBeNull()
   })
 
   it('CA5: frequencia devolve a média dos 3 meses anteriores da própria pessoa (incluindo virada de ano e período vazio)', async () => {

@@ -701,12 +701,10 @@ export async function obterFrequenciaMediaEspacoNoBanco(
     realizadas: number
     presencas: number
   }>(sql`
-    with compromissos_elegiveis as (
-      select
-        c.id as compromisso_id,
-        c.espaco_id,
-        c.grupo_id,
-        c.dia
+    -- Mesmo cuidado de obterFrequenciaPessoasNoBanco: cada tabela é lida uma vez só. Juntar direto com
+    -- presenca_atual pode refazer a visão inteira, com as políticas de acesso, para cada par de pessoa e aula.
+    with compromissos_do_periodo as materialized (
+      select c.id, c.grupo_id, c.dia
       from public.compromissos c
       inner join public.grupos g
         on g.espaco_id = c.espaco_id
@@ -716,31 +714,36 @@ export async function obterFrequenciaMediaEspacoNoBanco(
         and c.dia >= ${periodo.inicio}::date
         and c.dia <= ${periodo.fim}::date
         and privado.pode_acessar_grupo(g.id)
-        and not (
-          exists (
-            select 1
-            from public.presenca_atual pa_any
-            where pa_any.espaco_id = c.espaco_id
-              and pa_any.compromisso_id = c.id
-          )
-          and not exists (
-            select 1
-            from public.presenca_atual pa_reg
-            where pa_reg.espaco_id = c.espaco_id
-              and pa_reg.compromisso_id = c.id
-              and pa_reg.situacao in ('presente', 'falta', 'falta_justificada')
-          )
-        )
+    ),
+    marcacoes as materialized (
+      select pa.compromisso_id, pa.pessoa_id, pa.situacao
+      from public.presenca_atual pa
+      where pa.espaco_id = ${espacoId}::uuid
+        and pa.compromisso_id = any (array(select id from compromissos_do_periodo))
+    ),
+    vinculos_do_periodo as materialized (
+      select v.pessoa_id, v.grupo_id, v.inicio_em, v.fim_em
+      from public.vinculos v
+      where v.espaco_id = ${espacoId}::uuid
+        and v.inicio_em <= ${periodo.fim}::date
+        and (v.fim_em is null or v.fim_em > ${periodo.inicio}::date)
+    ),
+    -- Fica de fora o compromisso que só tem experimental ou visitante.
+    compromissos_elegiveis as (
+      select c.id, c.grupo_id, c.dia
+      from compromissos_do_periodo c
+      left join (
+        select compromisso_id, bool_or(situacao in ('presente', 'falta', 'falta_justificada')) as regular
+        from marcacoes
+        group by compromisso_id
+      ) m on m.compromisso_id = c.id
+      where coalesce(m.regular, true)
     ),
     pares_ativos as (
-      select distinct
-        ce.espaco_id,
-        ce.compromisso_id,
-        v.pessoa_id
+      select distinct ce.id as compromisso_id, v.pessoa_id
       from compromissos_elegiveis ce
-      inner join public.vinculos v
-        on v.espaco_id = ce.espaco_id
-       and v.grupo_id = ce.grupo_id
+      inner join vinculos_do_periodo v
+        on v.grupo_id = ce.grupo_id
        and v.inicio_em <= ce.dia
        and (v.fim_em is null or v.fim_em > ce.dia)
     )
@@ -748,9 +751,8 @@ export async function obterFrequenciaMediaEspacoNoBanco(
       count(*)::int as realizadas,
       count(*) filter (where pa.situacao = 'presente')::int as presencas
     from pares_ativos p
-    left join public.presenca_atual pa
-      on pa.espaco_id = p.espaco_id
-     and pa.compromisso_id = p.compromisso_id
+    left join marcacoes pa
+      on pa.compromisso_id = p.compromisso_id
      and pa.pessoa_id = p.pessoa_id
     where pa.situacao is null
        or pa.situacao not in ('experimental', 'visitante')
