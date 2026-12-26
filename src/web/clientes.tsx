@@ -22,7 +22,9 @@ import {
   type RespostaListaPessoasDto,
   type SituacaoListaPessoas,
 } from '@/lib/pessoas-busca'
+import type { FiltrosSegmento } from '@/lib/segmentos'
 import type { EspacoUsuario } from './espacos-api'
+import { ListasSalvas } from './listas-salvas'
 import { useBloco } from './use-bloco'
 import { useTermos } from './use-termos'
 
@@ -326,6 +328,19 @@ export default function TelaClientes({ espaco }: { espaco: EspacoUsuario }) {
     atualizarUrl({})
   }
 
+  // Abrir uma lista salva troca todos os filtros da tela pelos dela (PES.10).
+  function abrirLista(filtrosDaLista: FiltrosSegmento) {
+    setBuscaRascunho(null)
+    setIdadeMinRascunho(null)
+    setIdadeMaxRascunho(null)
+    atualizarUrl(analisarSearchClientes(filtrosDaLista))
+  }
+
+  const filtrosParaLista = useMemo(
+    () => limparSearchParaUrl({ ...filtros, busca: undefined, pagina: undefined }) as FiltrosSegmento,
+    [filtros],
+  )
+
   const titulo = t('cliente', { plural: true, maiuscula: true })
   const termoCliente = t('cliente')
   const termoClientePlural = t('cliente', { plural: true })
@@ -366,6 +381,14 @@ export default function TelaClientes({ espaco }: { espaco: EspacoUsuario }) {
           </p>
         ) : null}
       </div>
+
+      <ListasSalvas
+        espaco={espaco}
+        filtros={filtrosParaLista}
+        temBusca={Boolean(buscaTexto.trim())}
+        filtrosInvalidos={faixaIdadeInvertida}
+        aoAbrir={abrirLista}
+      />
 
       <Card>
         <CardContent className="flex min-w-0 flex-col gap-3 py-4">

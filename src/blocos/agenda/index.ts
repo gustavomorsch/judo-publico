@@ -23,6 +23,9 @@ export {
 } from './rotinas.ts'
 export {
   compromissos,
+  excecoesLocal,
+  feriados,
+  feriadosIgnorados,
   grupos,
   locais,
   SITUACOES_COMPROMISSO,
@@ -44,6 +47,7 @@ export {
 } from './acoes-compromisso.ts'
 export {
   criarRotasAgenda,
+  criarRotasCalendario,
   criarRotasCompromissos,
   criarRotasGrupos,
   criarRotasSemanaAgenda,
@@ -128,3 +132,9 @@ export {
   type ConsultarAlocacoesPessoaNoPeriodo,
   type OpcoesEstaDisponivel,
 } from './disponibilidade.ts'
+export {
+  listarDiasFechadosNoBanco,
+  TIPOS_EVENTO_CALENDARIO,
+  type DiaFechado,
+  type MotivoDiaFechado,
+} from './calendario.ts'

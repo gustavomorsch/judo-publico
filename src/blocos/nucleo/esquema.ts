@@ -64,6 +64,9 @@ export const espacos = pgTable('espacos', {
   antecedenciaCobrancaDias: smallint('antecedencia_cobranca_dias')
     .notNull()
     .default(ANTECEDENCIA_COBRANCA_PADRAO_DIAS),
+  // Onde o espaço fica, para saber quais feriados valem (AGD.8). Vazio: só os nacionais.
+  uf: text('uf'),
+  municipioIbge: text('municipio_ibge'),
   criadoEm: momento('criado_em'),
 }, (t) => [
   check('espacos_blocos_ligados_validos', sql`case when array_ndims(${t.blocosLigados}) = 1 then
@@ -76,6 +79,11 @@ export const espacos = pgTable('espacos', {
   check(
     'espacos_antecedencia_cobranca_dias_valida',
     sql`${t.antecedenciaCobrancaDias} is not null and ${t.antecedenciaCobrancaDias} between ${sql.raw(String(LIMITE_MIN_ANTECEDENCIA_COBRANCA_DIAS))} and ${sql.raw(String(LIMITE_MAX_ANTECEDENCIA_COBRANCA_DIAS))}`,
+  ),
+  check('espacos_uf_valida', sql`${t.uf} is null or ${t.uf} ~ '^[A-Z]{2}$'`),
+  check(
+    'espacos_municipio_ibge_valido',
+    sql`${t.municipioIbge} is null or (${t.uf} is not null and ${t.municipioIbge} ~ '^[0-9]{7}$')`,
   ),
 ])
 

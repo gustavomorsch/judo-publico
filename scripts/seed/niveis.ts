@@ -8,7 +8,7 @@ import { PACOTE_ARTES_MARCIAIS } from '../../src/pacotes/index.ts'
 import { DEMO_IDS, type SeedBloco } from './tipos.ts'
 
 // IDs determinísticos para a escala dos dois espaços de demonstração (o seed roda de novo sem duplicar).
-function idNivelDemo(espaco: 1 | 2, indice: number): string {
+export function idNivelDemo(espaco: 1 | 2, indice: number): string {
   return `019a0000-0000-7000-8000-0000001${espaco}${String(indice + 1).padStart(4, '0')}`
 }
 

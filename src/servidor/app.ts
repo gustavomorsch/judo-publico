@@ -27,7 +27,7 @@ import {
   selecionarEspacoAtivo,
   type EspacoDoUsuario,
 } from '../blocos/nucleo/index.ts'
-import { criarRotasAgenda, criarRotasCompromissos, criarRotasGrupos, criarRotasSemanaAgenda } from '../blocos/agenda/index.ts'
+import { criarRotasAgenda, criarRotasCalendario, criarRotasCompromissos, criarRotasGrupos, criarRotasSemanaAgenda } from '../blocos/agenda/index.ts'
 import {
   criarRotasAutomacoes,
   criarRotasDemoAutomacoes,
@@ -1925,6 +1925,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/demo/vinculos', criarRotasDemoVinculos({ executarTransacao, agora }))
   app.route('/api/organizacoes', criarRotasOrganizacoes({ executarTransacao, agora }))
   app.route('/api/locais', criarRotasAgenda({ executarTransacao, agora }))
+  app.route('/api/calendario', criarRotasCalendario({ executarTransacao, agora }))
   app.route('/api/grupos', criarRotasGrupos({ executarTransacao, agora }))
   app.route('/api/niveis', criarRotasNiveis({ executarTransacao, agora }))
   app.route('/api/documentos', criarRotasDocumentos({ executarTransacao, executarTransacaoLeitura, agora }))

@@ -63,6 +63,9 @@ const TABELAS_SEMEADAS = [
   'public.riscos_financeiros',
   'public.receitas',
   'public.execucoes',
+  'public.segmentos',
+  'public.excecoes_local',
+  'public.feriados_ignorados',
   'privado.avisos_recebidos',
 ] as const
 

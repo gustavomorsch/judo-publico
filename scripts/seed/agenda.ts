@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { gerarCompromissosNoBanco, grupos, locais } from '../../src/blocos/agenda/index.ts'
+import { excecoesLocal, feriadosIgnorados, gerarCompromissosNoBanco, grupos, locais } from '../../src/blocos/agenda/index.ts'
+import { formatarDiaLocalIso } from '../../src/lib/automacoes.ts'
 import { DEMO_IDS, type SeedBloco } from './tipos.ts'
 
 export const seedAgenda: SeedBloco = {
@@ -72,6 +73,23 @@ export const seedAgenda: SeedBloco = {
         },
       ])
       .onConflictDoNothing()
+
+    // Calendário (AGD.8): férias de julho do Colégio X, recesso geral da filial e um feriado com aula em cada espaço.
+    const ano = formatarDiaLocalIso(agora, 'America/Sao_Paulo').slice(0, 4)
+    await db.insert(excecoesLocal).values([
+      {
+        id: DEMO_IDS.excecaoFeriasColegioX, espacoId: DEMO_IDS.espacoA, localId: DEMO_IDS.localColegioX,
+        inicio: `${ano}-07-01`, fim: `${ano}-07-31`, tipo: 'sem_aula', descricao: 'Férias do Colégio X',
+      },
+      {
+        id: DEMO_IDS.excecaoRecessoB, espacoId: DEMO_IDS.espacoB, localId: null,
+        inicio: `${ano}-12-21`, fim: `${ano}-12-31`, tipo: 'sem_aula', descricao: 'Recesso de fim de ano',
+      },
+    ]).onConflictDoNothing()
+    await db.insert(feriadosIgnorados).values([
+      { id: DEMO_IDS.feriadoIgnoradoA, espacoId: DEMO_IDS.espacoA, data: `${ano}-10-12` },
+      { id: DEMO_IDS.feriadoIgnoradoB, espacoId: DEMO_IDS.espacoB, data: `${ano}-10-12` },
+    ]).onConflictDoNothing()
 
     // Gera compromissos dos próximos 14 dias nos dois espaços (idempotente por ON CONFLICT DO NOTHING).
     await gerarCompromissosNoBanco(db, { espacoId: DEMO_IDS.espacoA, agora })

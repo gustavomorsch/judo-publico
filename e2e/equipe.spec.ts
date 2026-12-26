@@ -251,7 +251,7 @@ test('EQP.1 (375px + fonte 200%): dono cadastra professor, professor entra como 
     await expect(listaEquipe.getByText('Thiago Ex-Aluno')).toBeVisible()
 
     // Confirma que a ficha de aluno continua existindo em /clientes.
-    await navDono.getByRole('link', { name: 'Alunos' }).click()
+    await navDono.getByRole('link', { name: 'Alunos', exact: true }).click()
     await pageDono.getByLabel('Buscar por nome ou responsável').fill('thiago')
     await expect(pageDono.getByText('Thiago Ex-Aluno')).toBeVisible()
 

@@ -883,6 +883,41 @@
       "when": 1798236882909,
       "tag": "0125_rls_receitas_e_execucoes",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1798240822290,
+      "tag": "0126_segmentos",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1798240823289,
+      "tag": "0127_rls_segmentos",
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1798242174672,
+      "tag": "0128_agenda_calendario",
+      "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1798242176242,
+      "tag": "0129_rls_calendario_agd8",
+      "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1798242177891,
+      "tag": "0130_feriados_2026_a_2028",
+      "breakpoints": true
     }
   ]
 }

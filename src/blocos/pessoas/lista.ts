@@ -117,54 +117,22 @@ function normalizarItensLista(bruto: unknown): ItemListaPessoasDto[] {
   return bruto as ItemListaPessoasDto[]
 }
 
-// Lista pessoas do espaço ativo com busca (por nome da pessoa ou dos relacionados) e filtros combinados em 1 consulta SQL (PES.5).
-export async function listarPessoasFiltradas(
-  executar: ExecutorTransacaoPessoas,
+export interface FiltroExternoAplicado {
+  filtro: FiltroListaPessoas
+  valor: string
+}
+
+export type FiltrosBasePessoas = Pick<
+  z.infer<typeof esquemaQueryListaPessoas>,
+  'busca' | 'grupo' | 'local' | 'situacao' | 'idadeMin' | 'idadeMax'
+>
+
+// Condições sobre "pessoas p" e "base b" (hoje_local), usadas pela lista da tela e pelas listas salvas (PES.10).
+export function montarCondicoesPessoas(
   contexto: ContextoSessao,
-  queryBruta: QueryListaPessoasBruta,
-  opcoes: OpcoesListaPessoas = {},
-): Promise<ResultadoServicoPessoas<RespostaListaPessoasDto>> {
-  const validado = esquemaQueryListaPessoas.safeParse(queryBruta)
-  if (!validado.success) {
-    return {
-      ok: false,
-      status: 400,
-      code: 'VALIDATION_FAILED',
-      message: 'Verifique os filtros informados.',
-      details: formatarErrosZod(validado.error.issues),
-    }
-  }
-
-  const dados = validado.data
-  const blocosLigados = new Set<BlocoId>(opcoes.blocosLigados ?? [])
-  const filtrosAtivos = (opcoes.filtrosExternos ?? []).filter((filtro) =>
-    blocosLigados.has(filtro.bloco),
-  )
-
-  const filtrosExternosAplicados: Array<{ filtro: FiltroListaPessoas; valor: string }> = []
-  for (const filtro of filtrosAtivos) {
-    const bruto = queryBruta[filtro.parametroUrl]
-    if (bruto === undefined || bruto === null) continue
-    const texto = String(bruto).trim()
-    if (!texto) continue
-    const valorValidado = filtro.validarValor(texto)
-    if (valorValidado === null) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'VALIDATION_FAILED',
-        message: 'Verifique os filtros informados.',
-        details: { [filtro.parametroUrl]: ['Valor de filtro inválido.'] },
-      }
-    }
-    filtrosExternosAplicados.push({ filtro, valor: valorValidado })
-  }
-
-  const agoraIso = (opcoes.agora ?? (() => new Date()))().toISOString()
-  const pagina = dados.pagina ?? 1
-  const limite = dados.limite ?? LIMITE_PAGINA_PESSOAS
-  const offset = (pagina - 1) * limite
-
+  dados: FiltrosBasePessoas,
+  filtrosExternosAplicados: readonly FiltroExternoAplicado[],
+): SQL[] {
   const condicoes: SQL[] = [sql`p.espaco_id = ${contexto.espacoId}::uuid`]
   if (contexto.papel === 'equipe') condicoes.push(sql`privado.pode_acessar_pessoa(p.id)`)
 
@@ -263,6 +231,59 @@ export async function listarPessoasFiltradas(
       })})`,
     )
   }
+
+  return condicoes
+}
+
+// Lista pessoas do espaço ativo com busca (por nome da pessoa ou dos relacionados) e filtros combinados em 1 consulta SQL (PES.5).
+export async function listarPessoasFiltradas(
+  executar: ExecutorTransacaoPessoas,
+  contexto: ContextoSessao,
+  queryBruta: QueryListaPessoasBruta,
+  opcoes: OpcoesListaPessoas = {},
+): Promise<ResultadoServicoPessoas<RespostaListaPessoasDto>> {
+  const validado = esquemaQueryListaPessoas.safeParse(queryBruta)
+  if (!validado.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: 'Verifique os filtros informados.',
+      details: formatarErrosZod(validado.error.issues),
+    }
+  }
+
+  const dados = validado.data
+  const blocosLigados = new Set<BlocoId>(opcoes.blocosLigados ?? [])
+  const filtrosAtivos = (opcoes.filtrosExternos ?? []).filter((filtro) =>
+    blocosLigados.has(filtro.bloco),
+  )
+
+  const filtrosExternosAplicados: FiltroExternoAplicado[] = []
+  for (const filtro of filtrosAtivos) {
+    const bruto = queryBruta[filtro.parametroUrl]
+    if (bruto === undefined || bruto === null) continue
+    const texto = String(bruto).trim()
+    if (!texto) continue
+    const valorValidado = filtro.validarValor(texto)
+    if (valorValidado === null) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Verifique os filtros informados.',
+        details: { [filtro.parametroUrl]: ['Valor de filtro inválido.'] },
+      }
+    }
+    filtrosExternosAplicados.push({ filtro, valor: valorValidado })
+  }
+
+  const agoraIso = (opcoes.agora ?? (() => new Date()))().toISOString()
+  const pagina = dados.pagina ?? 1
+  const limite = dados.limite ?? LIMITE_PAGINA_PESSOAS
+  const offset = (pagina - 1) * limite
+
+  const condicoes = montarCondicoesPessoas(contexto, dados, filtrosExternosAplicados)
 
   const filtrosComProjecao = filtrosAtivos.filter((filtro) => typeof filtro.projecaoSql === 'function')
   const extrasSql =

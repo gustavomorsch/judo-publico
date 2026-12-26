@@ -45,14 +45,16 @@ type RotaBloco = {
     | 'cobrancas'
     | 'cobrancas-lembretes'
     | 'ferias-e-pausas'
+    | 'calendario'
     | 'categorias'
     | 'contas-pagar'
     | 'painel-financeiro'
+    | 'painel-clientes'
   demo?: boolean
   disponibilidade?: 'papeis'
 } & (
-  | { label: string; termoLabel?: undefined; termoPlural?: undefined; sufixoDemo?: undefined }
-  | { termoLabel: TermoChave; termoPlural?: boolean; sufixoDemo?: boolean; label?: undefined }
+  | { label: string; termoLabel?: undefined; termoPlural?: undefined; termoPrefixo?: undefined; sufixoDemo?: undefined }
+  | { termoLabel: TermoChave; termoPlural?: boolean; termoPrefixo?: string; sufixoDemo?: boolean; label?: undefined }
 )
 
 // Blocos sem tela implementada não oferecem rotas fictícias.
@@ -74,6 +76,7 @@ export const REGISTRO_BLOCOS = {
   ] },
   pessoas: { rotas: [
     { caminho: '/clientes', termoLabel: 'cliente', termoPlural: true, papelMinimo: 'equipe', tela: 'clientes' },
+    { caminho: '/painel/clientes', termoLabel: 'cliente', termoPlural: true, termoPrefixo: 'Painel de', papelMinimo: 'dono', tela: 'painel-clientes' },
     { caminho: '/organizacoes', termoLabel: 'organizacao', termoPlural: true, papelMinimo: 'dono', tela: 'organizacoes' },
   ] },
   agenda: { rotas: [
@@ -81,6 +84,7 @@ export const REGISTRO_BLOCOS = {
     { caminho: '/grupos', termoLabel: 'grupo', termoPlural: true, papelMinimo: 'equipe', tela: 'grupos' },
     { caminho: '/demo/grupos', termoLabel: 'grupo', termoPlural: true, sufixoDemo: true, papelMinimo: 'dono', demo: true, tela: 'demo-grupos' },
     { caminho: '/demo/agenda', label: 'Agenda (demonstração)', papelMinimo: 'equipe', demo: true, tela: 'demo-agenda' },
+    { caminho: '/configuracoes/calendario', label: 'Configurações > Calendário', papelMinimo: 'dono', tela: 'calendario' },
   ] },
   // As telas importam só este registro, nunca o index.ts do bloco (que leva tabela e serviço do servidor).
   presenca: { rotas: [
@@ -118,13 +122,14 @@ export const ROTAS_BLOCOS = BLOCOS.flatMap((bloco) => {
 })
 
 export type DefinicaoRotuloRota =
-  | { label: string; termoLabel?: undefined; termoPlural?: undefined }
-  | { termoLabel: TermoChave; termoPlural?: boolean; label?: undefined }
+  | { label: string; termoLabel?: undefined; termoPlural?: undefined; termoPrefixo?: undefined }
+  | { termoLabel: TermoChave; termoPlural?: boolean; termoPrefixo?: string; label?: undefined }
 
 export function resolverNomeRotaBloco(
   rota: DefinicaoRotuloRota,
   t: FuncaoTradutorTermos,
 ): string {
+  if (rota.termoPrefixo) return `${rota.termoPrefixo} ${t(rota.termoLabel, { plural: rota.termoPlural })}`
   return rota.termoLabel
     ? t(rota.termoLabel, { plural: rota.termoPlural, maiuscula: true })
     : rota.label

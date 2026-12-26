@@ -1,6 +1,15 @@
 import { z } from 'zod'
 import { TIPOS_LOCAL } from '../../lib/locais.ts'
 import { ehMotivoCancelamento, MOTIVO_REMARCADA } from '../../lib/agenda.ts'
+import {
+  ANO_MAX_CALENDARIO,
+  ANO_MIN_CALENDARIO,
+  LIMITE_DESCRICAO_EXCECAO,
+  LIMITE_DIAS_EXCECAO,
+  MUNICIPIOS_COM_FERIADOS,
+  TIPOS_EXCECAO_LOCAL,
+  UFS,
+} from '../../lib/calendario.ts'
 
 const PADRAO_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PADRAO_HORA = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -293,3 +302,60 @@ export const esquemaCriarCompromissoExtra = z
 export type EntradaCancelarCompromisso = z.input<typeof esquemaCancelarCompromisso>
 export type EntradaRemarcarCompromisso = z.input<typeof esquemaRemarcarCompromisso>
 export type EntradaCriarCompromissoExtra = z.input<typeof esquemaCriarCompromissoExtra>
+
+const esquemaDataCalendario = esquemaDataIso.refine((texto) => {
+  const ano = Number(texto.slice(0, 4))
+  return ano >= ANO_MIN_CALENDARIO && ano <= ANO_MAX_CALENDARIO
+}, 'Confira o ano da data.')
+
+export const esquemaConsultaCalendario = z.object({
+  ano: z.coerce
+    .number({ error: 'Informe um ano válido.' })
+    .int('Informe um ano válido.')
+    .min(ANO_MIN_CALENDARIO, 'Informe um ano válido.')
+    .max(ANO_MAX_CALENDARIO, 'Informe um ano válido.')
+    .optional(),
+})
+
+export const esquemaParametroDataFeriado = z.object({ data: esquemaDataCalendario })
+export const esquemaParametroIdExcecao = z.object({ id: z.uuid('Identificador de período inválido.') })
+
+export const esquemaLocalizacaoEspaco = z
+  .object({
+    uf: z.enum(UFS, { error: 'Selecione um estado válido.' }).nullable(),
+    municipioIbge: z.string().nullable(),
+  })
+  .strict()
+  .refine(
+    ({ uf, municipioIbge }) =>
+      municipioIbge === null ||
+      MUNICIPIOS_COM_FERIADOS.some((municipio) => municipio.ibge === municipioIbge && municipio.uf === uf),
+    { path: ['municipioIbge'], message: 'Selecione uma cidade válida para o estado.' },
+  )
+
+export const esquemaCriarExcecaoLocal = z
+  .object({
+    localId: z.uuid('Identificador de local inválido.').nullable(),
+    inicio: esquemaDataCalendario,
+    fim: esquemaDataCalendario,
+    tipo: z.enum(TIPOS_EXCECAO_LOCAL, { error: 'Selecione um tipo válido.' }),
+    descricao: z
+      .string()
+      .trim()
+      .min(1, 'Informe uma descrição.')
+      .max(LIMITE_DESCRICAO_EXCECAO, `A descrição pode ter no máximo ${LIMITE_DESCRICAO_EXCECAO} caracteres.`),
+  })
+  .strict()
+  .superRefine(({ inicio, fim }, ctx) => {
+    if (fim < inicio) {
+      ctx.addIssue({ code: 'custom', path: ['fim'], message: 'A data final não pode ser antes da inicial.' })
+      return
+    }
+    const dias = (Date.parse(fim) - Date.parse(inicio)) / 86_400_000 + 1
+    if (dias > LIMITE_DIAS_EXCECAO) {
+      ctx.addIssue({ code: 'custom', path: ['fim'], message: `O período pode ter no máximo ${LIMITE_DIAS_EXCECAO} dias.` })
+    }
+  })
+
+export type DadosLocalizacaoEspaco = z.infer<typeof esquemaLocalizacaoEspaco>
+export type DadosCriarExcecaoLocal = z.infer<typeof esquemaCriarExcecaoLocal>

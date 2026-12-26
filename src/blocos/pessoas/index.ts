@@ -4,6 +4,12 @@ export { PASSOS_IMPLANTACAO_PESSOAS } from './config.ts'
 export { DESCRITOR_EVENTOS_PESSOAS } from './descrever-eventos.ts'
 export { ENCAIXES_PESSOAS } from './encaixes.ts'
 export { INDICADORES_PESSOAS } from './indicadores.ts'
+export {
+  listarGruposAtivosDasPessoasNoBanco,
+  listarMovimentacoesNoBanco,
+  type EntradaBanco,
+  type SaidaBanco,
+} from './movimentacoes.ts'
 export type {
   ContextoFiltroSqlPessoas,
   ContextoProjecaoSqlPessoas,
@@ -20,6 +26,7 @@ export {
   organizacoes,
   pessoas,
   relacoes,
+  segmentos,
   vinculos,
   type NovaOrganizacao,
   type NovaPessoa,
@@ -209,3 +216,12 @@ export {
 } from './observacoes.ts'
 export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
 export { gravarPessoasImportacao } from './importacao.ts'
+export {
+  apagarSegmento,
+  criarSegmento,
+  listarSegmentos,
+  membrosDoSegmento,
+  type MembroSegmento,
+  type MembrosSegmento,
+  type OpcoesSegmentos,
+} from './segmentos.ts'
