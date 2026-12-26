@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RegistroAutomacoesDto } from '@/lib/registro-automacoes'
 import { criarRoteador } from './rotas'
@@ -8,7 +8,7 @@ import { criarRoteador } from './rotas'
 const dados: RegistroAutomacoesDto = {
   fuso: 'America/Sao_Paulo', periodo: { inicio: '2026-12-14', fim: '2026-12-20' }, pagina: 0, proximaPagina: 1,
   receitas: [{ chave: 'retencao.cuidado', nome: 'Cuidado depois de faltas' }],
-  execucoes: [{ id: 'prova', receita: 'Cuidado depois de faltas', destinatario: 'teste-registro-'.padEnd(40, '0'),
+  execucoes: [{ id: 'prova', receita: 'Cuidado depois de faltas', destinatario: 'teste-registro-'.padEnd(40, '0'), situacaoDestinatario: 'informado',
     data: '2026-12-20T13:00:00Z', resultado: 'Mensagem enviada, conforme confirmação do dono' }],
 }
 
@@ -64,11 +64,32 @@ describe('AUT.5: tela do registro', () => {
     expect(screen.queryByText('Nenhuma execução neste período')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
     expect(await screen.findByText('Nenhuma execução neste período')).toBeVisible()
-    expect(screen.getByText(/As receitas do pacote ainda/)).toBeVisible()
+    expect(screen.getByText(/Confira nas automações se há receitas disponíveis e ligadas/)).toBeVisible()
     cleanup()
-    montar({ registro: async () => Response.json({ ...dados, execucoes: [{ ...dados.execucoes[0], destinatario: null }] }) })
+    montar({ registro: async () => Response.json({ ...dados, execucoes: [{ ...dados.execucoes[0], destinatario: null, situacaoDestinatario: 'dados_removidos' }] }) })
     expect(await screen.findByText('Dados removidos')).toBeVisible()
     expect(screen.queryByText(dados.execucoes[0]!.destinatario!)).toBeNull()
+  })
+
+  it('distingue destinatário nunca informado de dados removidos na linha certa', async () => {
+    montar({ registro: async () => Response.json({ ...dados, execucoes: [
+      { ...dados.execucoes[0], id: 'pendente', receita: 'teste-registro-pendente', destinatario: null, situacaoDestinatario: 'nao_informado', resultado: 'Agendada' },
+      { ...dados.execucoes[0], id: 'removido', receita: 'teste-registro-removido', destinatario: null, situacaoDestinatario: 'dados_removidos', resultado: 'Realizada' },
+    ] }) })
+    const pendente = (await screen.findByRole('heading', { name: 'teste-registro-pendente' })).closest('li')!
+    expect(within(pendente).getByText('Destinatário não informado', { exact: true })).toBeVisible()
+    expect(within(pendente).queryByText('Dados removidos', { exact: true })).toBeNull()
+    const removido = screen.getByRole('heading', { name: 'teste-registro-removido' }).closest('li')!
+    expect(within(removido).getByText('Dados removidos', { exact: true })).toBeVisible()
+    expect(within(removido).queryByText('Destinatário não informado', { exact: true })).toBeNull()
+  })
+
+  it('a chave da consulta inclui o espaço e não reutiliza seus dados em outro espaço', async () => {
+    const { cache } = montar()
+    await screen.findByText(dados.execucoes[0]!.destinatario!)
+    const consultas = cache.getQueryCache().findAll({ queryKey: ['automacoes-registro'] })
+    expect(consultas.map((item) => item.queryKey)).toEqual([['automacoes-registro', 'espaco-a', {}, 0]])
+    expect(cache.getQueryData(['automacoes-registro', 'espaco-b', {}, 0])).toBeUndefined()
   })
 
   it('equipe não abre nem consulta o registro', async () => {

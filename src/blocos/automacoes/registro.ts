@@ -1,7 +1,7 @@
 import { and, desc, eq, notLike, sql } from 'drizzle-orm'
 import {
   esquemaFiltroRegistro, esquemaPeriodoAutomacoes, textoMotivoExecucao, textoSituacaoExecucao,
-  type PeriodoAutomacoes, type RegistroAutomacoesDto,
+  type PeriodoAutomacoes, type RegistroAutomacoesDto, type SituacaoDestinatarioRegistro,
 } from '../../lib/registro-automacoes.ts'
 import { formatarDiaLocalIso } from '../../lib/automacoes.ts'
 import { obterPacote } from '../../pacotes/index.ts'
@@ -83,9 +83,15 @@ export async function listarRegistroNoBanco(
               ? 'Mensagem enviada, conforme confirmação do dono' : 'Resultado da mensagem não disponível'
       }
       if (linha.resultado.motivo) resultado += `. ${textoMotivoExecucao(linha.resultado.motivo)}`
+      const nome = pessoaId ? nomes.get(pessoaId) ?? null : null
+      const temReferencia = Boolean(linha.resultado.mensagemId || linha.resultado.destinatarioId || linha.resultado.pessoaId)
+      const dadosRemovidos = linha.resultado.motivo === 'DADOS_REMOVIDOS' ||
+        (linha.situacao === 'executada' && Object.keys(linha.resultado).length === 0) ||
+        (temReferencia && nome === null)
+      const situacaoDestinatario: SituacaoDestinatarioRegistro = dadosRemovidos ? 'dados_removidos' : nome ? 'informado' : 'nao_informado'
       return {
         id: linha.id, receita: config.catalogo.find((item) => item.chave === linha.chave)?.nome ?? 'Receita não disponível',
-        destinatario: pessoaId ? nomes.get(pessoaId) ?? null : null,
+        destinatario: dadosRemovidos ? null : nome, situacaoDestinatario,
         data: new Date(linha.data).toISOString(), resultado,
       }
     }),

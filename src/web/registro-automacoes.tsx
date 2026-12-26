@@ -74,11 +74,11 @@ export default function TelaRegistroAutomacoes({ espaco }: { espaco: EspacoUsuar
       </form>
       {dados.execucoes.length === 0 ? <Card><CardContent className="flex flex-col gap-2 pt-6">
         <h2 className="font-semibold">Nenhuma execução neste período</h2>
-        <p className="text-sm text-muted-foreground">As receitas do pacote ainda não podem ser ligadas. Quando estiverem disponíveis e forem ligadas, suas execuções aparecerão aqui. Se você já tem registros, ajuste a receita ou o período.</p>
+        <p className="text-sm text-muted-foreground">Confira nas automações se há receitas disponíveis e ligadas. As execuções aparecerão aqui quando elas rodarem. Se você já tem registros, ajuste a receita ou o período.</p>
       </CardContent></Card> : <ul aria-label="Execuções das automações" className="flex min-w-0 flex-col gap-3">
         {dados.execucoes.map((item) => <li key={item.id} className="min-w-0"><Card><CardContent className="flex min-w-0 flex-col gap-2 pt-6">
           <h2 className="font-semibold">{item.receita}</h2>
-          <p><span className="text-muted-foreground">Destinatário: </span>{item.destinatario ?? 'Dados removidos'}</p>
+          <p><span className="text-muted-foreground">Destinatário: </span><span>{item.destinatario ?? (item.situacaoDestinatario === 'dados_removidos' ? 'Dados removidos' : 'Destinatário não informado')}</span></p>
           <time dateTime={item.data}>{formatarDataHoraLocalBr(item.data, dados.fuso)}</time>
           <p>{item.resultado}</p>
         </CardContent></Card></li>)}

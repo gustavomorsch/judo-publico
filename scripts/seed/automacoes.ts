@@ -17,7 +17,7 @@ export const seedAutomacoes: SeedBloco = {
       .onConflictDoNothing()
 
     // Exemplos somente na receita de teste. Nenhuma receita real é ligada ou simulada.
-    // Datas fixas tornam o histórico demonstrável escolhendo o período, em qualquer dia.
+    // O relógio injetado mantém os exemplos recentes e permite testes sem depender do dia real.
     const registros: { id: string; situacao: SituacaoExecucao; resultado: Record<string, string> }[] = [
       { id: DEMO_IDS.execucaoRegistroPreparada, situacao: 'executada', resultado: { mensagemId: DEMO_IDS.mensagemPreparadaA1 } },
       { id: DEMO_IDS.execucaoRegistroIgnorada, situacao: 'ignorada', resultado: { motivo: 'NAO_ELEGIVEL' } },
@@ -28,7 +28,7 @@ export const seedAutomacoes: SeedBloco = {
       { id: DEMO_IDS.execucaoRegistroBloqueada, situacao: 'bloqueada', resultado: { motivo: 'REGRA_FUTURA' } },
       { id: DEMO_IDS.execucaoRegistroRemovida, situacao: 'executada', resultado: {} },
     ]
-    const dataRegistro = new Date('2026-12-20T13:00:00Z')
+    const dataRegistro = new Date(ctx.agora.getTime() - 24 * 60 * 60 * 1000)
     await db.insert(execucoes).values(registros.map((item) => ({
       ...item, espacoId: DEMO_IDS.espacoA, receitaId: DEMO_IDS.receitaTesteA,
       gatilhoTipo: 'horario', gatilhoId: DEMO_IDS.eventoA, chaveIdempotencia: `registro:${item.id}`,

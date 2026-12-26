@@ -1,18 +1,20 @@
 import { eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
+import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
+import { seedAutomacoes } from '../../../scripts/seed/automacoes.ts'
 import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts'
 import { CENARIO_DEMO } from '../../../tests/isolamento/motor.ts'
 import { textoMotivoExecucao, textoSituacaoExecucao } from '../../lib/registro-automacoes.ts'
 import { apagarTitular } from '../../servidor/dados-titular.ts'
-import { comTransacaoNoBanco, type ContextoSessao, type TransacaoNodePg } from '../../servidor/transacao.ts'
+import { comTransacaoNoBanco, comTransacaoSistemaNoBanco, type ContextoSessao, type TransacaoNodePg } from '../../servidor/transacao.ts'
 import * as comunicacao from '../comunicacao/index.ts'
 import { espacos, gerarId } from '../nucleo/index.ts'
 import * as cadastro from '../pessoas/index.ts'
 import { execucoes, receitas, type Execucao } from './esquema.ts'
 import { listarRegistroNoBanco, resumoDoPeriodo } from './registro.ts'
 import { criarRotasRegistroAutomacoes } from './rotas-registro.ts'
+import { definirReceitaNoBanco, despacharReceitasNoBanco, executarReceitaNoBanco, type DefinicaoReceita } from './receitas.ts'
 
 const periodo = { inicio: '2026-12-14', fim: '2026-12-20' }
 const momento = new Date('2026-12-20T13:00:00Z')
@@ -31,6 +33,8 @@ describe('AUT.5: registro e resumo das execuções armazenadas', () => {
   const registro = (entrada: Record<string, unknown> = periodo, ambiente = 'producao') =>
     executar(dono, (tx) => listarRegistroNoBanco(tx, dono, entrada, { ambiente, agora: momento }))
   const resumo = () => resumoDoPeriodo(executar, dono, periodo)
+  const sistema = <T,>(fn: (tx: TransacaoNodePg) => Promise<T>) =>
+    comTransacaoSistemaNoBanco(banco.db, dono.espacoId, (tx) => fn(tx as unknown as TransacaoNodePg))
   async function adicionar(ajustes: Partial<Execucao> = {}) {
     const [linha] = await banco.db.insert(execucoes).values({
       espacoId: dono.espacoId, receitaId: DEMO_IDS.receitaCuidadoA, gatilhoTipo: 'horario',
@@ -56,12 +60,89 @@ describe('AUT.5: registro e resumo das execuções armazenadas', () => {
     await adicionar({ resultado: { mensagemId: DEMO_IDS.mensagemPreparadaA1 } })
     const resposta = await registro()
     expect(resposta).toMatchObject({ ok: true, dados: { fuso: 'America/Sao_Paulo', execucoes: expect.arrayContaining([
-      expect.objectContaining({ receita: 'Cuidado depois de faltas', destinatario: 'Clara Exemplo', data: momento.toISOString(), resultado: 'Mensagem enviada, conforme confirmação do dono' }),
-      expect.objectContaining({ destinatario: 'Carla Souza', resultado: 'Mensagem preparada' }),
+      expect.objectContaining({ receita: 'Cuidado depois de faltas', destinatario: 'Clara Exemplo', situacaoDestinatario: 'informado', data: momento.toISOString(), resultado: 'Mensagem enviada, conforme confirmação do dono' }),
+      expect.objectContaining({ destinatario: 'Carla Souza', situacaoDestinatario: 'informado', resultado: 'Mensagem preparada' }),
     ]) } })
     expect(JSON.stringify(resposta)).not.toContain('respondida')
     expect(JSON.stringify(resposta)).not.toContain('telefone')
     expect(JSON.stringify(resposta)).not.toContain('textoFinal')
+  })
+
+  it('motor real: agendada, aprovação e condição falsa nunca informaram destinatário, com pessoa ainda cadastrada', async () => {
+    const acao = vi.fn(async () => ({ pessoaId: DEMO_IDS.maeA }))
+    const base = { gatilho: { tipo: 'horario' as const, hora: 9, alvos: async () => [DEMO_IDS.maeA] }, acao }
+    const definicoes: DefinicaoReceita[] = [
+      { ...base, chave: 'teste.registro_agendada', espera: { dias: 1, hora: 9 } },
+      { ...base, chave: 'teste.registro_aprovacao' },
+      { ...base, chave: 'teste.registro_ignorada', condicao: () => 'NAO_ELEGIVEL' },
+    ]
+    for (const definicao of definicoes) {
+      const receita = await executar(dono, (tx) => definirReceitaNoBanco(tx, dono, { chave: definicao.chave, ligada: true, modo: 'aprovacao' }))
+      await banco.db.update(receitas).set({ ligadaEm: new Date('2026-12-01T12:00:00Z') }).where(eq(receitas.id, receita.id))
+    }
+    expect(await sistema((tx) => despacharReceitasNoBanco(tx, dono.espacoId, definicoes, momento))).toEqual({ criadas: 3 })
+    // O relógio do banco fixa criado_em; o ajuste de fixture simula o instante do despacho.
+    await banco.db.update(execucoes).set({ criadoEm: momento })
+    for (const linha of await banco.db.select().from(execucoes)) {
+      if (linha.executarEm <= momento) await sistema((tx) => executarReceitaNoBanco(tx, dono.espacoId, linha.id, definicoes, momento))
+    }
+    expect((await banco.db.select().from(execucoes)).map((item) => item.situacao).sort()).toEqual(['agendada', 'aguardando_aprovacao', 'ignorada'])
+    expect((await executar(dono, (tx) => cadastro.listarNomesPessoasNoBanco(tx, dono.espacoId, [DEMO_IDS.maeA]))).has(DEMO_IDS.maeA)).toBe(true)
+    expect(acao).not.toHaveBeenCalled()
+    const resposta = await registro(periodo, 'teste')
+    expect(resposta).toMatchObject({ ok: true, dados: { execucoes: expect.arrayContaining([
+      expect.objectContaining({ resultado: 'Agendada', destinatario: null, situacaoDestinatario: 'nao_informado' }),
+      expect.objectContaining({ resultado: 'Aguardando aprovação', destinatario: null, situacaoDestinatario: 'nao_informado' }),
+      expect.objectContaining({ resultado: 'Ignorada. As condições da receita não foram atendidas', destinatario: null, situacaoDestinatario: 'nao_informado' }),
+    ]) } })
+    expect(JSON.stringify(resposta)).not.toContain(DEMO_IDS.maeA)
+  })
+
+  it('separa referência ausente, resultado executado vazio e motivo de remoção de dados', async () => {
+    const exemplos: Partial<Execucao>[] = [
+      { resultado: { mensagemId: gerarId() } },
+      { resultado: { pessoaId: gerarId() } },
+      { resultado: { destinatarioId: gerarId() } },
+      { resultado: {} },
+      { situacao: 'ignorada', resultado: { motivo: 'DADOS_REMOVIDOS' } },
+    ]
+    for (const exemplo of exemplos) await adicionar(exemplo)
+    const resposta = await registro()
+    if (!resposta.ok) throw new Error('Consulta recusada')
+    expect(resposta.dados.execucoes).toHaveLength(5)
+    for (const item of resposta.dados.execucoes) expect(item).toMatchObject({ destinatario: null, situacaoDestinatario: 'dados_removidos' })
+    expect(JSON.stringify(resposta)).not.toContain('pessoaId')
+    expect(JSON.stringify(resposta)).not.toContain('mensagemId')
+  })
+
+  it('pendente usa criado_em no filtro e na data exibida, mesmo com executar_em fora do período', async () => {
+    const criada = new Date('2026-12-15T14:00:00Z')
+    const programada = new Date('2027-01-05T12:00:00Z')
+    const linha = await adicionar({ situacao: 'agendada', concluidaEm: null, criadoEm: criada, executarEm: programada })
+    const resposta = await registro()
+    expect(resposta).toMatchObject({ ok: true, dados: { execucoes: [expect.objectContaining({ id: linha.id, data: criada.toISOString() })] } })
+    const noDiaProgramado = await registro({ inicio: '2027-01-05', fim: '2027-01-05' })
+    expect(noDiaProgramado.ok && noDiaProgramado.dados.execucoes).toEqual([])
+  })
+
+  it.each(['2027-01-20T13:00:00Z', '2028-02-20T13:00:00Z'])('seed mantém exemplos na janela padrão quando agora é %s', async (iso) => {
+    const agora = new Date(iso)
+    await seedAutomacoes.semear(banco.db, { agora, emailOperador: DEMO_EMAILS.membroAmbos, momentoSeed: new Date('2026-11-20T12:00:00Z') })
+    const resposta = await executar(dono, (tx) => listarRegistroNoBanco(tx, dono, {}, { ambiente: 'teste', agora }))
+    expect(resposta.ok && resposta.dados.execucoes).toHaveLength(8)
+  })
+
+  it('ano 0000 é recusado como filtro inválido antes de consultar o período no banco', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      for (const consulta of ['inicio=0000-01-01&fim=0000-01-02', 'inicio=0000-12-31&fim=0001-01-01']) {
+        const resposta = await app().request(`/registro?${consulta}`)
+        expect(resposta.status).toBe(400)
+        expect(await resposta.json()).toMatchObject({ error: { code: 'VALIDATION_FAILED' } })
+      }
+      expect(await resumoDoPeriodo(executar, dono, { inicio: '0000-01-01', fim: '0000-01-02' })).toMatchObject({ ok: false, status: 400 })
+      expect(log).not.toHaveBeenCalled()
+    } finally { log.mockRestore() }
   })
 
   it('usa as duas portas públicas uma vez para a página, sem consulta por linha', async () => {
@@ -180,7 +261,7 @@ describe('AUT.5: registro e resumo das execuções armazenadas', () => {
     await executar(dono, (tx) => apagarTitular(tx, dono, pessoa!.id, nome))
     const depois = await registro()
     expect(depois.ok && depois.dados.execucoes.map((item) => item.id).sort()).toEqual([outraOrigem.id, comMensagem.id].sort())
-    expect(depois.ok && depois.dados.execucoes.every((item) => item.destinatario === null && item.resultado === 'Realizada')).toBe(true)
+    expect(depois.ok && depois.dados.execucoes.every((item) => item.destinatario === null && item.situacaoDestinatario === 'dados_removidos' && item.resultado === 'Realizada')).toBe(true)
     expect(JSON.stringify(depois)).not.toContain(nome)
     expect(JSON.stringify(depois)).not.toContain(alvo.id)
     expect(await resumo()).toMatchObject({ ok: true, dados: { realizadas: 2 } })

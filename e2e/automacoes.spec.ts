@@ -214,7 +214,16 @@ test('AUT.5: registro real, filtros, páginas e estados em 320 e 375 px', async 
     await page.getByRole('button', { name: 'Filtrar registro' }).click()
     const lista = page.getByRole('list', { name: 'Execuções das automações' })
     await expect(lista.getByRole('listitem')).toHaveCount(9)
-    await expect(lista.getByText(/Dados removidos/).first()).toBeVisible()
+    for (const resultado of ['Agendada', 'Aguardando aprovação', 'Ignorada. As condições da receita não foram atendidas']) {
+      const linha = lista.getByRole('listitem').filter({ has: page.getByText(resultado, { exact: true }) })
+      await expect(linha).toHaveCount(1)
+      await expect(linha.getByText('Destinatário não informado', { exact: true })).toBeVisible()
+      await expect(linha.getByText('Dados removidos', { exact: true })).toHaveCount(0)
+    }
+    const removida = lista.getByRole('listitem').filter({ has: page.getByText('Realizada', { exact: true }) })
+    await expect(removida).toHaveCount(1)
+    await expect(removida.getByText('Dados removidos', { exact: true })).toBeVisible()
+    await expect(removida.getByText('Destinatário não informado', { exact: true })).toHaveCount(0)
     await expect(lista.getByText('Mensagem preparada', { exact: true })).toBeVisible()
     await expect(lista.getByText('Bloqueada. Motivo não disponível', { exact: true })).toBeVisible()
     expect(await lista.textContent()).not.toContain('respondida')
@@ -225,7 +234,7 @@ test('AUT.5: registro real, filtros, páginas e estados em 320 e 375 px', async 
     await page.getByLabel('Receita', { exact: true }).selectOption('retencao.cuidado')
     await page.getByRole('button', { name: 'Filtrar registro' }).click()
     await expect(page.getByText('Nenhuma execução neste período')).toBeVisible()
-    await expect(page.getByText(/As receitas do pacote ainda não podem ser ligadas/)).toBeVisible()
+    await expect(page.getByText(/Confira nas automações se há receitas disponíveis e ligadas/)).toBeVisible()
 
     const data = new Date('2026-12-20T13:00:00Z')
     await srv.banco.db.insert(execucoes).values(Array.from({ length: 22 }, (_, i) => ({
@@ -260,7 +269,7 @@ test('AUT.5: registro real, filtros, páginas e estados em 320 e 375 px', async 
     const consulta = await page.request.get(`${srv.urlBase}/api/automacoes/registro?inicio=2026-12-14&fim=2026-12-21`)
     const corpo = await consulta.json()
     const longo = 'teste-registro-'.padEnd(40, '0')
-    corpo.execucoes = [{ ...corpo.execucoes[0], receita: longo, destinatario: longo }]
+    corpo.execucoes = [{ ...corpo.execucoes[0], receita: longo, destinatario: longo, situacaoDestinatario: 'informado' }]
     corpo.receitas = [{ chave: 'retencao.cuidado', nome: longo }]
     await page.route('**/api/automacoes/registro?*', (rota) => rota.fulfill({ json: corpo }))
     await page.reload()

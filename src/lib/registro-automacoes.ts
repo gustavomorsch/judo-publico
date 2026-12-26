@@ -1,8 +1,12 @@
 import { z } from 'zod'
 
+const esquemaDiaRegistro = z.iso.date().refine((data) => !data.startsWith('0000-'), {
+  message: 'Informe uma data a partir do ano 0001.',
+})
+
 export const esquemaPeriodoAutomacoes = z.object({
-  inicio: z.iso.date(),
-  fim: z.iso.date(),
+  inicio: esquemaDiaRegistro,
+  fim: esquemaDiaRegistro,
 }).strict().refine(({ inicio, fim }) => inicio <= fim &&
   (Date.parse(fim) - Date.parse(inicio)) / 86_400_000 < 366,
 { message: 'Escolha um período de até 366 dias, com o início antes do fim.' })
@@ -10,8 +14,8 @@ export const esquemaPeriodoAutomacoes = z.object({
 export type PeriodoAutomacoes = z.infer<typeof esquemaPeriodoAutomacoes>
 
 export const esquemaFiltroRegistro = z.object({
-  inicio: z.iso.date().optional(),
-  fim: z.iso.date().optional(),
+  inicio: esquemaDiaRegistro.optional(),
+  fim: esquemaDiaRegistro.optional(),
   receita: z.string().min(1).max(120).regex(/^[a-z][a-z0-9_.]*$/).optional(),
   pagina: z.coerce.number().int().min(0).max(10_000).default(0),
   limite: z.coerce.number().int().min(1).max(50).default(20),
@@ -21,6 +25,8 @@ export const esquemaFiltroRegistro = z.object({
 
 export type FiltroRegistroAutomacoes = z.infer<typeof esquemaFiltroRegistro>
 
+export type SituacaoDestinatarioRegistro = 'informado' | 'nao_informado' | 'dados_removidos'
+
 export interface RegistroAutomacoesDto {
   fuso: string
   periodo: PeriodoAutomacoes
@@ -29,6 +35,7 @@ export interface RegistroAutomacoesDto {
     id: string
     receita: string
     destinatario: string | null
+    situacaoDestinatario: SituacaoDestinatarioRegistro
     data: string
     resultado: string
   }[]
