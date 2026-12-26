@@ -8,12 +8,14 @@ import { dadosDaPessoa as dadosEquipe, apagarDadosDaPessoa as apagarEquipe } fro
 import { dadosDaPessoa as dadosDinheiro, apagarDadosDaPessoa as apagarDinheiro } from '../blocos/dinheiro/index.ts'
 import { dadosDaPessoa as dadosComunicacao, apagarDadosDaPessoa as apagarComunicacao } from '../blocos/comunicacao/index.ts'
 import { dadosDaPessoa as dadosRetencao, apagarDadosDaPessoa as apagarRetencao } from '../blocos/retencao/index.ts'
+import { dadosDaPessoa as dadosReputacao, apagarDadosDaPessoa as apagarReputacao } from '../blocos/reputacao/index.ts'
 import type { ColecoesTitular, ExportacaoTitular, PreviaTitular } from '../lib/dados-titular.ts'
 import type { BlocoId } from '../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from './transacao.ts'
 
-// Pessoas por último: as demais referências são removidas antes da entidade raiz.
+// Reputação antes de núcleo (links de avaliação) e pessoas por último: as demais referências são removidas antes da entidade raiz.
 const BLOCOS_TITULAR = {
+  reputacao: { dadosDaPessoa: dadosReputacao, apagarDadosDaPessoa: apagarReputacao },
   nucleo: { dadosDaPessoa: dadosNucleo, apagarDadosDaPessoa: apagarNucleo },
   comunicacao: { dadosDaPessoa: dadosComunicacao, apagarDadosDaPessoa: apagarComunicacao },
   retencao: { dadosDaPessoa: dadosRetencao, apagarDadosDaPessoa: apagarRetencao },
@@ -53,7 +55,7 @@ export async function exportarTitular(tx: TransacaoNodePg, contexto: ContextoSes
       for (const [tipo, linhas] of Object.entries(dados)) resumo[tipo] = linhas.length
       continue
     }
-    const blocoDono = nome === 'comunicacao' ? 'nucleo' : nome
+    const blocoDono = nome === 'comunicacao' || nome === 'reputacao' ? 'nucleo' : nome
     if (!ligados.includes(blocoDono as BlocoId)) continue
     const dados = await bloco.dadosDaPessoa(tx, contexto, pessoaId)
     blocos[nome] = dados

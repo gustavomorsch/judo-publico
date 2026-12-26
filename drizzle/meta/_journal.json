@@ -974,6 +974,20 @@
       "when": 1798289808232,
       "tag": "0138_rls_niveis_criterios_niv3",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1798308374304,
+      "tag": "0139_reputacao_avaliacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1798308375267,
+      "tag": "0140_rls_reputacao_rep1",
+      "breakpoints": true
     }
   ]
 }

@@ -55,8 +55,24 @@ export const seedNucleo: SeedBloco = {
     await db
       .insert(espacos)
       .values([
-        { id: DEMO_IDS.espacoA, nome: 'Judô Exemplo', fuso: 'America/Sao_Paulo', uf: 'RJ', municipioIbge: '3304557', ...pacoteDemo },
-        { id: DEMO_IDS.espacoB, nome: 'Judô Filial Demo', fuso: 'America/Sao_Paulo', ...pacoteDemo },
+        {
+          id: DEMO_IDS.espacoA,
+          nome: 'Judô Exemplo',
+          fuso: 'America/Sao_Paulo',
+          uf: 'RJ',
+          municipioIbge: '3304557',
+          apelido: 'judo-exemplo',
+          urlAvaliacaoGoogle: 'https://g.page/r/judo-exemplo-demo/review',
+          ...pacoteDemo,
+        },
+        {
+          id: DEMO_IDS.espacoB,
+          nome: 'Judô Filial Demo',
+          fuso: 'America/Sao_Paulo',
+          apelido: 'judo-filial-demo',
+          urlAvaliacaoGoogle: 'https://g.page/r/judo-filial-demo/review',
+          ...pacoteDemo,
+        },
       ])
       .onConflictDoNothing()
 

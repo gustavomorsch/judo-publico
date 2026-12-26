@@ -202,6 +202,12 @@ export const DEMO_IDS = {
   vinculoSaidaB: '019a0000-0000-7000-8000-000000002612',
   respostaSaidaA: '019a0000-0000-7000-8000-000000002621',
   respostaSaidaB: '019a0000-0000-7000-8000-000000002622',
+  pedidoAvaliacaoA: '019a0000-0000-7000-8000-000000002701',
+  pedidoAvaliacaoB: '019a0000-0000-7000-8000-000000002702',
+  avaliacaoPessoalA: '019a0000-0000-7000-8000-000000002711',
+  avaliacaoGeralA: '019a0000-0000-7000-8000-000000002712',
+  avaliacaoPessoalB: '019a0000-0000-7000-8000-000000002713',
+  avaliacaoGeralB: '019a0000-0000-7000-8000-000000002714',
 } as const
 
 // E-mails sintéticos (RFC 2606 .example) só para demonstração e testes locais.

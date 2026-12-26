@@ -2,6 +2,7 @@ import { criarRotasDadosTitular } from './rotas-dados-titular.ts'
 import { sql } from 'drizzle-orm'
 import { zValidator } from '@hono/zod-validator'
 import { Hono, type Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { routePath } from 'hono/route'
 import { secureHeaders } from 'hono/secure-headers'
 import { criarRotasImportacao } from '../importacao/rotas.ts'
@@ -61,6 +62,14 @@ import {
   criarRotasRetencao,
   registrarRespostaPesquisaSaidaDoLink,
 } from '../blocos/retencao/index.ts'
+import {
+  consultarAvaliacaoDoLink,
+  consultarAvaliacaoPorApelido,
+  criarRotasReputacao,
+  registrarAvaliacaoDoLink,
+  registrarAvaliacaoPorApelido,
+  registrarCliqueGooglePorToken,
+} from '../blocos/reputacao/index.ts'
 import { criarRotasNiveis, FILTROS_LISTA_PESSOAS_NIVEIS } from '../blocos/niveis/index.ts'
 import {
   criarRotasPresenca,
@@ -89,6 +98,10 @@ import { ROTINAS_PRODUCAO } from '../rotinas/index.ts'
 import type { RotinaAgendada } from '../blocos/nucleo/index.ts'
 import { MENSAGEM_LINK_INVALIDO, PRAZO_MAXIMO_LINK_DIAS } from '../lib/links.ts'
 import { MENSAGEM_PESQUISA_JA_RESPONDIDA } from '../lib/pesquisa-saida.ts'
+import {
+  MENSAGEM_AVALIACAO_JA_REGISTRADA,
+  MENSAGEM_PAGINA_AVALIACAO_NAO_ENCONTRADA,
+} from '../lib/reputacao.ts'
 import {
   CODIGO_SEGUNDO_FATOR_NECESSARIO,
   esquemaConfirmarSegundoFator,
@@ -1576,21 +1589,35 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     try {
       // Sem atalho antes do banco: token vazio, malformado, revogado ou vencido percorrem o mesmo caminho.
       const tokenHash = await calcularHashTokenLink(token || 'token-ausente-invalido')
-      // Na finalidade aceite (DOC.2) e pesquisa_saida (RET.3), a mesma transação já lê o contexto da página.
+      // Na finalidade aceite (DOC.2), pesquisa_saida (RET.3) e avaliacao (REP.1), a mesma transação já lê o contexto da página.
       const resolvido = await executarTransacaoPublicaSemLink(c.env, async (tx) => {
         const link = await resolverLinkNaTransacaoPublica(tx, tokenHash)
         if (!link) return null
         if (link.finalidade === 'aceite') {
-          return { link, aceite: (await consultarAceitesDoLink(tx)) ?? null, pesquisaSaida: undefined }
+          return {
+            link,
+            aceite: (await consultarAceitesDoLink(tx)) ?? null,
+            pesquisaSaida: undefined,
+            avaliacao: undefined,
+          }
         }
         if (link.finalidade === 'pesquisa_saida') {
           return {
             link,
             aceite: undefined,
             pesquisaSaida: (await consultarPesquisaSaidaDoLink(tx, link.alvoId)) ?? null,
+            avaliacao: undefined,
           }
         }
-        return { link, aceite: undefined, pesquisaSaida: undefined }
+        if (link.finalidade === 'avaliacao') {
+          return {
+            link,
+            aceite: undefined,
+            pesquisaSaida: undefined,
+            avaliacao: (await consultarAvaliacaoDoLink(tx, link.alvoId)) ?? null,
+          }
+        }
+        return { link, aceite: undefined, pesquisaSaida: undefined, avaliacao: undefined }
       })
 
       const permitirTeste = ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)
@@ -1598,7 +1625,8 @@ export function criarApp(dependencias: DependenciasApp = {}) {
         !resolvido ||
         (resolvido.link.finalidade === 'teste' && !permitirTeste) ||
         resolvido.aceite === null ||
-        resolvido.pesquisaSaida === null
+        resolvido.pesquisaSaida === null ||
+        resolvido.avaliacao === null
       ) {
         return c.json(
           { error: { code: 'LINK_INVALIDO', message: MENSAGEM_LINK_INVALIDO } },
@@ -1612,6 +1640,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
           finalidade: resolvido.link.finalidade,
           ...(resolvido.aceite ? { aceite: resolvido.aceite } : {}),
           ...(resolvido.pesquisaSaida ? { pesquisaSaida: resolvido.pesquisaSaida } : {}),
+          ...(resolvido.avaliacao ? { avaliacao: resolvido.avaliacao } : {}),
         },
         200,
       )
@@ -1709,6 +1738,187 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       console.error(JSON.stringify({ rota: '/api/publico/pesquisa-saida', codigo: extrairCodigoErroSeguro(erro) }))
       return c.json(
         { error: { code: 'SERVICO_INDISPONIVEL', message: 'Não foi possível registrar sua resposta no momento.' } },
+        503,
+      )
+    }
+  })
+
+  const criarLimiteCorpoAvaliacao = (maxSize: number) =>
+    bodyLimit({
+      maxSize,
+      onError: (c) => {
+        c.header('Cache-Control', 'no-store')
+        c.header('Referrer-Policy', 'no-referrer')
+        return c.json(
+          { error: { code: 'PAYLOAD_TOO_LARGE', message: 'Envio acima do limite permitido.' } },
+          413,
+        )
+      },
+    })
+  const limiteCorpoAvaliacaoEnvio = criarLimiteCorpoAvaliacao(4_096)
+  const limiteCorpoAvaliacaoCurto = criarLimiteCorpoAvaliacao(1_024)
+
+  // Papel mínimo: público, sob LIMITE_LINK_PUBLICO. Grava avaliação única pelo link pessoal (REP.1).
+  // Token só no corpo; 404 igual ao de link inválido para link de outra finalidade; 409 se já respondida.
+  app.post('/api/publico/avaliacao', limitarLinkPublico, limiteCorpoAvaliacaoEnvio, async (c) => {
+    c.header('Cache-Control', 'no-store')
+    c.header('Referrer-Policy', 'no-referrer')
+
+    const corpoBruto = (await c.req.json().catch(() => null)) as
+      | { token?: unknown; nota?: unknown; comentario?: unknown }
+      | null
+    const corpo = corpoBruto && typeof corpoBruto === 'object' ? corpoBruto : {}
+    const token = typeof corpo.token === 'string' ? corpo.token.trim() : ''
+
+    try {
+      const tokenHash = await calcularHashTokenLink(token || 'token-ausente-invalido')
+      const resultado = await executarTransacaoPublicaSemLink(c.env, async (tx) => {
+        const link = await resolverLinkNaTransacaoPublica(tx, tokenHash)
+        if (!link || link.finalidade !== 'avaliacao') return null
+        return registrarAvaliacaoDoLink(tx, link.alvoId, {
+          nota: corpo.nota,
+          comentario: corpo.comentario,
+        })
+      })
+
+      if (!resultado || (!resultado.ok && resultado.motivo === 'link_invalido')) {
+        return c.json({ error: { code: 'LINK_INVALIDO', message: MENSAGEM_LINK_INVALIDO } }, 404)
+      }
+      if (!resultado.ok && resultado.motivo === 'validacao') {
+        return c.json(
+          { error: { code: 'VALIDATION_FAILED', message: resultado.message, details: resultado.details } },
+          400,
+        )
+      }
+      if (!resultado.ok) {
+        return c.json(
+          { error: { code: 'JA_RESPONDIDA', message: MENSAGEM_AVALIACAO_JA_REGISTRADA } },
+          409,
+        )
+      }
+      return c.json(
+        {
+          ok: true,
+          respondidoEm: resultado.respondidoEm,
+          urlGoogle: resultado.urlGoogle,
+          cliqueToken: resultado.cliqueToken,
+        },
+        201,
+      )
+    } catch (erro) {
+      // Nunca registra token, hash nem comentário.
+      console.error(JSON.stringify({ rota: '/api/publico/avaliacao', codigo: extrairCodigoErroSeguro(erro) }))
+      return c.json(
+        { error: { code: 'SERVICO_INDISPONIVEL', message: 'Não foi possível registrar sua avaliação no momento.' } },
+        503,
+      )
+    }
+  })
+
+  // Papel mínimo: público, sob LIMITE_LINK_PUBLICO antes do banco. Consulta nome e marca do espaço pelo apelido (/e/<apelido>/avaliar, REP.1).
+  app.post('/api/publico/avaliacao/contexto', limitarLinkPublico, limiteCorpoAvaliacaoCurto, async (c) => {
+    c.header('Cache-Control', 'no-store')
+    c.header('Referrer-Policy', 'no-referrer')
+
+    const corpoBruto = (await c.req.json().catch(() => null)) as { apelido?: unknown } | null
+    const apelido =
+      corpoBruto && typeof corpoBruto === 'object' && typeof corpoBruto.apelido === 'string'
+        ? corpoBruto.apelido
+        : ''
+
+    try {
+      const conteudo = await executarTransacaoPublicaSemLink(c.env, (tx) =>
+        consultarAvaliacaoPorApelido(tx, apelido),
+      )
+      if (!conteudo) {
+        return c.json(
+          { error: { code: 'NOT_FOUND', message: MENSAGEM_PAGINA_AVALIACAO_NAO_ENCONTRADA } },
+          404,
+        )
+      }
+      return c.json({ avaliacao: conteudo }, 200)
+    } catch (erro) {
+      console.error(JSON.stringify({ rota: '/api/publico/avaliacao/contexto', codigo: extrairCodigoErroSeguro(erro) }))
+      return c.json(
+        { error: { code: 'SERVICO_INDISPONIVEL', message: 'Página de avaliação indisponível no momento.' } },
+        503,
+      )
+    }
+  })
+
+  // Papel mínimo: público, sob LIMITE_LINK_PUBLICO antes do banco. Grava avaliação sem pessoa pelo link geral (/e/<apelido>/avaliar, REP.1).
+  app.post('/api/publico/avaliacao/geral', limitarLinkPublico, limiteCorpoAvaliacaoEnvio, async (c) => {
+    c.header('Cache-Control', 'no-store')
+    c.header('Referrer-Policy', 'no-referrer')
+
+    const corpoBruto = (await c.req.json().catch(() => null)) as
+      | { apelido?: unknown; nota?: unknown; comentario?: unknown }
+      | null
+    const corpo = corpoBruto && typeof corpoBruto === 'object' ? corpoBruto : {}
+    const apelido = typeof corpo.apelido === 'string' ? corpo.apelido : ''
+
+    try {
+      const resultado = await executarTransacaoPublicaSemLink(c.env, (tx) =>
+        registrarAvaliacaoPorApelido(tx, apelido, {
+          nota: corpo.nota,
+          comentario: corpo.comentario,
+        }),
+      )
+
+      if (!resultado.ok && resultado.motivo === 'nao_encontrado') {
+        return c.json(
+          { error: { code: 'NOT_FOUND', message: MENSAGEM_PAGINA_AVALIACAO_NAO_ENCONTRADA } },
+          404,
+        )
+      }
+      if (!resultado.ok) {
+        return c.json(
+          { error: { code: 'VALIDATION_FAILED', message: resultado.message, details: resultado.details } },
+          400,
+        )
+      }
+      return c.json(
+        {
+          ok: true,
+          respondidoEm: resultado.respondidoEm,
+          urlGoogle: resultado.urlGoogle,
+          cliqueToken: resultado.cliqueToken,
+        },
+        201,
+      )
+    } catch (erro) {
+      // Nunca registra apelido, comentário nem cliqueToken.
+      console.error(JSON.stringify({ rota: '/api/publico/avaliacao/geral', codigo: extrairCodigoErroSeguro(erro) }))
+      return c.json(
+        { error: { code: 'SERVICO_INDISPONIVEL', message: 'Não foi possível registrar sua avaliação no momento.' } },
+        503,
+      )
+    }
+  })
+
+  // Papel mínimo: público, sob LIMITE_LINK_PUBLICO. Registra clique no botão "Avaliar no Google" exclusivamente pelo cliqueToken da avaliação.
+  app.post('/api/publico/avaliacao/clique-google', limitarLinkPublico, limiteCorpoAvaliacaoCurto, async (c) => {
+    c.header('Cache-Control', 'no-store')
+    c.header('Referrer-Policy', 'no-referrer')
+
+    const corpoBruto = (await c.req.json().catch(() => null)) as { cliqueToken?: unknown } | null
+    const cliqueToken =
+      corpoBruto && typeof corpoBruto === 'object' && typeof corpoBruto.cliqueToken === 'string'
+        ? corpoBruto.cliqueToken
+        : ''
+
+    try {
+      const registrado = await executarTransacaoPublicaSemLink(c.env, (tx) =>
+        registrarCliqueGooglePorToken(tx, cliqueToken),
+      )
+      if (!registrado) {
+        return c.json({ error: { code: 'NOT_FOUND', message: 'Avaliação não encontrada.' } }, 404)
+      }
+      return c.json({ ok: true }, 200)
+    } catch (erro) {
+      console.error(JSON.stringify({ rota: '/api/publico/avaliacao/clique-google', codigo: extrairCodigoErroSeguro(erro) }))
+      return c.json(
+        { error: { code: 'SERVICO_INDISPONIVEL', message: 'Não foi possível registrar o clique no momento.' } },
         503,
       )
     }
@@ -2044,6 +2254,10 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/presencas', criarRotasPresenca({ executarTransacaoLeitura, agora }))
   app.route('/api/retencao', criarRotasRetencao({ executarTransacaoLeitura, agora }))
   app.route('/api/demo/retencao', criarRotasDemoRetencao({ executarTransacaoSistema, agora }))
+  app.route(
+    '/api/reputacao',
+    criarRotasReputacao({ executarTransacao, executarTransacaoLeitura, agora }),
+  )
   app.route(
     '/api/indicadores',
     criarRotasGestao({

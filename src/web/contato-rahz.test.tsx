@@ -125,7 +125,7 @@ afterEach(async () => {
 describe('botão Falar com a Rahz no menu e registro de nomes das rotas (NUC.8)', () => {
   it('toda rota autenticada registrada no roteador declara nome legível e rota desconhecida usa fallback', () => {
     const router = criarRoteador(createMemoryHistory({ initialEntries: ['/hoje'] }))
-    const rotasPublicasOuRaiz = new Set(['__root__', '/entrar', '/l', '/l/', '/l/$token'])
+    const rotasPublicasOuRaiz = new Set(['__root__', '/entrar', '/l', '/l/', '/l/$token', '/e/$apelido/avaliar'])
     const t = criarTradutorDoEspaco({ pacoteId: 'artes-marciais', dicionario: {} })
 
     const rotasSemNome: string[] = []

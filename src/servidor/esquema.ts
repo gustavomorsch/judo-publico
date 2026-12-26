@@ -56,3 +56,6 @@ export { segmentos } from '../blocos/pessoas/index.ts'
 export { excecoesLocal, feriados, feriadosIgnorados } from '../blocos/agenda/index.ts'
 export { metas } from '../blocos/gestao/index.ts'
 export const respostasSaida = criarTabelaRespostasSaida(vinculos)
+import { criarTabelaAvaliacoes, criarTabelaPedidosAvaliacao } from '../blocos/reputacao/index.ts'
+export const pedidosAvaliacao = criarTabelaPedidosAvaliacao(linksAcesso)
+export const avaliacoes = criarTabelaAvaliacoes(pedidosAvaliacao)
