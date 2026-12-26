@@ -1,0 +1,179 @@
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import { z } from 'zod'
+import type { SituacaoTesteWhatsapp } from '../../../lib/whatsapp.ts'
+import { bytesParaHex, conferirAssinaturaHmacSha256 } from '../../../servidor/hmac.ts'
+import type { TransacaoNodePg } from '../../../servidor/transacao.ts'
+import type {
+  AvisoSeparado,
+  ContextoProcessamentoWebhook,
+  DefinicaoOrigemWebhook,
+} from '../../../servidor/webhooks.ts'
+import { ErroTarefaCodigo } from '../../nucleo/index.ts'
+import { conexoes } from '../esquema.ts'
+
+export const NOME_ORIGEM_WEBHOOK_WHATSAPP = 'whatsapp'
+export const CABECALHO_ASSINATURA_META = 'X-Hub-Signature-256'
+
+const esquemaAviso = z.object({
+  object: z.literal('whatsapp_business_account'),
+  entry: z.array(z.unknown()),
+})
+const esquemaEntrada = z.object({ changes: z.array(z.unknown()) })
+const esquemaMudanca = z.object({ field: z.string(), value: z.unknown() })
+const esquemaValor = z.object({
+  metadata: z.object({ phone_number_id: z.string().regex(/^[0-9]{5,30}$/) }),
+  messages: z.array(z.unknown()).optional(),
+  statuses: z.array(z.unknown()).optional(),
+})
+
+// O sistema guarda que houve contato, de quem e quando, nunca o texto da conversa. Estes dois esquemas são a
+// lista do que entra no banco: campo que não está aqui é descartado, e o formato barra frase num campo permitido
+// e caractere que o Postgres recusaria. Não trocar por looseObject.
+const identificador = z.string().regex(/^[\x21-\x7e]{1,500}$/)
+const palavra = z.string().regex(/^[a-z_]{1,40}$/)
+const algarismos = z.string().regex(/^[0-9]{1,20}$/)
+// Identificador da pessoa para esta empresa, que a Meta manda mesmo quando omite o telefone (from): país, ponto e
+// até 128 letras ou algarismos. A variante US.ENT.x vem em outro campo, que não é guardado.
+const identificadorPessoa = z.string().regex(/^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/)
+const esquemaMensagem = z.object({
+  id: identificador,
+  from: algarismos.optional().catch(undefined),
+  from_user_id: identificadorPessoa.optional().catch(undefined),
+  timestamp: algarismos.optional().catch(undefined),
+  type: palavra.optional().catch(undefined),
+})
+const esquemaSituacao = z.object({
+  id: identificador,
+  status: palavra,
+  errors: z.array(z.object({ code: z.number().int().nonnegative() })).optional(),
+})
+
+// O identificador da Meta (wamid) traz o telefone em base64: fora do corpo do aviso, só o resumo dele circula.
+export async function resumirIdentificadorMeta(...partes: string[]): Promise<string> {
+  const digesto = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(partes.join('\0')))
+  return bytesParaHex(new Uint8Array(digesto))
+}
+
+// Um POST da Meta pode agrupar vários avisos, até de números diferentes. Cada mensagem ou situação vira um
+// aviso próprio, no mesmo formato da Meta, para uma falha não segurar as outras.
+export async function separarAvisosWhatsapp(
+  corpo: Record<string, unknown>,
+): Promise<{ avisos: AvisoSeparado[]; descartados: number } | null> {
+  const validado = esquemaAviso.safeParse(corpo)
+  if (!validado.success) return null
+
+  const avisos: AvisoSeparado[] = []
+  let descartados = 0
+
+  for (const entradaBruta of validado.data.entry) {
+    const entrada = esquemaEntrada.safeParse(entradaBruta)
+    if (!entrada.success) {
+      descartados += 1
+      continue
+    }
+    for (const mudancaBruta of entrada.data.changes) {
+      const mudanca = esquemaMudanca.safeParse(mudancaBruta)
+      if (mudanca.success && mudanca.data.field !== 'messages') continue
+      const valor = esquemaValor.safeParse(mudanca.data?.value)
+      if (!valor.success) {
+        descartados += 1
+        continue
+      }
+      const { metadata, messages = [], statuses = [] } = valor.data
+      const numeroExternoId = metadata.phone_number_id
+
+      const incluir = async (chave: string[], conteudo: Record<string, unknown>) => {
+        avisos.push({
+          idExterno: await resumirIdentificadorMeta(numeroExternoId, ...chave),
+          numeroExternoId,
+          corpo: {
+            object: validado.data.object,
+            entry: [{ changes: [{ field: 'messages', value: { metadata, ...conteudo } }] }],
+          },
+        })
+      }
+
+      for (const bruta of messages) {
+        const mensagem = esquemaMensagem.safeParse(bruta)
+        if (!mensagem.success) {
+          descartados += 1
+          continue
+        }
+        await incluir(['mensagem', mensagem.data.id], { messages: [mensagem.data] })
+      }
+      for (const bruta of statuses) {
+        const situacao = esquemaSituacao.safeParse(bruta)
+        if (!situacao.success) {
+          descartados += 1
+          continue
+        }
+        // O mesmo wamid volta em cada situação: a chave de repetição precisa incluí-la.
+        await incluir(['situacao', situacao.data.id, situacao.data.status], { statuses: [situacao.data] })
+      }
+    }
+  }
+
+  return { avisos, descartados }
+}
+
+async function resolverEspacosPorNumero(
+  tx: TransacaoNodePg,
+  numeros: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const resultado = (await tx.execute(sql`
+    select numero_externo_id, espaco_id::text as espaco_id
+    from privado.espacos_dos_numeros_whatsapp(
+      array(select pg_catalog.jsonb_array_elements_text(${JSON.stringify(numeros)}::jsonb))
+    )
+  `)) as { rows: Array<{ numero_externo_id: string; espaco_id: string }> }
+  return new Map(resultado.rows.map((linha) => [linha.numero_externo_id, linha.espaco_id]))
+}
+
+// Os avisos chegam fora de ordem: cada situação só avança a partir das anteriores.
+const AVANCOS: Readonly<Record<string, { nova: SituacaoTesteWhatsapp; de: SituacaoTesteWhatsapp[] }>> = {
+  sent: { nova: 'enviada', de: ['aceita'] },
+  delivered: { nova: 'entregue', de: ['aceita', 'enviada'] },
+  read: { nova: 'lida', de: ['aceita', 'enviada', 'entregue'] },
+  failed: { nova: 'falhou', de: ['aceita', 'enviada'] },
+}
+
+const esquemaCorpoSeparado = z.object({
+  entry: z.array(z.object({ changes: z.array(z.object({ value: esquemaValor })).length(1) })).length(1),
+})
+
+// Só acompanha a mensagem de teste. O envio do sistema é do COM.4 e os contatos recebidos são do ATD.1.
+async function processarAvisoWhatsapp({ tx, espacoId, aviso }: ContextoProcessamentoWebhook): Promise<void> {
+  const corpo = esquemaCorpoSeparado.safeParse(aviso.corpo)
+  if (!corpo.success) throw new ErroTarefaCodigo('AVISO_CORPO_INVALIDO')
+
+  const situacao = esquemaSituacao.safeParse(corpo.data.entry[0]!.changes[0]!.value.statuses?.[0])
+  if (!situacao.success || !Object.hasOwn(AVANCOS, situacao.data.status)) return
+  const { nova, de } = AVANCOS[situacao.data.status]!
+  const codigo = situacao.data.errors?.[0]?.code
+
+  await tx
+    .update(conexoes)
+    .set({ testeSituacao: nova, testeCodigo: nova === 'falhou' && codigo !== undefined ? String(codigo) : null })
+    .where(
+      and(
+        eq(conexoes.espacoId, espacoId),
+        eq(conexoes.testeResumo, await resumirIdentificadorMeta(situacao.data.id)),
+        inArray(conexoes.testeSituacao, de),
+      ),
+    )
+}
+
+export function criarOrigemWebhookWhatsapp(): DefinicaoOrigemWebhook {
+  return {
+    nome: NOME_ORIGEM_WEBHOOK_WHATSAPP,
+    // Um segredo por aplicativo da Meta, que atende todos os espaços: a assinatura é conferida antes de
+    // confiar em qualquer campo do aviso, inclusive no ID do número.
+    obterSegredo: (env) => env?.WHATSAPP_APP_SEGREDO?.trim() || undefined,
+    obterTokenVerificacao: (env) => env?.WHATSAPP_WEBHOOK_TOKEN_VERIFICACAO?.trim() || undefined,
+    conferirAssinatura: ({ segredo, corpoBruto, headers }) =>
+      conferirAssinaturaHmacSha256(segredo, corpoBruto, headers.get(CABECALHO_ASSINATURA_META)),
+    separarAvisos: separarAvisosWhatsapp,
+    resolverEspacos: resolverEspacosPorNumero,
+    processar: processarAvisoWhatsapp,
+  }
+}

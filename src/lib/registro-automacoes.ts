@@ -1,0 +1,74 @@
+import { z } from 'zod'
+
+const esquemaDiaRegistro = z.iso.date().refine((data) => !data.startsWith('0000-'), {
+  message: 'Informe uma data a partir do ano 0001.',
+})
+
+export const esquemaPeriodoAutomacoes = z.object({
+  inicio: esquemaDiaRegistro,
+  fim: esquemaDiaRegistro,
+}).strict().refine(({ inicio, fim }) => inicio <= fim &&
+  (Date.parse(fim) - Date.parse(inicio)) / 86_400_000 < 366,
+{ message: 'Escolha um período de até 366 dias, com o início antes do fim.' })
+
+export type PeriodoAutomacoes = z.infer<typeof esquemaPeriodoAutomacoes>
+
+export const esquemaFiltroRegistro = z.object({
+  inicio: esquemaDiaRegistro.optional(),
+  fim: esquemaDiaRegistro.optional(),
+  receita: z.string().min(1).max(120).regex(/^[a-z][a-z0-9_.]*$/).optional(),
+  pagina: z.coerce.number().int().min(0).max(10_000).default(0),
+  limite: z.coerce.number().int().min(1).max(50).default(20),
+}).strict().refine(({ inicio, fim }) => (!inicio && !fim) ||
+  esquemaPeriodoAutomacoes.safeParse({ inicio, fim }).success,
+{ message: 'Informe as duas datas de um período de até 366 dias.' })
+
+export type FiltroRegistroAutomacoes = z.infer<typeof esquemaFiltroRegistro>
+
+export type SituacaoDestinatarioRegistro = 'informado' | 'nao_informado' | 'dados_removidos'
+
+export interface RegistroAutomacoesDto {
+  fuso: string
+  periodo: PeriodoAutomacoes
+  receitas: { chave: string; nome: string }[]
+  execucoes: {
+    id: string
+    receita: string
+    destinatario: string | null
+    situacaoDestinatario: SituacaoDestinatarioRegistro
+    data: string
+    resultado: string
+  }[]
+  pagina: number
+  proximaPagina: number | null
+}
+
+// As reservas são intencionais: códigos novos nunca viram texto cru na tela.
+export function textoSituacaoExecucao(codigo: string): string {
+  switch (codigo) {
+    case 'aguardando_aprovacao': return 'Aguardando aprovação'
+    case 'agendada': return 'Agendada'
+    case 'executada': return 'Realizada'
+    case 'ignorada': return 'Ignorada'
+    case 'bloqueada': return 'Bloqueada'
+    case 'falhou': return 'Não foi possível realizar'
+    case 'cancelada': return 'Cancelada'
+    default: return 'Situação não disponível'
+  }
+}
+
+export function textoMotivoExecucao(codigo: string): string {
+  switch (codigo) {
+    case 'NAO_ELEGIVEL': return 'As condições da receita não foram atendidas'
+    case 'FALTAS_INSUFICIENTES': return 'Ainda não atingiu o número de faltas configurado'
+    case 'RECEITA_DESLIGADA': return 'A receita foi desligada'
+    case 'DADOS_REMOVIDOS': return 'Dados removidos'
+    case 'BLOCO_DESLIGADO': return 'Um recurso necessário está desligado'
+    case 'PARAMETROS_RECEITA_INVALIDOS': return 'Os ajustes da receita precisam ser revistos'
+    case 'RECEITA_DESCONHECIDA': return 'A receita não está mais disponível'
+    case 'RESULTADO_INVALIDO': return 'Não foi possível registrar o resultado'
+    case 'DADOS_TAREFA_INVALIDOS': return 'Não foi possível preparar a execução'
+    case 'CONEXAO_BANCO_ERRO': return 'Houve um problema de conexão'
+    default: return 'Motivo não disponível'
+  }
+}

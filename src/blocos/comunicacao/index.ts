@@ -67,3 +67,4 @@ export {
   type EntradaSalvarModelo,
   type FiltrosListarMensagens,
 } from './validacao.ts'
+export { listarMensagensDoRegistroNoBanco } from './registro-automacoes.ts'

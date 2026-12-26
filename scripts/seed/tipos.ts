@@ -3,6 +3,14 @@ import type { PgliteDatabase } from 'drizzle-orm/pglite'
 
 // IDs determinísticos só para demonstração e testes locais; nunca usados em produção.
 export const DEMO_IDS = {
+  execucaoRegistroPreparada: '019a0000-0000-7000-8000-000000003501',
+  execucaoRegistroIgnorada: '019a0000-0000-7000-8000-000000003502',
+  execucaoRegistroCancelada: '019a0000-0000-7000-8000-000000003503',
+  execucaoRegistroFalhou: '019a0000-0000-7000-8000-000000003504',
+  execucaoRegistroAprovacao: '019a0000-0000-7000-8000-000000003505',
+  execucaoRegistroAgendada: '019a0000-0000-7000-8000-000000003506',
+  execucaoRegistroBloqueada: '019a0000-0000-7000-8000-000000003507',
+  execucaoRegistroRemovida: '019a0000-0000-7000-8000-000000003508',
   receitaCuidadoA: '019a0000-0000-7000-8000-000000002501',
   lancamentoA: '019a0000-0000-7000-8000-000000001801',
   lancamentoB: '019a0000-0000-7000-8000-000000001802',
@@ -51,6 +59,7 @@ export const DEMO_IDS = {
   demoMarcacaoB: '019a0000-0000-7000-8000-000000000402',
   avisoA: '019a0000-0000-7000-8000-000000000501',
   avisoB: '019a0000-0000-7000-8000-000000000502',
+  avisoIgnorado: '019a0000-0000-7000-8000-000000000503',
   eventoA: '019a0000-0000-7000-8000-000000000601',
   eventoB: '019a0000-0000-7000-8000-000000000602',
   localA: '019a0000-0000-7000-8000-000000000701',
@@ -208,6 +217,14 @@ export const DEMO_IDS = {
   avaliacaoGeralA: '019a0000-0000-7000-8000-000000002712',
   avaliacaoPessoalB: '019a0000-0000-7000-8000-000000002713',
   avaliacaoGeralB: '019a0000-0000-7000-8000-000000002714',
+  eventoEspacoA: '019a0000-0000-7000-8000-000000002801',
+  eventoEspacoB: '019a0000-0000-7000-8000-000000002802',
+  inscricaoA1: '019a0000-0000-7000-8000-000000002811',
+  inscricaoA2: '019a0000-0000-7000-8000-000000002812',
+  inscricaoA3: '019a0000-0000-7000-8000-000000002813',
+  inscricaoB1: '019a0000-0000-7000-8000-000000002814',
+  // Calculado em documentos.ts: termo de índice 3 do pacote no espaço A.
+  termoViagemA: '019a0000-0000-7000-8000-000000008106',
 } as const
 
 // E-mails sintéticos (RFC 2606 .example) só para demonstração e testes locais.

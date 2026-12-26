@@ -521,6 +521,18 @@ async function verificarEscritaTabela(
         order by p.id limit 1
       `)
       dadosBaseA = { ...amostraA.dados, pessoa_id: livre.rows[0]!.id }
+    } else if (item.tabela === 'inscricoes') {
+      // Uma inscrição por pessoa em cada evento: o clone usa alguém do espaço que ainda não está nele.
+      const livre = await banco.db.execute<{ id: string }>(sql`
+        select p.id from public.pessoas p
+        where p.espaco_id = ${cenario.espacoA}::uuid
+          and not exists (
+            select 1 from public.inscricoes i
+            where i.espaco_id = p.espaco_id and i.evento_id = ${String(amostraA.dados.evento_id)}::uuid and i.pessoa_id = p.id
+          )
+        order by p.id limit 1
+      `)
+      dadosBaseA = { ...amostraA.dados, pessoa_id: livre.rows[0]!.id }
     } else if (item.tabela === 'contas_pagar') {
       dadosBaseA = { ...amostraA.dados, recorrencia_origem_id: null }
     } else if (item.tabela === 'pagamentos') {

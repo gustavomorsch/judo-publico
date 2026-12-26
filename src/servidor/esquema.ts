@@ -17,7 +17,7 @@ import { criarTabelaObservacoes, criarTabelaVinculos, organizacoes, pessoas, rel
 import { criarTabelaPresencas, criarTabelaPresencasLigacoes } from '../blocos/presenca/index.ts'
 export {
   acessosSuporte, alertasOperacao, authAccounts, authLimitesLogin, authSessions, authTwoFactors, authUsers,
-  authVerifications, avisosRecebidos, demoMarcacoes, espacos, membros, importacoes,
+  authVerifications, avisosIgnorados, avisosRecebidos, demoMarcacoes, espacos, membros, importacoes,
   operadoresRahz, schemaAuth, schemaPrivado, tarefas,
 } from '../blocos/nucleo/index.ts'
 export { organizacoes, pessoas, relacoes } from '../blocos/pessoas/index.ts'
@@ -59,3 +59,4 @@ export const respostasSaida = criarTabelaRespostasSaida(vinculos)
 import { criarTabelaAvaliacoes, criarTabelaPedidosAvaliacao } from '../blocos/reputacao/index.ts'
 export const pedidosAvaliacao = criarTabelaPedidosAvaliacao(linksAcesso)
 export const avaliacoes = criarTabelaAvaliacoes(pedidosAvaliacao)
+export { eventosEspaco, inscricoes } from '../blocos/eventos/index.ts'

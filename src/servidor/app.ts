@@ -32,6 +32,7 @@ import { criarRotasAgenda, criarRotasCalendario, criarRotasCompromissos, criarRo
 import {
   criarRotasAutomacoes,
   criarRotasReceitas,
+  criarRotasRegistroAutomacoes,
   criarRotasDemoAutomacoes,
   criarRotasRahzRotinas,
   type ExecutorResumoFalhasRotinasComEnv,
@@ -40,7 +41,11 @@ import { receitaTeste } from '../receitas/teste.ts'
 import { criarRotasComunicacao, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
 import { criarRotasGestao, criarRotasMetas, criarRotasPainel } from '../blocos/gestao/index.ts'
-import { criarRotasRahzTesteIntegracoes } from '../blocos/integracoes/index.ts'
+import {
+  criarRotasConexoesRahz,
+  criarRotasRahzTesteIntegracoes,
+  type BuscarGraph,
+} from '../blocos/integracoes/index.ts'
 import {
   criarRotasAssinaturas,
   criarRotasCobrancas,
@@ -70,6 +75,7 @@ import {
   registrarAvaliacaoPorApelido,
   registrarCliqueGooglePorToken,
 } from '../blocos/reputacao/index.ts'
+import { criarRotasDemoEventos, criarRotasEventos } from '../blocos/eventos/index.ts'
 import { criarRotasNiveis, FILTROS_LISTA_PESSOAS_NIVEIS } from '../blocos/niveis/index.ts'
 import {
   criarRotasPresenca,
@@ -171,6 +177,7 @@ import {
 import {
   criarRotasWebhooks,
   type DefinicaoOrigemWebhook,
+  type ExecutorTransacaoSistemaSemEspacoWebhook,
   type ExecutorTransacaoSistemaWebhook,
   type ProcessadorTarefaWebhookAgora,
 } from './webhooks.ts'
@@ -204,6 +211,7 @@ export interface DependenciasApp {
   executarTransacao?: ExecutorTransacaoApp
   executarTransacaoPublicaSemLink?: ExecutorTransacaoPublicaSemLinkApp
   executarTransacaoSistema?: ExecutorTransacaoSistemaWebhook
+  executarTransacaoSistemaSemEspaco?: ExecutorTransacaoSistemaSemEspacoWebhook
   executarAgendador?: ExecutorAgendadorApp
   executarResumoFalhasRotinas?: ExecutorResumoFalhasRotinasComEnv
   rotinas?: ReadonlyArray<RotinaAgendada>
@@ -217,6 +225,8 @@ export interface DependenciasApp {
   indicadores?: readonly Indicador[]
   capturarErro?: (erro: unknown, contexto: ContextoErroWorker) => void
   fetchEmail?: FetchEmail
+  // Só para testes (COM.3): por padrão, o fetch do Worker.
+  buscarGraph?: BuscarGraph
   agora?: () => Date
   agendarSegundoPlano?: (promessa: Promise<unknown>) => void
 }
@@ -400,6 +410,14 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   }))
 
   app.use('/api/demo/retencao/*', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
+    if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
+      c.header('Cache-Control', 'no-store')
+      return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
+    }
+    return next()
+  }))
+
+  app.use('/api/demo/eventos', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
     if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
       c.header('Cache-Control', 'no-store')
       return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
@@ -2258,6 +2276,8 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     '/api/reputacao',
     criarRotasReputacao({ executarTransacao, executarTransacaoLeitura, agora }),
   )
+  app.route('/api/eventos', criarRotasEventos({ executarTransacao, agora }))
+  app.route('/api/demo/eventos', criarRotasDemoEventos({ executarTransacao, agora }))
   app.route(
     '/api/indicadores',
     criarRotasGestao({
@@ -2292,6 +2312,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     }),
   )
   app.route('/api/automacoes', criarRotasReceitas({ executarTransacao }))
+  app.route('/api/automacoes', criarRotasRegistroAutomacoes({ executarTransacao: executarTransacaoLeitura, agora }))
   app.route(
     '/api/rahz/rotinas',
     criarRotasRahzRotinas({
@@ -2306,11 +2327,22 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   const rotasWebhooks = criarRotasWebhooks({
     origens: dependencias.origensWebhook,
     executarTransacaoSistema: dependencias.executarTransacaoSistema,
+    executarTransacaoSistemaSemEspaco: dependencias.executarTransacaoSistemaSemEspaco,
     processarTarefaAgora: dependencias.processarTarefaAgora ?? processarTarefaAgora,
     agora,
     agendarSegundoPlano: dependencias.agendarSegundoPlano,
   })
   app.route('/webhooks', rotasWebhooks)
+  app.route(
+    '/api/rahz/espacos',
+    criarRotasConexoesRahz({
+      executarTransacao,
+      executarTransacaoSistema,
+      processarTarefaAgora: dependencias.processarTarefaAgora ?? processarTarefaAgora,
+      buscarGraph: dependencias.buscarGraph,
+      agora,
+    }),
+  )
   app.route(
     '/api/rahz/teste',
     criarRotasRahzTesteIntegracoes({

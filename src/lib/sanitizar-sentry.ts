@@ -114,6 +114,8 @@ const TIPOS_TAREFA_PERMITIDOS = new Set([
   'nucleo.batimento',
   'webhook.teste',
   'webhook.pagamento-falso',
+  'webhook.whatsapp',
+  'whatsapp.mensagem_teste',
   'agenda.gerar_compromissos',
   'dinheiro.sincronizar_assinaturas_vinculos',
   'dinheiro.gerar_cobrancas',
@@ -153,6 +155,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'espacos',
   'rahz',
   'automacoes',
+  'registro',
   'rotinas',
   'receitas',
   'tarefas',
@@ -222,6 +225,8 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'pagamento-falso',
   'integracoes',
   'conexoes',
+  'whatsapp',
+  'mensagem-teste',
   'pagar',
   'teste',
   'hoje',
@@ -287,6 +292,8 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'reputacao',
   'configuracao',
   'campanha',
+  'eventos',
+  'inscricoes',
 ])
 
 export interface FrameSentryGenerico {

@@ -291,6 +291,27 @@ export const avisosRecebidos = schemaPrivado.table(
   ],
 )
 
+// Avisos autênticos que não pertencem a nenhum espaço (COM.3). Tabela à parte para avisos_recebidos.espaco_id
+// continuar obrigatório. Sem corpo: só identificadores técnicos, nunca telefone, nome ou texto.
+export const avisosIgnorados = schemaPrivado.table(
+  'avisos_ignorados',
+  {
+    id: uuid('id').primaryKey().$defaultFn(() => uuidv7()),
+    origem: text('origem').notNull(),
+    idExterno: text('id_externo').notNull(),
+    numeroExternoId: text('numero_externo_id').notNull(),
+    motivo: text('motivo').notNull().default('numero_desconhecido'),
+    recebidoEm: momento('recebido_em'),
+  },
+  (t) => [
+    unique('avisos_ignorados_origem_id_externo_unique').on(t.origem, t.idExterno),
+    check('avisos_ignorados_origem_valida', sql`char_length(${t.origem}) between 1 and 60`),
+    check('avisos_ignorados_id_externo_valido', sql`char_length(${t.idExterno}) between 1 and 200`),
+    check('avisos_ignorados_numero_valido', sql`${t.numeroExternoId} ~ '^[0-9]{5,30}$'`),
+    check('avisos_ignorados_motivo_valido', sql`${t.motivo} in ('numero_desconhecido')`),
+  ],
+)
+
 export const alertasOperacao = schemaPrivado.table(
   'alertas_operacao',
   {
