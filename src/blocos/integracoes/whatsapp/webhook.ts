@@ -32,9 +32,13 @@ const esquemaValor = z.object({
 const identificador = z.string().regex(/^[\x21-\x7e]{1,500}$/)
 const palavra = z.string().regex(/^[a-z_]{1,40}$/)
 const algarismos = z.string().regex(/^[0-9]{1,20}$/)
+// Identificador da pessoa para esta empresa, que a Meta manda mesmo quando omite o telefone (from): país, ponto e
+// até 128 letras ou algarismos. A variante US.ENT.x vem em outro campo, que não é guardado.
+const identificadorPessoa = z.string().regex(/^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/)
 const esquemaMensagem = z.object({
   id: identificador,
   from: algarismos.optional().catch(undefined),
+  from_user_id: identificadorPessoa.optional().catch(undefined),
   timestamp: algarismos.optional().catch(undefined),
   type: palavra.optional().catch(undefined),
 })

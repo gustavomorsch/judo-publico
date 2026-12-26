@@ -21,8 +21,8 @@ A Rahz cola o ID do número, o ID da conta e o token em `/rahz/espacos/:id/conex
 7. **Não há botão "Desligar"**: o card não pede e fica para o INT.4. Trocar número ou token já é possível.
 8. **As duas variáveis novas não estão na tabela da seção 2 do `AGENTS.md`**, que o executor não altera: `WHATSAPP_APP_SEGREDO` e `WHATSAPP_WEBHOOK_TOKEN_VERIFICACAO`. Estão no `.env.example`, sem valor.
 9. **Dependências novas:** nenhuma.
-
-10. **O texto das conversas não é guardado.** De cada mensagem recebida ficam só o identificador, o telefone de quem mandou, a hora e o tipo (texto, imagem e assim por diante). Nem o nome do perfil fica. O ATD.1 vai trabalhar com isso: não há como mostrar depois uma conversa que não foi guardada.
+10. **O texto das conversas não é guardado.** De cada mensagem recebida ficam só o identificador da mensagem, o telefone e o identificador de quem mandou, a hora e o tipo (texto, imagem e assim por diante). Nem o nome do perfil fica. O ATD.1 vai trabalhar com isso: não há como mostrar depois uma conversa que não foi guardada.
+11. **A exportação e a exclusão de dados do titular ainda não alcançam os avisos recebidos.** `privado.avisos_recebidos` guarda o telefone e o identificador de quem escreveu por até 30 dias. Prazo sugerido para resolver: antes de ligar o número real de uma escola em produção, ou no ATD.1, o que vier primeiro.
 
 ## 3. Os nove pontos do documento de gestão
 
@@ -34,7 +34,7 @@ A Rahz cola o ID do número, o ID da conta e o token em `/rahz/espacos/:id/conex
 | 4. Verificação por `GET` | `GET /webhooks/:origem` devolve o desafio em texto puro só com o token certo, comparado em tempo constante. Errado, 403. Sem token configurado, 503. Origem sem verificação, 404 |
 | 5. Chave de repetição | SHA-256 de ID do número, tipo, identificador da mensagem e situação. "Entregue" e "lida" da mesma mensagem são avisos diferentes |
 | 6. Avisos agrupados | Cada mensagem ou situação vira um aviso próprio, gravado em bloco por espaço. Item malformado é descartado com registro e não derruba os outros |
-| 7. Dados pessoais | Antes de gravar, o aviso é reduzido a uma lista fechada: `id`, `from`, `timestamp` e `type` na mensagem; `id`, `status` e o código do erro na situação. Campo novo ou tipo desconhecido da Meta fica de fora por padrão. A assinatura é conferida antes, sobre o corpo bruto. O identificador da Meta (`wamid`) contém o telefone. Fora do corpo reduzido do aviso, apagado em 30 dias, só circula o resumo |
+| 7. Dados pessoais | Antes de gravar, o aviso é reduzido a uma lista fechada: `id`, `from`, `from_user_id`, `timestamp` e `type` na mensagem; `id`, `status` e o código do erro na situação. Campo novo ou tipo desconhecido da Meta fica de fora por padrão. A assinatura é conferida antes, sobre o corpo bruto. O identificador da Meta (`wamid`) contém o telefone. Fora do corpo reduzido do aviso, apagado em 30 dias, só circula o resumo |
 | 8. Tela | `/rahz/espacos/:id/conexoes`, com link em cada espaço da lista |
 | 9. Versão de teste | Segredos no Worker de teste, uma vez só: o workflow preserva os que já existem. Lista na seção 7 |
 
@@ -46,12 +46,12 @@ A Rahz cola o ID do número, o ID da conta e o token em `/rahz/espacos/:id/conex
 - **`app_sistema` só atualiza as quatro colunas do teste** em `conexoes`. Número, credencial e situação continuam fora do alcance dele.
 - **No máximo 10 avisos do lote são processados na hora.** O resto fica para o agendador, pelo teto de 10 ms de CPU.
 - **HMAC foi movido** de `webhooks.ts` para `src/servidor/hmac.ts`, sem mudança, para não criar ciclo de import com o bloco.
+- **`from_user_id` identifica quem escreveu quando a Meta omite o telefone**, o que acontece com quem usa nome de usuário. O formato conferido (país em duas letras, ponto e até 128 letras ou algarismos) é o da [documentação da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/).
 
 ## 5. Limitações
 
 - Aviso acima de 64 KB recebe 413, e a Meta o repete por até 7 dias. O limite geral é de 60 avisos por minuto por IP: escola com muito volume pode exigir um limite próprio.
 - O registro de cada contato recebido é guardado, mas ainda não aparece em tela nenhuma (ATD.1). O corpo reduzido é apagado em 30 dias: o ATD.1 precisa levar antes o que quiser manter.
-- A exportação e a exclusão de dados do titular não alcançam `privado.avisos_recebidos`, que guarda o telefone de quem escreveu por até 30 dias.
 - Se o aviso de situação chegar antes de o envio terminar de gravar, essa situação se perde e a tela fica na anterior.
 - Quando a Meta não responde, não há como saber se a mensagem saiu. A tela pede para conferir o celular antes de repetir.
 - O envio de teste segura uma transação do banco enquanto espera a Meta, por até 10 segundos.
@@ -129,4 +129,20 @@ Nenhum teste usou rede, token, segredo, número ou ID reais.
 
 A revisão do commit `e6cd29e` apontou que o webhook gravava o texto das conversas por até 30 dias, contra a regra de dados mínimos da V2, e que a chave de cifra trocada fazia o teste falhar sem aviso na tela. Os dois pontos foram corrigidos num commit novo, com testes que falham sem a correção.
 
-Nesta correção rodaram: `typecheck`, `lint`, `checar:termos`, `checar:tabelas`, `db:gerar` (sem mudança pendente), `build`, `tamanho` (211,60 KB) e os testes dirigidos de `src/blocos/integracoes`, `webhooks.test.ts` e `rahz-conexoes.test.tsx` (39 testes), todos aprovados. A tabela acima é do commit anterior: a suíte completa, o isolamento e o e2e serão repetidos depois da renumeração das migrations.
+Nesta correção rodaram: `typecheck`, `lint`, `checar:termos`, `checar:tabelas`, `db:gerar` (sem mudança pendente), `build`, `tamanho` (211,60 KB) e os testes dirigidos de `src/blocos/integracoes`, `webhooks.test.ts` e `rahz-conexoes.test.tsx` (39 testes), todos aprovados. A tabela acima é do primeiro commit.
+
+### Depois da integração com o AUT.5 e o EVT.1
+
+Base: `main` em `1042c99` mais o EVT.1 em `425aa9a`. Código final, com `from_user_id` e as migrations `0143` e `0144`:
+
+| Comando | Resultado |
+| --- | --- |
+| `pnpm typecheck`, `pnpm lint`, `pnpm checar:termos` | Aprovados |
+| `pnpm checar:tabelas` | Aprovado (60 tabelas) |
+| `pnpm db:gerar` | Sem mudança pendente |
+| `pnpm test` | Aprovado na segunda rodada (234 arquivos, 1.601 testes) |
+| `pnpm test:isolamento` | Aprovado (29 arquivos, 126 testes) |
+| `pnpm build` e `pnpm tamanho` | Aprovados (212,21 KB gzip, teto de 250 KB) |
+| `pnpm test:e2e` | Aprovado (113 testes) |
+
+Na primeira rodada de `pnpm test`, o preparo do banco de `src/blocos/pessoas/segmentos.test.ts` passou de 10 segundos e os 26 testes dele não rodaram. O arquivo não faz parte deste card: sozinho, passou em 2,6 segundos, e a suíte inteira repetida passou sem falhas.

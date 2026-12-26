@@ -667,7 +667,7 @@ describe('webhook da Meta (COM.3)', () => {
       interactive: { button_reply: { id: segredo, title: segredo } },
       tipo_que_ainda_nao_existe: { qualquer: [segredo] },
     }
-    const comum = { from: CELULAR, timestamp: '1700000000' }
+    const comum = { from: CELULAR, from_user_id: 'BR.13491208655302741918', timestamp: '1700000000' }
     const mensagens = Object.entries(conteudos).map(([type, conteudo], i) => ({
       ...comum,
       id: `wamid.${i}`,
@@ -677,12 +677,14 @@ describe('webhook da Meta (COM.3)', () => {
       referral: { headline: segredo, body: segredo },
       [segredo]: segredo,
     }))
+    // Quem usa nome de usuário pode chegar sem telefone: o contato continua com dono.
+    const semTelefone = { id: 'wamid.sem-telefone', from_user_id: comum.from_user_id, timestamp: comum.timestamp, type: 'text' }
     // Texto livre no lugar de um campo permitido também não passa.
-    const disfarcada = { id: 'wamid.disfarcada', from: segredo, timestamp: { a: segredo }, type: segredo }
+    const disfarcada = { id: 'wamid.disfarcada', from: segredo, from_user_id: `BR.${segredo}`, timestamp: { a: segredo }, type: segredo }
     const resposta = await receberAviso([
       mudanca(NUMERO_A, {
         contacts: [{ wa_id: CELULAR, profile: { name: segredo } }],
-        messages: [...mensagens, disfarcada],
+        messages: [...mensagens, { ...semTelefone, text: { body: segredo } }, disfarcada],
         [segredo]: segredo,
       }),
       mudanca(NUMERO_A, {
@@ -702,10 +704,11 @@ describe('webhook da Meta (COM.3)', () => {
       (a) => (a.corpo as { entry: Array<{ changes: Array<{ value: Record<string, unknown> }> }> }).entry[0]!.changes[0]!.value,
     )
     const metadata = { phone_number_id: NUMERO_A }
-    expect(valores).toHaveLength(mensagens.length + 2)
+    expect(valores).toHaveLength(mensagens.length + 3)
     expect(valores).toEqual(
       expect.arrayContaining([
         ...mensagens.map(({ id, type }) => ({ metadata, messages: [{ ...comum, id, type }] })),
+        { metadata, messages: [semTelefone] },
         { metadata, messages: [{ id: 'wamid.disfarcada' }] },
         { metadata, statuses: [{ id: 'wamid.situacao', status: 'failed', errors: [{ code: 130497 }] }] },
       ]),
