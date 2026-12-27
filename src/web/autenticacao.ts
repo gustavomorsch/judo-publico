@@ -166,6 +166,14 @@ function apagarBancoIndexedDb(nome: string): Promise<void> {
   })
 }
 
+/**
+ * Cache em que o Workbox guarda só os arquivos do app listados no build, sem resposta da API. O nome é conferido inteiro:
+ * qualquer outro cache pode ter dado pessoal e é apagado no Sair.
+ */
+function ehCacheDeArquivosDoApp(nome: string): boolean {
+  return nome === `workbox-precache-v2-${location.origin}/`
+}
+
 export async function limparDadosLocais(): Promise<void> {
   await fecharBancoLocal()
 
@@ -187,7 +195,9 @@ export async function limparDadosLocais(): Promise<void> {
   if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
     try {
       const nomesCaches = await caches.keys()
-      await Promise.all(nomesCaches.map((nome) => caches.delete(nome)))
+      await Promise.all(
+        nomesCaches.filter((nome) => !ehCacheDeArquivosDoApp(nome)).map((nome) => caches.delete(nome)),
+      )
     } catch {
       // Ignora falha de Cache Storage em contextos sem suporte.
     }

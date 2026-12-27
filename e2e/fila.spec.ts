@@ -16,6 +16,7 @@ import {
 } from '../src/servidor/transacao.ts'
 import { prepararBanco, type BancoTeste } from '../tests/banco/preparar.ts'
 import { clicarEntrarEConcluirSegundoFatorNavegador } from '../tests/banco/segundo-fator-teste.ts'
+import { conferirSoArquivosDoApp } from './estado-local.ts'
 
 const PASTA_WEB = resolve(process.cwd(), 'dist/web')
 const SEGREDO_E2E = 'segredo-e2e-com-mais-de-32-caracteres-fun10-fila-54321'
@@ -400,15 +401,7 @@ test('CA5 (celular 375 x 812): tocar em Sair com 5 itens mostra o aviso exato, p
     await expect(page).toHaveURL(/\/entrar$/)
     expect(await amb.banco.db.select().from(authSessions)).toHaveLength(0)
 
-    const estadoLocal = await page.evaluate(async () => {
-      const bancos = typeof indexedDB.databases === 'function' ? await indexedDB.databases() : []
-      const nomesCaches = await caches.keys()
-      return {
-        bancos: bancos.map((b) => b.name).filter(Boolean),
-        caches: nomesCaches,
-      }
-    })
-    expect(estadoLocal).toEqual({ bancos: [], caches: [] })
+    await conferirSoArquivosDoApp(page, { completo: true })
   } finally {
     await context.setOffline(false)
     await amb.fechar()
