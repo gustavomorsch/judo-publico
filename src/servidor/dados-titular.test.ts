@@ -26,7 +26,7 @@ function appPara(contexto: ContextoSessao) {
 
 it('CA1: exporta todos os blocos ligados sem hashes e audita exportação e saúde, com data e dono confiáveis', async () => {
   const exportado = await executar(dono, (tx) => exportarTitular(tx, dono, DEMO_IDS.pessoaA1, todos))
-  expect(Object.keys(exportado.blocos).sort()).toEqual(['comunicacao', 'documentos', 'equipe', 'eventos', 'niveis', 'nucleo', 'pessoas', 'presenca', 'reputacao', 'retencao'])
+  expect(Object.keys(exportado.blocos).sort()).toEqual(['atendimento', 'comunicacao', 'documentos', 'equipe', 'eventos', 'niveis', 'nucleo', 'pessoas', 'presenca', 'reputacao', 'retencao'])
   expect(exportado.blocos.pessoas!.cadastro![0]).toMatchObject({
     nome: 'Lucas Exemplo',
     telefone: '+5521999990001',
@@ -45,7 +45,7 @@ it('CA1: exporta todos os blocos ligados sem hashes e audita exportação e saú
   const leituras = await banco.pglite.query('select count(*)::int as total from public.leituras_saude')
   expect(leituras.rows).toEqual([{ total: 3 }])
   const parcial = await executar(dono, (tx) => exportarTitular(tx, dono, DEMO_IDS.filhoA1, ['nucleo', 'pessoas']))
-  expect(Object.keys(parcial.blocos).sort()).toEqual(['comunicacao', 'eventos', 'nucleo', 'pessoas', 'reputacao', 'retencao'])
+  expect(Object.keys(parcial.blocos).sort()).toEqual(['atendimento', 'comunicacao', 'eventos', 'nucleo', 'pessoas', 'reputacao', 'retencao'])
   expect(Object.keys(parcial.blocos.retencao!)).toEqual(['respostas_saida'])
 })
 
@@ -512,4 +512,97 @@ it('RET.2 (LGPD): riscos entram na prévia e na exportação e somem na exclusã
   expect(await contar('espaco_id = $1', DEMO_IDS.espacoB)).toEqual(espacoBAntes)
   const pedido = await banco.db.select().from(pedidosTitular).where(eq(pedidosTitular.id, resultado.pedidoId))
   expect(pedido[0]!.resumo).toMatchObject({ riscos: 1, riscos_financeiros: 1 })
+})
+
+it('ATD.1 (LGPD): contatos recebidos reconhecidos e desconhecidos pelo telefone do titular entram na prévia, exportação e exclusão, sem afetar outra pessoa ou espaço', async () => {
+  const { gerarCsvTitular } = await import('../lib/dados-titular.ts')
+  const { contatosRecebidos } = await import('../blocos/atendimento/index.ts')
+
+  // Titular cadastrado sem o nono dígito no celular para provar equivalência canônica na LGPD.
+  const titularId = gerarId()
+  await banco.db.insert(pessoas).values({
+    id: titularId,
+    espacoId: dono.espacoId,
+    nome: 'Titular WhatsApp Teste',
+    telefone: '+552198887777',
+    origem: 'whatsapp',
+  })
+
+  const contatoReconhecidoId = gerarId()
+  const contatoDesconhecidoMesmoNumeroId = gerarId()
+  const contatoOutraPessoaId = gerarId()
+  const base = new Date('2026-12-26T12:00:00.000Z')
+  await banco.db.insert(contatosRecebidos).values([
+    {
+      id: contatoReconhecidoId,
+      espacoId: dono.espacoId,
+      canal: 'whatsapp',
+      telefone: '+5521998887777',
+      pessoaId: titularId,
+      tipoReconhecido: 'cliente',
+      recebidoEm: base,
+      ultimaMensagemEm: base,
+      situacao: 'pendente',
+    },
+    {
+      id: contatoDesconhecidoMesmoNumeroId,
+      espacoId: dono.espacoId,
+      canal: 'whatsapp',
+      telefone: '+5521998887777',
+      pessoaId: null,
+      tipoReconhecido: 'desconhecido',
+      recebidoEm: new Date(base.getTime() - 6 * 60 * 60 * 1000),
+      ultimaMensagemEm: new Date(base.getTime() - 6 * 60 * 60 * 1000),
+      situacao: 'pendente',
+    },
+    {
+      id: contatoOutraPessoaId,
+      espacoId: dono.espacoId,
+      canal: 'whatsapp',
+      telefone: '+5521998887777',
+      pessoaId: DEMO_IDS.pessoaA2,
+      tipoReconhecido: 'cliente',
+      recebidoEm: new Date(base.getTime() - 12 * 60 * 60 * 1000),
+      ultimaMensagemEm: new Date(base.getTime() - 12 * 60 * 60 * 1000),
+      situacao: 'pendente',
+    },
+  ])
+
+  const espacoBAntes = await banco.pglite.query<{ total: number }>(
+    `select count(*)::int as total from public.contatos_recebidos where espaco_id = $1`,
+    [DEMO_IDS.espacoB],
+  )
+
+  const previa = await executar(dono, (tx) => previaTitular(tx, dono, titularId))
+  expect(previa.contagens.contatos_recebidos).toBe(2)
+
+  const exportado = await executar(dono, (tx) => exportarTitular(tx, dono, titularId, todos))
+  const idsExportados = (exportado.blocos.atendimento?.contatos_recebidos ?? []).map((r) => r.id).sort()
+  expect(idsExportados).toEqual([contatoReconhecidoId, contatoDesconhecidoMesmoNumeroId].sort())
+  const csv = gerarCsvTitular(exportado)
+  expect(csv).toContain('contatos_recebidos')
+  expect(csv).toContain('+5521998887777')
+
+  const resultado = await executar(dono, (tx) => apagarTitular(tx, dono, titularId, 'Titular WhatsApp Teste'))
+  const restantesTitular = await banco.pglite.query(
+    `select id from public.contatos_recebidos where espaco_id = $1 and id in ($2, $3)`,
+    [dono.espacoId, contatoReconhecidoId, contatoDesconhecidoMesmoNumeroId],
+  )
+  expect(restantesTitular.rows).toEqual([])
+
+  // Contato vinculado explicitamente a outra pessoa e contatos do espaço B permanecem intactos.
+  const restanteOutraPessoa = await banco.pglite.query(
+    `select id from public.contatos_recebidos where espaco_id = $1 and id = $2`,
+    [dono.espacoId, contatoOutraPessoaId],
+  )
+  expect(restanteOutraPessoa.rows).toEqual([{ id: contatoOutraPessoaId }])
+
+  const espacoBDepois = await banco.pglite.query<{ total: number }>(
+    `select count(*)::int as total from public.contatos_recebidos where espaco_id = $1`,
+    [DEMO_IDS.espacoB],
+  )
+  expect(espacoBDepois.rows).toEqual(espacoBAntes.rows)
+
+  const pedido = await banco.db.select().from(pedidosTitular).where(eq(pedidosTitular.id, resultado.pedidoId))
+  expect(pedido[0]!.resumo).toMatchObject({ contatos_recebidos: 2 })
 })

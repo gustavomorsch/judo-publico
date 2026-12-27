@@ -25,20 +25,32 @@ const esquemaValor = z.object({
   messages: z.array(z.unknown()).optional(),
   statuses: z.array(z.unknown()).optional(),
 })
+const esquemaValorEco = z.object({
+  metadata: z.object({ phone_number_id: z.string().regex(/^[0-9]{5,30}$/) }),
+  message_echoes: z.array(z.unknown()).optional(),
+})
 
-// O sistema guarda que houve contato, de quem e quando, nunca o texto da conversa. Estes dois esquemas são a
+// O sistema guarda que houve contato, de quem e quando, nunca o texto da conversa. Estes esquemas são a
 // lista do que entra no banco: campo que não está aqui é descartado, e o formato barra frase num campo permitido
 // e caractere que o Postgres recusaria. Não trocar por looseObject.
 const identificador = z.string().regex(/^[\x21-\x7e]{1,500}$/)
 const palavra = z.string().regex(/^[a-z_]{1,40}$/)
 const algarismos = z.string().regex(/^[0-9]{1,20}$/)
-// Identificador da pessoa para esta empresa, que a Meta manda mesmo quando omite o telefone (from): país, ponto e
+// Identificador da pessoa para esta empresa, que a Meta manda mesmo quando omite o telefone (from/to): país, ponto e
 // até 128 letras ou algarismos. A variante US.ENT.x vem em outro campo, que não é guardado.
 const identificadorPessoa = z.string().regex(/^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/)
 const esquemaMensagem = z.object({
   id: identificador,
   from: algarismos.optional().catch(undefined),
   from_user_id: identificadorPessoa.optional().catch(undefined),
+  timestamp: algarismos.optional().catch(undefined),
+  type: palavra.optional().catch(undefined),
+})
+// Eco de mensagem enviada pelo app do celular (Coexistence, smb_message_echoes): "to" é o telefone do cliente.
+const esquemaEcoMensagem = z.object({
+  id: identificador,
+  to: algarismos.optional().catch(undefined),
+  to_user_id: identificadorPessoa.optional().catch(undefined),
   timestamp: algarismos.optional().catch(undefined),
   type: palavra.optional().catch(undefined),
 })
@@ -75,8 +87,40 @@ export async function separarAvisosWhatsapp(
     }
     for (const mudancaBruta of entrada.data.changes) {
       const mudanca = esquemaMudanca.safeParse(mudancaBruta)
-      if (mudanca.success && mudanca.data.field !== 'messages') continue
-      const valor = esquemaValor.safeParse(mudanca.data?.value)
+      if (!mudanca.success) {
+        descartados += 1
+        continue
+      }
+      const campo = mudanca.data.field
+      if (campo !== 'messages' && campo !== 'smb_message_echoes') continue
+
+      if (campo === 'smb_message_echoes') {
+        const valorEco = esquemaValorEco.safeParse(mudanca.data.value)
+        if (!valorEco.success) {
+          descartados += 1
+          continue
+        }
+        const { metadata, message_echoes: ecos = [] } = valorEco.data
+        const numeroExternoId = metadata.phone_number_id
+        for (const bruta of ecos) {
+          const eco = esquemaEcoMensagem.safeParse(bruta)
+          if (!eco.success) {
+            descartados += 1
+            continue
+          }
+          avisos.push({
+            idExterno: await resumirIdentificadorMeta(numeroExternoId, 'eco', eco.data.id),
+            numeroExternoId,
+            corpo: {
+              object: validado.data.object,
+              entry: [{ changes: [{ field: 'smb_message_echoes', value: { metadata, message_echoes: [eco.data] } }] }],
+            },
+          })
+        }
+        continue
+      }
+
+      const valor = esquemaValor.safeParse(mudanca.data.value)
       if (!valor.success) {
         descartados += 1
         continue
@@ -139,11 +183,24 @@ const AVANCOS: Readonly<Record<string, { nova: SituacaoTesteWhatsapp; de: Situac
   failed: { nova: 'falhou', de: ['aceita', 'enviada'] },
 }
 
+const esquemaMudancaSeparada = z.discriminatedUnion('field', [
+  z.object({ field: z.literal('messages'), value: esquemaValor }),
+  z.object({ field: z.literal('smb_message_echoes'), value: esquemaValorEco }),
+])
+
 const esquemaCorpoSeparado = z.object({
-  entry: z.array(z.object({ changes: z.array(z.object({ value: esquemaValor })).length(1) })).length(1),
+  entry: z.array(z.object({ changes: z.array(esquemaMudancaSeparada).length(1) })).length(1),
 })
 
 export interface MensagemRecebidaWhatsapp {
+  tx: TransacaoNodePg
+  espacoId: string
+  telefone: string
+  enviadaEm: Date
+  recebidaEm: Date
+}
+
+export interface EcoMensagemWhatsapp {
   tx: TransacaoNodePg
   espacoId: string
   telefone: string
@@ -160,13 +217,14 @@ export interface SituacaoEnvioWhatsapp {
   codigo: string | null
 }
 
-// O que outro bloco faz com os avisos entra por aqui, para integracoes não depender de quem o usa (COM.4).
+// O que outro bloco faz com os avisos entra por aqui, para integracoes não depender de quem o usa (COM.4, ATD.1).
 export interface OuvintesAvisoWhatsapp {
   aoReceberMensagem?: (dados: MensagemRecebidaWhatsapp) => Promise<void>
+  aoReceberEco?: (dados: EcoMensagemWhatsapp) => Promise<void>
   aoMudarSituacao?: (dados: SituacaoEnvioWhatsapp) => Promise<void>
 }
 
-// Acompanha a mensagem de teste e repassa o resto aos ouvintes. O registro de quem escreveu é do ATD.1.
+// Acompanha a mensagem de teste e repassa mensagens, ecos e situações aos ouvintes.
 async function processarAvisoWhatsapp(
   { tx, espacoId, aviso }: ContextoProcessamentoWebhook,
   ouvintes: OuvintesAvisoWhatsapp,
@@ -174,7 +232,29 @@ async function processarAvisoWhatsapp(
   const corpo = esquemaCorpoSeparado.safeParse(aviso.corpo)
   if (!corpo.success) throw new ErroTarefaCodigo('AVISO_CORPO_INVALIDO')
 
-  const valor = corpo.data.entry[0]!.changes[0]!.value
+  const mudanca = corpo.data.entry[0]!.changes[0]!
+  if (mudanca.field === 'smb_message_echoes') {
+    const eco = esquemaEcoMensagem.safeParse(mudanca.value.message_echoes?.[0])
+    // Eco não abre a janela de 24 horas; system e revoke (apagar mensagem) não contam como resposta humana.
+    if (
+      eco.success &&
+      eco.data.to &&
+      eco.data.timestamp &&
+      eco.data.type !== 'system' &&
+      eco.data.type !== 'revoke'
+    ) {
+      await ouvintes.aoReceberEco?.({
+        tx,
+        espacoId,
+        telefone: eco.data.to,
+        enviadaEm: new Date(Number(eco.data.timestamp) * 1000),
+        recebidaEm: aviso.recebidoEm,
+      })
+    }
+    return
+  }
+
+  const valor = mudanca.value
 
   const mensagem = esquemaMensagem.safeParse(valor.messages?.[0])
   // "system" é aviso da própria Meta (troca de número, por exemplo), não mensagem da pessoa.

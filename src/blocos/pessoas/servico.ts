@@ -966,6 +966,61 @@ export async function obterContatoPessoaSistemaNoBanco(
   return contatos.get(pessoaId) ?? null
 }
 
+export interface CandidatoReconhecimentoTelefone {
+  pessoaId: string
+  temVinculoAtivo: boolean
+  temVinculoEncerrado: boolean
+  temDependenteAtivo: boolean
+  temDependenteEncerrado: boolean
+  temDependenteQualquer: boolean
+  criadoEm: Date
+}
+
+// Consulta estreita sob app_sistema para reconhecer quem escreveu no WhatsApp (ATD.1),
+// sem conceder SELECT direto em public.pessoas, public.relacoes ou public.vinculos.
+export async function reconhecerPessoasPorTelefoneSistemaNoBanco(
+  tx: TransacaoNodePg,
+  telefoneCanonico: string,
+  momento: Date,
+): Promise<CandidatoReconhecimentoTelefone[]> {
+  if (!/^\+[0-9]{8,20}$/.test(telefoneCanonico) || Number.isNaN(momento.getTime())) {
+    return []
+  }
+
+  const res = await tx.execute<{
+    pessoa_id: string
+    tem_vinculo_ativo: boolean
+    tem_vinculo_encerrado: boolean
+    tem_dependente_ativo: boolean
+    tem_dependente_encerrado: boolean
+    tem_dependente_qualquer: boolean
+    criado_em: string | Date
+  }>(sql`
+    select
+      pessoa_id::text as pessoa_id,
+      tem_vinculo_ativo,
+      tem_vinculo_encerrado,
+      tem_dependente_ativo,
+      tem_dependente_encerrado,
+      tem_dependente_qualquer,
+      criado_em
+    from privado.reconhecer_pessoas_por_telefone_sistema(
+      ${telefoneCanonico},
+      ${momento.toISOString()}::timestamptz
+    )
+  `)
+
+  return res.rows.map((linha) => ({
+    pessoaId: linha.pessoa_id,
+    temVinculoAtivo: Boolean(linha.tem_vinculo_ativo),
+    temVinculoEncerrado: Boolean(linha.tem_vinculo_encerrado),
+    temDependenteAtivo: Boolean(linha.tem_dependente_ativo),
+    temDependenteEncerrado: Boolean(linha.tem_dependente_encerrado),
+    temDependenteQualquer: Boolean(linha.tem_dependente_qualquer),
+    criadoEm: linha.criado_em instanceof Date ? linha.criado_em : new Date(linha.criado_em),
+  }))
+}
+
 // Lista contatos com telefone no espaço ativo para a rota de demonstração do envio assistido.
 export async function listarContatosComTelefoneNoBanco(
   tx: TransacaoNodePg,

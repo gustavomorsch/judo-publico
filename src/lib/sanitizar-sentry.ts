@@ -294,6 +294,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'campanha',
   'eventos',
   'inscricoes',
+  'atendimento',
 ])
 
 export interface FrameSentryGenerico {

@@ -796,3 +796,65 @@ export async function listarResponsaveisPessoaNoBanco(
     financeiro: l.financeiro,
   }))
 }
+
+export interface DependenteDoResponsavelBanco {
+  id: string
+  nome: string
+  ativo: boolean
+}
+
+// 1 única consulta SQL em lote: lista os dependentes de cada responsável no espaço ativo,
+// indicando se têm vínculo vigente no dia informado (ATD.1).
+export async function listarDependentesDosResponsaveisNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  responsaveisIds: readonly string[],
+  hojeEspaco: string,
+): Promise<Map<string, DependenteDoResponsavelBanco[]>> {
+  const unicos = [...new Set(responsaveisIds.filter((id) => id.length > 0))]
+  const resultado = new Map<string, DependenteDoResponsavelBanco[]>()
+  if (unicos.length === 0) return resultado
+
+  const idsSql = sql.join(
+    unicos.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )
+  const res = await tx.execute<{
+    responsavel_id: string
+    dependente_id: string
+    dependente_nome: string
+    ativo: boolean
+  }>(sql`
+    select
+      r.relacionada_id::text as responsavel_id,
+      p.id::text as dependente_id,
+      p.nome as dependente_nome,
+      exists (
+        select 1
+        from public.vinculos v
+        where v.espaco_id = r.espaco_id
+          and v.pessoa_id = r.pessoa_id
+          and v.inicio_em <= ${hojeEspaco}::date
+          and (v.fim_em is null or v.fim_em > ${hojeEspaco}::date)
+      ) as ativo
+    from public.relacoes r
+    inner join public.pessoas p
+      on p.espaco_id = r.espaco_id
+     and p.id = r.pessoa_id
+    where r.espaco_id = ${espacoId}::uuid
+      and r.relacionada_id = any(array[${idsSql}]::uuid[])
+    order by ativo desc, p.nome asc, p.id asc
+  `)
+
+  for (const linha of res.rows) {
+    const lista = resultado.get(linha.responsavel_id) ?? []
+    lista.push({
+      id: linha.dependente_id,
+      nome: linha.dependente_nome,
+      ativo: Boolean(linha.ativo),
+    })
+    resultado.set(linha.responsavel_id, lista)
+  }
+
+  return resultado
+}

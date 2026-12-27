@@ -262,6 +262,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'POST /api/eventos/inscricoes/:id/confirmar': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/eventos/inscricoes/:id/cancelar': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/demo/eventos': { bloco: 'nucleo', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
+  'GET /api/atendimento/contatos': { bloco: 'nucleo', papelMinimo: 'dono' },
 }
 
 function classificacao(metodo: string, caminho: string, registro: Readonly<Record<string, unknown>> = CLASSIFICACAO_ROTAS): ClassificacaoRota | undefined {
