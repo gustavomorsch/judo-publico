@@ -118,12 +118,13 @@ export async function registrarGraduacaoLote(executar: ExecutorTransacaoNiveis, 
       for (const item of [...dados.itens].sort((a, b) => a.pessoaId.localeCompare(b.pessoaId))) {
         await travarPessoa(tx, contexto, item.pessoaId)
         if (!(await obter(executarTx, contexto, item.pessoaId)).ok) throw new FalhaLote(naoEncontrado)
-        const [atual] = await tx.select({ id: progressoes.id, concedidaEm: progressoes.concedidaEm, nivelId: progressoes.nivelId }).from(progressoes)
+        const [atual] = await tx.select({ id: progressoes.id, concedidaEm: progressoes.concedidaEm }).from(progressoes)
           .where(and(eq(progressoes.espacoId, contexto.espacoId), eq(progressoes.pessoaId, item.pessoaId)))
           .orderBy(desc(progressoes.concedidaEm), desc(progressoes.criadoEm), desc(progressoes.id)).limit(1)
         if ((atual?.id ?? null) !== item.progressaoAtualId) throw new FalhaLote(conflito('O histórico mudou. Recarregue antes de registrar novamente.'))
         if (atual && dados.concedidaEm < atual.concedidaEm) throw new FalhaLote(conflito('A data deve ser igual ou posterior à última graduação.'))
-        if (atual?.nivelId === item.nivelId) throw new FalhaLote(conflito('Escolha um nível diferente do atual.'))
+        // A última linha pode ser uma correção: o nível a comparar é o vigente (EVT.4).
+        if ((await nivelAtual(executarTx, contexto, item.pessoaId, { agora }))?.nivel.id === item.nivelId) throw new FalhaLote(conflito('Escolha um nível diferente do atual.'))
         const resultado = await registrarProgressao(executarTx, contexto, { pessoaId: item.pessoaId, nivelId: item.nivelId, concedidaEm: dados.concedidaEm, origem: 'exame' }, { agora })
         if (!resultado.ok) throw new FalhaLote(resultado)
         ids.push(resultado.dados.id)

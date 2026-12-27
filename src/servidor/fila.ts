@@ -76,6 +76,8 @@ interface DefinicaoTipoFila<TDados = unknown> {
     item: { id: string; criadoEm: string },
     dados: TDados,
     agora: Date,
+    // Memória do lote, para não repetir leituras iguais em cada item.
+    lote: Map<string, unknown>,
   ) => Promise<'aceito' | 'repetido'>
 }
 
@@ -300,6 +302,7 @@ export function criarRotasFila(dependencias: { executarTransacao: ExecutorTransa
       try {
         const resultados = await dependencias.executarTransacao(c.env, contexto, async (tx) => {
           const saida: ResultadoItemFilaServidor[] = []
+          const lote = new Map<string, unknown>()
 
           for (const item of loteValidado.data.itens) {
             const dadosValidados = definicao.esquemaDados.safeParse(item.dados)
@@ -315,7 +318,7 @@ export function criarRotasFila(dependencias: { executarTransacao: ExecutorTransa
 
             await tx.execute(sql`savepoint item_fila`)
             try {
-              const situacao = await definicao.gravar(tx, contexto, item, dadosValidados.data, agora)
+              const situacao = await definicao.gravar(tx, contexto, item, dadosValidados.data, agora, lote)
               await tx.execute(sql`release savepoint item_fila`)
               saida.push({ id: item.id, situacao })
             } catch (erro) {

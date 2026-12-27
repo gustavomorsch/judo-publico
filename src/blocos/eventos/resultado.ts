@@ -12,10 +12,12 @@ import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.t
 import {
   concederNivelDaAvaliacaoNoBanco,
   corrigirProgressaoNoBanco,
+  lerBaseDaAvaliacaoNoBanco,
   listarAlvosDaAvaliacaoNoBanco,
   listarNiveisDasProgressoesVigentesNoBanco,
   travarGraduacaoDaPessoaNoBanco,
   type AlvoAvaliacao,
+  type BaseAvaliacao,
 } from '../niveis/index.ts'
 import { blocoLigado, espacos, listarEventosDoAlvoNoBanco, papelAtendeMinimo, registrarEvento } from '../nucleo/index.ts'
 import { listarNomesPessoasNoBanco } from '../pessoas/index.ts'
@@ -80,6 +82,8 @@ export async function gravarResultadoFila(
   item: { id: string },
   dados: DadosResultadoEvento,
   agora: Date,
+  // Leituras iguais para o lote inteiro: catálogo de níveis e lista confirmada, por data da lista.
+  lote: Map<string, unknown> = new Map(),
 ): Promise<'aceito' | 'repetido'> {
   if (!papelAtendeMinimo(contexto.papel, 'dono')) {
     throw new RecusaItemFila('SEM_PERMISSAO', 'Somente o dono registra presença e resultado de eventos.')
@@ -143,7 +147,10 @@ export async function gravarResultadoFila(
   const correcaoId = anterior?.progressaoId ? await corrigirProgressaoNoBanco(tx, contexto, anterior.progressaoId, agora) : null
   let progressaoId: string | null = null
   if (dados.resultado === 'aprovado' && blocoLigado(linha, 'niveis')) {
-    const concedido = await concederNivelDaAvaliacaoNoBanco(tx, contexto, quem.pessoaId, datasDaAvaliacao(evento), agora)
+    const datas = datasDaAvaliacao(evento)
+    const base = (lote.get(datas.dataLista) as BaseAvaliacao | undefined) ?? (await lerBaseDaAvaliacaoNoBanco(tx, contexto, datas.dataLista))
+    lote.set(datas.dataLista, base)
+    const concedido = await concederNivelDaAvaliacaoNoBanco(tx, contexto, quem.pessoaId, datas, agora, base)
     if (!concedido.ok) throw new RecusaItemFila('NIVEL_RECUSADO', concedido.message)
     progressaoId = concedido.dados?.id ?? null
   }

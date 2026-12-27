@@ -67,8 +67,14 @@ export function criarRotasPresenca(dependencias: {
       const preparo = await prepararDia(executar, contexto, agora)
       const { listarEventosDoDia } = dependencias
       if (!listarEventosDoDia || !papelAtendeMinimo(contexto.papel, 'dono')) return c.json(preparo)
-      const eventos = await executar(contexto, (tx) => listarEventosDoDia(tx, contexto, preparo.dia, agora))
-      return c.json({ ...preparo, eventos })
+      try {
+        const eventos = await executar(contexto, (tx) => listarEventosDoDia(tx, contexto, preparo.dia, agora))
+        return c.json({ ...preparo, eventos })
+      } catch (erro) {
+        // Falha nos eventos não pode tirar do dono as listas de presença.
+        console.error(JSON.stringify({ rota: '/api/presencas/preparo-dia', parte: 'eventos', codigo: extrairCodigoErroBanco(erro), espacoId: contexto.espacoId, usuarioId: contexto.usuarioId }))
+        return c.json({ ...preparo, eventosIndisponiveis: true })
+      }
     } catch {
       return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível preparar o dia.' } }, 500)
     }

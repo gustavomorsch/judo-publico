@@ -1,4 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
+import type { NivelDto } from '../../lib/niveis.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { gerarId, registrarEvento } from '../nucleo/index.ts'
 import { listarProximosDaListaNoBanco } from './elegibilidade.ts'
@@ -21,6 +22,19 @@ export interface DatasAvaliacao {
   dataLista: string
 }
 
+// Catálogo e lista confirmada: iguais para todos de uma avaliação. Quem trata um lote lê uma vez só.
+export interface BaseAvaliacao {
+  catalogo: readonly NivelDto[]
+  daLista: ReadonlyMap<string, string>
+}
+
+export async function lerBaseDaAvaliacaoNoBanco(tx: TransacaoNodePg, contexto: ContextoSessao, dataLista: string): Promise<BaseAvaliacao> {
+  return {
+    catalogo: await listarNiveis((_ctx, fn) => fn(tx), contexto, { incluirInativos: true }),
+    daLista: await listarProximosDaListaNoBanco(tx, contexto.espacoId, dataLista),
+  }
+}
+
 /**
  * Nível em avaliação de cada pessoa: o que consta na lista confirmada e, sem ele, o próximo da ordem a partir do nível
  * que ela tinha antes do dia. Quem foi graduado por outro caminho no dia, ou depois, não sobe duas vezes.
@@ -30,6 +44,7 @@ export async function listarAlvosDaAvaliacaoNoBanco(
   contexto: ContextoSessao,
   pessoaIds: readonly string[],
   datas: DatasAvaliacao,
+  base?: BaseAvaliacao,
 ): Promise<Map<string, AlvoAvaliacao>> {
   if (pessoaIds.length === 0) return new Map()
   const { espacoId } = contexto
@@ -43,8 +58,7 @@ export async function listarAlvosDaAvaliacaoNoBanco(
     select alvo.id::text as pessoa_id, ${vigente(sql`and p.concedida_em < ${datas.data}::date`)} as antes, ${vigente()} as atual
     from unnest(${`{${pessoaIds.join(',')}}`}::uuid[]) as alvo(id)
   `)
-  const catalogo = await listarNiveis((_ctx, fn) => fn(tx), contexto, { incluirInativos: true })
-  const daLista = await listarProximosDaListaNoBanco(tx, espacoId, datas.dataLista)
+  const { catalogo, daLista } = base ?? (await lerBaseDaAvaliacaoNoBanco(tx, contexto, datas.dataLista))
   const porId = new Map(catalogo.map((nivel) => [nivel.id, nivel]))
   const ativos = catalogo.filter((nivel) => nivel.ativo)
   const umaEscala = new Set(ativos.map((nivel) => nivel.escala)).size === 1
@@ -75,8 +89,9 @@ export async function concederNivelDaAvaliacaoNoBanco(
   pessoaId: string,
   datas: DatasAvaliacao,
   agora: Date,
+  base?: BaseAvaliacao,
 ): Promise<ResultadoServicoNiveis<{ id: string } | null>> {
-  const alvo = (await listarAlvosDaAvaliacaoNoBanco(tx, contexto, [pessoaId], datas)).get(pessoaId)
+  const alvo = (await listarAlvosDaAvaliacaoNoBanco(tx, contexto, [pessoaId], datas, base)).get(pessoaId)
   if (alvo?.situacao !== 'novo' || !alvo.nivel) return { ok: true, dados: null }
   return registrarProgressao(
     (_ctx, fn) => fn(tx),

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PRESENCA_PIOR_CASO } from '../../tests/fixtures/eventos.pior-caso'
 import type { PresencaEventoDto } from '@/lib/eventos'
-import { AVISO_BAIXAR_DIA, diaNoFuso } from '@/lib/preparo-dia'
+import { AVISO_BAIXAR_DIA, AVISO_EVENTOS_INDISPONIVEIS, diaNoFuso } from '@/lib/preparo-dia'
 import type { EspacoUsuario } from './espacos-api'
 import TelaEventoPresenca from './evento-presenca'
 import {
@@ -138,6 +138,44 @@ describe('Presença e resultado no dia do evento (EVT.4)', () => {
     window.dispatchEvent(new Event('online'))
     await waitFor(async () => expect(await obterArmazenamentoFila().listarTodosItens()).toEqual([]))
     expect(enviados.flat().map((item) => item.id)).toEqual([guardado!.id])
+  })
+
+  it('depois de enviar, se o sinal cair de novo, a marcação continua na lista guardada', async () => {
+    await guardarDia()
+    const primeira = montar()
+    await screen.findByText('3 de 8 marcados')
+    tocar('Ana Exemplo', 'Aprovado')
+    // O sinal cai logo depois do envio: a releitura com rede não chega a acontecer.
+    responderFila = (itens) => { conectado = false; return itens.map(({ id }) => ({ id, situacao: 'aceito' })) }
+    salvar()
+    expect(await screen.findByText('1 marcação salva.')).toBeVisible()
+    expect(await obterArmazenamentoFila().listarTodosItens()).toEqual([])
+    expect(await screen.findByText('4 de 8 marcados')).toBeVisible()
+    primeira.unmount()
+    montar()
+    await screen.findByText('4 de 8 marcados')
+    expect(marcada('Ana Exemplo')).toEqual(['Aprovado'])
+  })
+
+  it('a leitura com rede atualiza a lista guardada, sem guardar evento que não estava nela', async () => {
+    await guardarDia()
+    presenca.inscritos[0] = { ...presenca.inscritos[0]!, situacao: 'ausente', marcadoEm: '2026-12-15T13:30:00.000Z' }
+    montar()
+    await screen.findByText('4 de 8 marcados')
+    const guardado = async () => (await obterArmazenamentoFila().lerDia('u', DONO.id))!.eventos!
+    expect((await guardado())[0]!.inscritos[0]).toMatchObject({ situacao: 'ausente' })
+    cleanup()
+    await salvarDiaLocal(DONO.id, 'u', { usuarioId: 'u', espacoId: DONO.id, dia: diaNoFuso(FUSO), fuso: FUSO, listas: [], eventos: [] })
+    montar()
+    await screen.findByText('4 de 8 marcados')
+    expect(await guardado()).toEqual([])
+  })
+
+  it('sem rede, diz quando foram os eventos que não carregaram', async () => {
+    await salvarDiaLocal(DONO.id, 'u', { usuarioId: 'u', espacoId: DONO.id, dia: diaNoFuso(FUSO), fuso: FUSO, listas: [], eventosIndisponiveis: true })
+    conectado = false
+    montar()
+    expect(await screen.findByRole('alert')).toHaveTextContent(AVISO_EVENTOS_INDISPONIVEIS)
   })
 
   it('sem rede e sem lista guardada, orienta a baixar; sair ou trocar de espaço apaga a lista', async () => {

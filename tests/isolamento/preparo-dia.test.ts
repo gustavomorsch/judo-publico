@@ -96,3 +96,20 @@ it('EVT.4: os eventos do dia vão só para dono e operador do espaço, e a equip
   expect(await nomes({ usuarioId: D.donoB, espacoId: D.espacoB, papel: 'dono' })).not.toContain('Exame de hoje')
   expect(await nomes({ usuarioId: D.membroAmbos, espacoId: D.espacoB, papel: 'rahz' })).not.toContain('Exame de hoje')
 })
+it('EVT.4: se a leitura dos eventos falhar, o dono ainda recebe as listas, com o aviso e sem dado pessoal no log', async () => {
+  await preparar()
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const app = new Hono<{ Variables: { contexto: ContextoSessao } }>()
+  app.use('*', async (c, next) => { c.set('contexto', { usuarioId: D.donoA, espacoId: D.espacoA, papel: 'dono' }); await next() })
+  app.route('/', criarRotasPresenca({ executarTransacaoLeitura: async (_env, ctx, fn) => comTransacaoLeituraNoBanco(banco.db, ctx, tx => fn(tx as unknown as TransacaoNodePg)), agora: () => agora, listarEventosDoDia: async () => { throw new Error('Falha com Maria de Teste') } }))
+  try {
+    const res = await app.request('/preparo-dia')
+    expect(res.status).toBe(200)
+    const corpo = await res.json()
+    expect(corpo.listas.length).toBeGreaterThan(1)
+    expect(corpo.eventosIndisponiveis).toBe(true)
+    expect(corpo).not.toHaveProperty('eventos')
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(String(log.mock.calls[0])).not.toContain('Maria')
+  } finally { log.mockRestore() }
+})

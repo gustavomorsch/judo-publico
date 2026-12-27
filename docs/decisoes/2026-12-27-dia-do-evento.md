@@ -2,7 +2,7 @@
 
 - **Data:** 2026-12-27
 - **Card:** EVT.4, blocos `eventos`, `niveis` e `presenca`
-- **Status:** Implementado sobre `609edfc` (VND.1, que inclui o EVT.2). Aguarda revisão independente
+- **Status:** Implementado sobre `609edfc` (VND.1, que inclui o EVT.2). Primeira revisão no `d10401d`, com um achado obrigatório, corrigido no commit seguinte. Aguarda a revisão da diferença
 - **Superfície sensível:** progressões (histórico de nível), fila sem sinal, dados de criança guardados no celular
 - **Migration:** nenhuma
 - **Relacionadas:** EVT.1 (`2026-12-26-eventos-e-inscricoes.md`), EVT.2 (`2026-12-26-tela-de-eventos.md`), NIV.3 (`2026-12-26-criterios-do-exame.md`), VND.1 (`2026-12-26-interessados-e-experimental.md`)
@@ -38,7 +38,7 @@ O card lista o EVT.3 (inscrição pelo link) como dependência. Ele não existe 
 | Já recebeu a faixa, ou uma acima, por outro caminho | Grava só o resultado. Não sobe duas vezes |
 | Bloco de níveis desligado | Grava só o resultado |
 
-**Correção.** Quando "aprovado" vira outra coisa, só a progressão criada por aquela marcação é corrigida, com uma linha `correcao` ligada a ela. Nada é apagado. Progressão posterior feita por outro caminho fica como está. Se a ficha já tinha desfeito a progressão, não corrige de novo. Aprovar outra vez cria outra progressão.
+**Correção.** Quando "aprovado" vira outra coisa, só a progressão criada por aquela marcação é corrigida, com uma linha `correcao` ligada a ela. Nada é apagado. Progressão posterior feita por outro caminho fica como está. Se a ficha já tinha desfeito a progressão, não corrige de novo. Aprovar outra vez cria outra progressão. Quem não tinha faixa e teve a aprovação corrigida pode receber a primeira pela tela de graduação: `registrarGraduacaoLote` passou a comparar com a faixa vigente, e não com a última linha do histórico, que pode ser uma correção.
 
 **Quando dá para marcar.** A partir do dia do evento, no fuso do espaço e pelo relógio do servidor. Antes disso é quase sempre engano, e a progressão ficaria com data futura. Corrigir não tem prazo: só o dono grava, e a correção fica no histórico.
 
@@ -46,22 +46,25 @@ O card lista o EVT.3 (inscrição pelo link) como dependência. Ele não existe 
 
 **Efeitos no EVT.2.** Quem veio ou faltou continua contado em confirmados, sem pendência, e não pode mais cancelar. Desfazer o recebimento da taxa depois da presença reabre a taxa, mas mantém presença, resultado e faixa.
 
-**No celular.** O preparo do dia leva, só para o dono, os eventos de hoje com nome, situação, resultado e faixa em avaliação. Sai do aparelho na virada do dia, na troca de espaço e na saída, junto com as listas da chamada.
+**No celular.** O preparo do dia leva, só para o dono, os eventos de hoje com nome, situação, resultado e faixa em avaliação. Sai do aparelho na virada do dia, na troca de espaço e na saída, junto com as listas da chamada. A marcação salva também entra na lista guardada, para continuar visível se o sinal cair depois do envio.
+
+**Falha ao baixar os eventos.** As listas da chamada chegam assim mesmo, e o Hoje avisa que os eventos não carregaram. Se o celular já tinha os eventos do dia, eles continuam disponíveis.
 
 **Leitura do nível.** A lista de presença e o preparo do dia mostravam a faixa de uma progressão corrigida. Passaram a ignorar correções, como a ficha já fazia. Sem isso, a correção deste card apareceria errada na chamada.
 
 ## 4. Decisões para o Gustavo
 
-- **A. Quem marca.** A regra não estava definida. Ficou a mais restrita: só o dono (e o operador Rahz). A equipe não tem permissão para registrar progressão na RLS. Se o titular da turma puder marcar os alunos dele, é outro card, com mudança de RLS.
-- **B. Falta em evento pago.** Quem faltou não gera aviso de devolução nem pode ser cancelado depois. Se houver devolução nesse caso, ela precisa ser combinada fora do sistema por enquanto.
-- **C. "Veio, sem resultado".** Foi incluído para a presença poder ser marcada antes do resultado.
+- **A. Quem marca.** O card fala em professor, mas só o dono e a Rahz marcam. A equipe não tem permissão na RLS para registrar progressão, e a regra não estava definida: ficou a mais restrita. Liberar para o titular das turmas é outro card, com mudança de RLS.
+- **B. Quem pagou e faltou.** Não gera aviso de devolução e não pode ser cancelado depois da falta. Se houver devolução nesse caso, por enquanto ela é combinada fora do sistema.
+- **C. Opção "Veio, sem resultado".** Não estava no card. Permite marcar a presença antes de decidir o resultado.
 
 ## 5. Limitações
 
 - Sem internet, só abre evento de hoje e com o bloco de presença ligado. Corrigir em outro dia exige internet.
 - Não há "desmarcar": depois de marcada, a pessoa só muda para outra opção.
 - Quando a pessoa não tinha faixa e a aprovação é corrigida, ela volta a ficar sem faixa, mas a linha de correção na ficha cita a faixa corrigida: a coluna é obrigatória.
-- Cada marcação faz cerca de 7 a 11 consultas, parecido com a graduação em lote. O tempo de CPU no Worker real não foi medido.
+- Um lote de 50 aprovados faz 605 consultas, cerca de 12 por pessoa (eram 703 antes de ler o catálogo de faixas e a lista confirmada uma vez por lote). A graduação em lote faz 354 para 50 pessoas. A diferença vem do savepoint de cada item, da leitura das marcações e da gravação da inscrição e do histórico. O tempo de CPU no Worker real não foi medido.
+- Se uma marcação for recusada e o sinal cair antes da releitura, a lista guardada mostra a escolha recusada até a próxima leitura com internet. O aviso da recusa, com o nome, aparece junto.
 - O PGlite tem uma conexão só: a trava por pessoa não foi provada com duas conexões simultâneas.
 
 ## 6. Como testar

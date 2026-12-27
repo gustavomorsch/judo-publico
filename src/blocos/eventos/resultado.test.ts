@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { idNivelDemo } from '../../../scripts/seed/niveis.ts'
 import { DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
 import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts'
@@ -13,6 +13,7 @@ import { cobrancaItens, criarOferta, desfazerRecebimento, registrarRecebimento }
 import { nivelAtual, niveis, progressoes, registrarProgressao } from '../niveis/index.ts'
 import { eventos, gerarId } from '../nucleo/index.ts'
 import { pessoas, vinculos } from '../pessoas/index.ts'
+import { obterListaPresencaCompromisso } from '../presenca/index.ts'
 import {
   cancelarInscricao,
   confirmarInscricao,
@@ -72,6 +73,24 @@ const confirmado = async (nivelInicial?: number, evento?: { id: string }, nome?:
   const { id } = dadosDe(await inscrever(executar, donoA, eventoId, { pessoaId }, AGORA))
   dadosDe(await confirmarInscricao(executar, donoA, id))
   return { id, pessoaId, eventoId }
+}
+
+// Anota o texto de cada consulta feita dentro de transação.
+function contarConsultas() {
+  const consultas: string[] = []
+  const original = banco.pglite.transaction.bind(banco.pglite)
+  const espiao = vi.spyOn(banco.pglite, 'transaction').mockImplementation(((fn: (tx: object) => Promise<unknown>) =>
+    original((tx) => fn(new Proxy(tx, {
+      get(alvo, chave) {
+        const valor = Reflect.get(alvo, chave) as unknown
+        if (typeof valor !== 'function') return valor
+        return (...args: unknown[]) => {
+          if (chave === 'query') consultas.push(String(args[0]))
+          return (valor as (...a: unknown[]) => unknown).apply(alvo, args)
+        }
+      },
+    })))) as never)
+  return { consultas, restaurar: () => espiao.mockRestore() }
 }
 
 type Escolha = 'aprovado' | 'nao_aprovado' | 'veio' | 'ausente'
@@ -393,6 +412,21 @@ describe('fila: reenvio e ordem trocada (EVT.4)', () => {
   })
 })
 
+describe('leituras do lote (EVT.4)', () => {
+  it('lê o catálogo de níveis e a lista confirmada uma vez, não uma por pessoa', async () => {
+    const evento = await novoEvento()
+    const alvos = [await confirmado(2, evento), await confirmado(4, evento), await confirmado(undefined, evento)]
+    const { consultas, restaurar } = contarConsultas()
+    try {
+      const { resultados } = await enviar(alvos.map((alvo) => item(alvo.id, 'aprovado', '2026-12-12T14:00:00.000Z')))
+      expect(resultados.map((r) => r.situacao)).toEqual(['aceito', 'aceito', 'aceito'])
+    } finally { restaurar() }
+    expect(consultas.filter((texto) => texto.includes('public.listas_elegibilidade'))).toHaveLength(1)
+    expect(consultas.filter((texto) => /from "niveis" where .* order by/.test(texto))).toHaveLength(1)
+    expect(await Promise.all(alvos.map((alvo) => nivelDe(alvo.pessoaId)))).toEqual([nivel(3), nivel(5), nivel(0)])
+  })
+})
+
 describe('correção depois de aprovar (EVT.4)', () => {
   it.each(['nao_aprovado', 'ausente', 'veio'] as const)('aprovado que vira %s volta ao nível anterior, com a correção no histórico', async (escolha) => {
     const alvo = await confirmado(2)
@@ -439,18 +473,25 @@ describe('correção depois de aprovar (EVT.4)', () => {
     expect((await progressoesDe(alvo.pessoaId)).filter((p) => p.origem === 'correcao')).toHaveLength(1)
   })
 
-  it('quem não tinha nível volta a ficar sem, também na lista de presença do dia', async () => {
+  it('quem não tinha nível volta a ficar sem, também na chamada e no preparo do dia', async () => {
     const alvo = await confirmado()
     await marcar(alvo.id, 'aprovado')
     const naChamada = async () =>
       (await prepararDia(executar, donoA, NO_DIA)).listas.flatMap((l) => l.pessoas).filter((p) => p.pessoaId === alvo.pessoaId).map((p) => p.nivel?.id ?? null)
+    const compromissoId = gerarId()
+    const naLista = async () => {
+      const chamada = dadosDe(await obterListaPresencaCompromisso(executar, donoA, compromissoId, { agora: () => NO_DIA }))
+      return chamada.pessoas.find((p) => p.pessoaId === alvo.pessoaId)!.nivel?.id ?? null
+    }
     await banco.db.execute(sql`
       insert into public.compromissos (id, espaco_id, grupo_id, local_id, dia, hora_inicio, duracao_min, tipo, situacao)
-      values (${gerarId()}::uuid, ${donoA.espacoId}::uuid, ${DEMO_IDS.grupoA}::uuid, ${DEMO_IDS.localA}::uuid, ${DIA}::date, '06:15', 30, 'extra', 'prevista')`)
+      values (${compromissoId}::uuid, ${donoA.espacoId}::uuid, ${DEMO_IDS.grupoA}::uuid, ${DEMO_IDS.localA}::uuid, ${DIA}::date, '06:15', 30, 'extra', 'prevista')`)
     expect(new Set(await naChamada())).toEqual(new Set([nivel(0)]))
+    expect(await naLista()).toBe(nivel(0))
     await marcar(alvo.id, 'nao_aprovado', '2026-12-12T14:30:00.000Z')
     expect(await nivelDe(alvo.pessoaId)).toBeNull()
     expect(new Set(await naChamada())).toEqual(new Set([null]))
+    expect(await naLista()).toBeNull()
   })
 })
 

@@ -8,7 +8,7 @@ import { formatarDataIsoBr } from '@/lib/dinheiro'
 import { TIPO_FILA_RESULTADO_EVENTO, type InscritoPresencaDto, type PresencaEventoDto } from '@/lib/eventos'
 import { flexaoGenero } from '@/lib/implantacao'
 import type { EspacoUsuario } from './espacos-api'
-import { buscarPresencaEvento, chaveEventos, chavePresencaEvento } from './eventos-api'
+import { atualizarPresencaLocal, buscarPresencaEvento, chaveEventos, chavePresencaEvento } from './eventos-api'
 import type { ItemFilaLocal } from './fila/banco'
 import type { ValorContextoFila } from './fila/contexto-fila'
 import { useTermos } from './use-termos'
@@ -149,6 +149,11 @@ export default function TelaEventoPresenca({ espaco, id, fila }: { espaco: Espac
       const criados = await adicionarEmLote(TIPO_FILA_RESULTADO_EVENTO, itens)
       if (criados.length === 0) throw new Error('Fila indisponível.')
       setNomesMarcados((nomes) => ({ ...nomes, ...Object.fromEntries(mudaram.map((inscrito) => [inscrito.inscricaoId, inscrito.nome])) }))
+      const porInscricao = new Map(itens.map((item) => [item.inscricaoId, item]))
+      await atualizarPresencaLocal(espaco.id, id, (guardado) => ({
+        ...guardado,
+        inscritos: guardado.inscritos.map((inscrito) => ({ ...inscrito, ...porInscricao.get(inscrito.inscricaoId) })),
+      }))
       // Daqui em diante a marcação está guardada no celular: o rascunho já cumpriu o papel dele.
       setRascunho({})
 
