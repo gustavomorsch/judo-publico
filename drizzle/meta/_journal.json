@@ -1051,6 +1051,27 @@
       "when": 1798337507542,
       "tag": "0149_rls_envio_pela_api_com4",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1798338385147,
+      "tag": "0150_aprovacao_receitas",
+      "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1798342769202,
+      "tag": "0151_contatos_recebidos",
+      "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1798342772071,
+      "tag": "0152_rls_atendimento_atd1",
+      "breakpoints": true
     }
   ]
 }

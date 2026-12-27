@@ -59,6 +59,10 @@ export function textoSituacaoExecucao(codigo: string): string {
 
 export function textoMotivoExecucao(codigo: string): string {
   switch (codigo) {
+    case 'SEM_APROVACAO': return 'Sem aprovação'
+    case 'DESCARTADA': return 'Descartada pelo responsável pela aprovação'
+    case 'APROVADA': return 'Aprovada, aguardando preparação'
+    case 'PREVIA_ALTERADA': return 'Os dados mudaram. Confira a prévia novamente'
     case 'NAO_ELEGIVEL': return 'As condições da receita não foram atendidas'
     case 'FALTAS_INSUFICIENTES': return 'Ainda não atingiu o número de faltas configurado'
     case 'RECEITA_DESLIGADA': return 'A receita foi desligada'

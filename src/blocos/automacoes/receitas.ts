@@ -1,5 +1,6 @@
 import { and, eq, inArray, notExists, sql, type SQL } from 'drizzle-orm'
 import { esquemaParametrosReceita, parametrosAtuaisReceita, type CampoParametroReceita } from '../../lib/receitas.ts'
+import type { PreviaReceita } from '../../lib/aprovacoes.ts'
 import type { BlocoId } from '../../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import {
@@ -22,6 +23,7 @@ import { execucoes, receitas, type ModoReceita, type Receita, type SituacaoExecu
 export const TIPO_TAREFA_DESPACHAR_RECEITAS = 'automacoes.despachar_receitas'
 export const TIPO_TAREFA_EXECUTAR_RECEITA = 'automacoes.executar_receita'
 export const LIMITE_EXECUCOES_POR_DESPACHO = 50
+export const TIPO_TAREFA_EXPIRAR_APROVACAO = 'automacoes.expirar_aprovacao'
 
 export interface ContextoReceita {
   tx: TransacaoNodePg
@@ -33,9 +35,17 @@ export interface ContextoReceita {
 
 export interface ContextoExecucaoReceita extends ContextoReceita {
   execucaoId: string
+  sistema?: boolean
+  previaAprovada?: PreviaDefinicaoReceita
   gatilhoId: string
   // Vazio quando o gatilho é horário; nesse caso o alvo é o gatilhoId.
   evento: Evento | null
+}
+
+export interface PreviaDefinicaoReceita extends PreviaReceita {
+  destinatarioId: string
+  // Somente para a revisão. Não sai na API nem é persistido.
+  destino: string
 }
 
 export interface DefinicaoReceita {
@@ -50,12 +60,14 @@ export interface DefinicaoReceita {
   condicao?: (ctx: ContextoExecucaoReceita) => Promise<string | null> | string | null
   // Espera até a hora cheia informada, tantos dias depois do acontecimento, no fuso do espaço.
   espera?: { dias: number; hora: number }
+  // Somente leitura. Usa os mesmos dados da ação, sem preparar nem persistir a mensagem.
+  previa?: (ctx: ContextoExecucaoReceita) => Promise<PreviaDefinicaoReceita>
   // Só grava no banco, pela porta de outro bloco. Saída para fora é outra tarefa, com chave própria.
   // O retorno guarda apenas IDs e códigos.
   acao: (ctx: ContextoExecucaoReceita) => Promise<Record<string, string>>
 }
 
-function validarParametros(definicao: DefinicaoReceita, parametros: Record<string, unknown>): Record<string, unknown> {
+export function validarParametros(definicao: DefinicaoReceita, parametros: Record<string, unknown>): Record<string, unknown> {
   if (!definicao.camposParametros) return parametros
   const validacao = esquemaParametrosReceita(definicao.camposParametros).safeParse(parametrosAtuaisReceita(definicao.camposParametros, parametros))
   if (!validacao.success) throw new ErroTarefaCodigo('PARAMETROS_RECEITA_INVALIDOS')
@@ -226,6 +238,17 @@ async function enfileirarRepeticaoDaReceita(ctx: ContextoReceita, chave: string,
   }, agora)
 }
 
+async function expirarPendentesNoBanco(tx: TransacaoNodePg, espacoId: string, agora: Date): Promise<void> {
+  // Também recupera pendências antigas sem tarefa de vencimento. Não adquire trava de receita depois daqui.
+  await tx.execute(sql`update public.execucoes set situacao = 'cancelada', resultado = '{"motivo":"SEM_APROVACAO"}'::jsonb,
+    concluida_em = aguardando_desde + interval '48 hours'
+    where espaco_id = ${espacoId}::uuid and id in (
+      select id from public.execucoes where espaco_id = ${espacoId}::uuid and situacao = 'aguardando_aprovacao'
+        and aguardando_desde <= ${agora.toISOString()}::timestamptz - interval '48 hours'
+      order by aguardando_desde, id limit 50 for update skip locked
+    ) and situacao = 'aguardando_aprovacao'`)
+}
+
 export async function despacharReceitasNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,
@@ -234,14 +257,14 @@ export async function despacharReceitasNoBanco(
   // Na repetição de uma receita só, o erro sobe para a tarefa dela falhar e ser tentada de novo.
   repeticao = false,
 ): Promise<{ criadas: number }> {
-  if (definicoes.length === 0) return { criadas: 0 }
+  if (definicoes.length === 0) { await expirarPendentesNoBanco(tx, espacoId, agora); return { criadas: 0 } }
   // A trava faz um segundo despachante esperar o primeiro; a UNIQUE continua sendo a garantia final.
   const ligadas = await tx.select().from(receitas).where(and(
     eq(receitas.espacoId, espacoId),
     eq(receitas.ligada, true),
     inArray(receitas.chave, definicoes.map((definicao) => definicao.chave)),
   )).orderBy(receitas.chave).for('update')
-  if (ligadas.length === 0) return { criadas: 0 }
+  if (ligadas.length === 0) { await expirarPendentesNoBanco(tx, espacoId, agora); return { criadas: 0 } }
 
   const { fuso, blocosLigados } = await lerConfiguracaoEspacoNoBanco(tx, espacoId)
   // O começo muda a cada hora para uma receita movimentada não deixar as outras sem vez.
@@ -267,6 +290,7 @@ export async function despacharReceitasNoBanco(
       await enfileirarRepeticaoDaReceita(ctx, receita.chave, erro)
     }
   }
+  await expirarPendentesNoBanco(tx, espacoId, agora)
   return { criadas }
 }
 
@@ -277,6 +301,12 @@ export async function executarReceitaNoBanco(
   definicoes: readonly DefinicaoReceita[],
   agora: Date,
 ): Promise<void> {
+  // Mesma ordem de travas da decisão e do desligamento, para não formar ciclo.
+  const [referencia] = await tx.select({ receitaId: execucoes.receitaId }).from(execucoes)
+    .where(and(eq(execucoes.espacoId, espacoId), eq(execucoes.id, execucaoId)))
+  if (!referencia) return
+  const [receita] = await tx.select().from(receitas)
+    .where(and(eq(receitas.espacoId, espacoId), eq(receitas.id, referencia.receitaId))).for('update')
   const daExecucao = and(eq(execucoes.espacoId, espacoId), eq(execucoes.id, execucaoId))
   const [execucao] = await tx.select().from(execucoes).where(daExecucao).for('update')
   // Apagada a pedido do titular, ou já concluída por outra tentativa.
@@ -287,11 +317,12 @@ export async function executarReceitaNoBanco(
       situacao,
       resultado: conferirResultado(resultado),
       concluidaEm: situacao === 'aguardando_aprovacao' ? null : agora,
+      ...(situacao === 'aguardando_aprovacao' ? {
+        aguardandoDesde: execucao.aguardandoDesde ?? agora, aprovacaoId: null, previaAprovada: null,
+      } : {}),
     }).where(daExecucao)
   }
 
-  const [receita] = await tx.select().from(receitas)
-    .where(and(eq(receitas.espacoId, espacoId), eq(receitas.id, execucao.receitaId)))
   // Desligar cancela o que estava agendado, mesmo que a receita seja religada antes da hora.
   if (!receita?.ligada || !receita.ligadaEm || execucao.criadoEm < receita.ligadaEm) {
     return concluir('cancelada', { motivo: 'RECEITA_DESLIGADA' })
@@ -313,13 +344,40 @@ export async function executarReceitaNoBanco(
   }
   const ctx: ContextoExecucaoReceita = {
     tx, espacoId, fuso, agora, parametros: validarParametros(definicao, receita.parametros),
-    execucaoId, gatilhoId: execucao.gatilhoId, evento,
+    execucaoId, gatilhoId: execucao.gatilhoId, evento, sistema: true,
   }
   const motivo = (await definicao.condicao?.(ctx)) ?? null
   if (motivo !== null) return concluir('ignorada', { motivo })
-  // Aprovar e recusar ficam para a AUT.4: aqui a execução só para e espera.
-  if (receita.modo !== 'automatico') return concluir('aguardando_aprovacao', {})
-  await concluir('executada', await definicao.acao(ctx))
+  const esperarAprovacao = async (motivo?: string) => {
+    const desde = execucao.aguardandoDesde ?? agora
+    if (desde.getTime() + 48 * 3_600_000 <= agora.getTime()) {
+      return concluir('cancelada', { motivo: 'SEM_APROVACAO' })
+    }
+    await concluir('aguardando_aprovacao', motivo ? { motivo } : {})
+    await enfileirarTarefaNoBanco(tx, espacoId, {
+      tipo: TIPO_TAREFA_EXPIRAR_APROVACAO,
+      chaveIdempotencia: `${TIPO_TAREFA_EXPIRAR_APROVACAO}:${execucaoId}`,
+      dados: { execucaoId }, proximaTentativaEm: new Date(desde.getTime() + 48 * 3_600_000),
+    }, agora)
+  }
+  if (execucao.aprovacaoId) {
+    // Aprovação autoriza somente a prévia vista. Alterações exigem nova decisão, mesmo em automático.
+    const previa = await definicao.previa?.(ctx)
+    if (!previa || await revisaoPreviaReceita(definicao, ctx, receita, previa) !== execucao.previaAprovada) {
+      return esperarAprovacao('PREVIA_ALTERADA')
+    }
+    ctx.previaAprovada = previa
+  } else if (receita.modo !== 'automatico' || execucao.aguardandoDesde) {
+    return esperarAprovacao()
+  }
+  try {
+    const resultado = await tx.transaction((subTx) => definicao.acao({ ...ctx, tx: subTx }))
+    await concluir('executada', resultado)
+  } catch (erro) {
+    // A porta de preparação também confere o texto e o destino efetivamente preparados.
+    if (ctx.previaAprovada && sanitizarCodigoErroTarefa(erro) === 'PREVIA_ALTERADA') return esperarAprovacao('PREVIA_ALTERADA')
+    throw erro
+  }
 }
 
 export const rotinaDespacharReceitas: RotinaAgendada = {
@@ -344,6 +402,13 @@ export function criarExecutoresReceitas(
         ? despacharReceitasNoBanco(tx, tarefa.espacoId, definicoes.filter((item) => item.chave === chave), agora, true)
         : despacharReceitasNoBanco(tx, tarefa.espacoId, definicoes, agora))
     },
+    [TIPO_TAREFA_EXPIRAR_APROVACAO]: async ({ tx, tarefa, agora }) => {
+      const id = tarefa.dados.execucaoId
+      if (typeof id !== 'string' || !PADRAO_UUID.test(id)) throw new ErroTarefaCodigo('DADOS_TAREFA_INVALIDOS')
+      await tx.update(execucoes).set({ situacao: 'cancelada', resultado: { motivo: 'SEM_APROVACAO' }, concluidaEm: sql`${execucoes.aguardandoDesde} + interval '48 hours'` })
+        .where(and(eq(execucoes.espacoId, tarefa.espacoId), eq(execucoes.id, id), eq(execucoes.situacao, 'aguardando_aprovacao'),
+          sql`${execucoes.aguardandoDesde} <= ${agora.toISOString()}::timestamptz - interval '48 hours'`))
+    },
     [TIPO_TAREFA_EXECUTAR_RECEITA]: async ({ tx, tarefa, agora }) => {
       const execucaoId = tarefa.dados.execucaoId
       if (typeof execucaoId !== 'string' || !PADRAO_UUID.test(execucaoId)) {
@@ -366,4 +431,17 @@ export async function definirReceitaNoBanco(
     .onConflictDoUpdate({ target: [receitas.espacoId, receitas.chave], set: { ligada, modo } })
     .returning()
   return receita!
+}
+
+// A revisão não persiste conteúdo pessoal. Inclui os ajustes, destinatário e texto atuais.
+export async function revisaoPreviaReceita(
+  definicao: DefinicaoReceita, ctx: ContextoExecucaoReceita, receita: Receita, previa?: PreviaDefinicaoReceita,
+): Promise<string> {
+  const atual = previa ?? await definicao.previa!(ctx)
+  const bytes = new TextEncoder().encode(JSON.stringify({
+    destinatario: atual.destinatario, texto: atual.texto, destinatarioId: atual.destinatarioId, destino: atual.destino,
+    parametros: ctx.parametros, atualizadaEm: receita.atualizadoEm.toISOString(),
+  }))
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }

@@ -32,6 +32,7 @@ type RotaBloco = {
     | 'configuracoes-seguranca'
     | 'configuracoes-automacoes'
     | 'registro-automacoes'
+    | 'aprovar'
     | 'acessos-rahz'
     | 'implantacao'
     | 'niveis'
@@ -75,6 +76,7 @@ export const REGISTRO_BLOCOS = {
     { caminho: '/configuracoes/mensagens', label: 'Configurações > Mensagens', papelMinimo: 'dono', tela: 'configuracoes-mensagens' },
     { caminho: '/configuracoes/seguranca', label: 'Configurações > Segurança', papelMinimo: 'dono', tela: 'configuracoes-seguranca' },
     { caminho: '/configuracoes/automacoes', label: 'Configurações > Automações', papelMinimo: 'dono', tela: 'configuracoes-automacoes' },
+    { caminho: '/aprovar', label: 'Aprovar', papelMinimo: 'dono', tela: 'aprovar' },
     { caminho: '/configuracoes/automacoes/registro', label: 'Configurações > Automações > Registro', papelMinimo: 'dono', tela: 'registro-automacoes' },
     { caminho: '/configuracoes/acessos-rahz', label: 'Configurações > Acessos da Rahz', papelMinimo: 'dono', tela: 'acessos-rahz' },
     { caminho: '/nucleo/blocos', label: 'Blocos do espaço', papelMinimo: 'rahz', tela: 'controle-blocos' },

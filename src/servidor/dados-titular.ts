@@ -10,6 +10,7 @@ import { dadosDaPessoa as dadosComunicacao, apagarDadosDaPessoa as apagarComunic
 import { dadosDaPessoa as dadosRetencao, apagarDadosDaPessoa as apagarRetencao } from '../blocos/retencao/index.ts'
 import { dadosDaPessoa as dadosReputacao, apagarDadosDaPessoa as apagarReputacao } from '../blocos/reputacao/index.ts'
 import { dadosDaPessoa as dadosEventos, apagarDadosDaPessoa as apagarEventos, impedimentoDaExclusao } from '../blocos/eventos/index.ts'
+import { dadosDaPessoa as dadosAtendimento, apagarDadosDaPessoa as apagarAtendimento } from '../blocos/atendimento/index.ts'
 import type { ColecoesTitular, ExportacaoTitular, PreviaTitular } from '../lib/dados-titular.ts'
 import type { BlocoId } from '../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from './transacao.ts'
@@ -26,6 +27,7 @@ const BLOCOS_TITULAR = {
   equipe: { dadosDaPessoa: dadosEquipe, apagarDadosDaPessoa: apagarEquipe },
   dinheiro: { dadosDaPessoa: dadosDinheiro, apagarDadosDaPessoa: apagarDinheiro },
   eventos: { dadosDaPessoa: dadosEventos, apagarDadosDaPessoa: apagarEventos },
+  atendimento: { dadosDaPessoa: dadosAtendimento, apagarDadosDaPessoa: apagarAtendimento },
   pessoas: { dadosDaPessoa: dadosPessoas, apagarDadosDaPessoa: apagarPessoas },
 } as const
 export class ErroPedidoTitular extends Error {
@@ -57,7 +59,7 @@ export async function exportarTitular(tx: TransacaoNodePg, contexto: ContextoSes
       for (const [tipo, linhas] of Object.entries(dados)) resumo[tipo] = linhas.length
       continue
     }
-    const blocoDono = nome === 'comunicacao' || nome === 'reputacao' || nome === 'eventos' ? 'nucleo' : nome
+    const blocoDono = nome === 'comunicacao' || nome === 'reputacao' || nome === 'eventos' || nome === 'atendimento' ? 'nucleo' : nome
     if (!ligados.includes(blocoDono as BlocoId)) continue
     const dados = await bloco.dadosDaPessoa(tx, contexto, pessoaId)
     blocos[nome] = dados

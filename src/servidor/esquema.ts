@@ -60,3 +60,4 @@ import { criarTabelaAvaliacoes, criarTabelaPedidosAvaliacao } from '../blocos/re
 export const pedidosAvaliacao = criarTabelaPedidosAvaliacao(linksAcesso)
 export const avaliacoes = criarTabelaAvaliacoes(pedidosAvaliacao)
 export { eventosEspaco, inscricoes } from '../blocos/eventos/index.ts'
+export { contatosRecebidos } from '../blocos/atendimento/index.ts'
