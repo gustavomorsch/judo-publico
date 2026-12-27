@@ -77,6 +77,7 @@ export {
   type OpcoesOrigemWebhookPagamento,
 } from './pagamento/webhook.ts'
 export type { BuscarGraph } from './whatsapp/graph.ts'
+export { abrirEnvioWhatsappNoBanco } from './whatsapp/envio.ts'
 export { criarRotasConexoesRahz } from './whatsapp/rotas.ts'
 export { criarExecutoresWhatsapp, TIPO_TAREFA_MENSAGEM_TESTE } from './whatsapp/servico.ts'
 export {

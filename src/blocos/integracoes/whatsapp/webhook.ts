@@ -45,6 +45,8 @@ const esquemaMensagem = z.object({
 const esquemaSituacao = z.object({
   id: identificador,
   status: palavra,
+  // ID interno que o envio do sistema mandou (COM.4). Qualquer outro valor é descartado.
+  biz_opaque_callback_data: z.uuid().optional().catch(undefined),
   errors: z.array(z.object({ code: z.number().int().nonnegative() })).optional(),
 })
 
@@ -141,15 +143,56 @@ const esquemaCorpoSeparado = z.object({
   entry: z.array(z.object({ changes: z.array(z.object({ value: esquemaValor })).length(1) })).length(1),
 })
 
-// Só acompanha a mensagem de teste. O envio do sistema é do COM.4 e os contatos recebidos são do ATD.1.
-async function processarAvisoWhatsapp({ tx, espacoId, aviso }: ContextoProcessamentoWebhook): Promise<void> {
+export interface MensagemRecebidaWhatsapp {
+  tx: TransacaoNodePg
+  espacoId: string
+  telefone: string
+  enviadaEm: Date
+  recebidaEm: Date
+}
+
+export interface SituacaoEnvioWhatsapp {
+  tx: TransacaoNodePg
+  espacoId: string
+  status: string
+  resumoExterno: string
+  referencia: string | null
+  codigo: string | null
+}
+
+// O que outro bloco faz com os avisos entra por aqui, para integracoes não depender de quem o usa (COM.4).
+export interface OuvintesAvisoWhatsapp {
+  aoReceberMensagem?: (dados: MensagemRecebidaWhatsapp) => Promise<void>
+  aoMudarSituacao?: (dados: SituacaoEnvioWhatsapp) => Promise<void>
+}
+
+// Acompanha a mensagem de teste e repassa o resto aos ouvintes. O registro de quem escreveu é do ATD.1.
+async function processarAvisoWhatsapp(
+  { tx, espacoId, aviso }: ContextoProcessamentoWebhook,
+  ouvintes: OuvintesAvisoWhatsapp,
+): Promise<void> {
   const corpo = esquemaCorpoSeparado.safeParse(aviso.corpo)
   if (!corpo.success) throw new ErroTarefaCodigo('AVISO_CORPO_INVALIDO')
 
-  const situacao = esquemaSituacao.safeParse(corpo.data.entry[0]!.changes[0]!.value.statuses?.[0])
+  const valor = corpo.data.entry[0]!.changes[0]!.value
+
+  const mensagem = esquemaMensagem.safeParse(valor.messages?.[0])
+  // "system" é aviso da própria Meta (troca de número, por exemplo), não mensagem da pessoa.
+  if (mensagem.success && mensagem.data.from && mensagem.data.timestamp && mensagem.data.type !== 'system') {
+    await ouvintes.aoReceberMensagem?.({
+      tx,
+      espacoId,
+      telefone: mensagem.data.from,
+      enviadaEm: new Date(Number(mensagem.data.timestamp) * 1000),
+      recebidaEm: aviso.recebidoEm,
+    })
+  }
+
+  const situacao = esquemaSituacao.safeParse(valor.statuses?.[0])
   if (!situacao.success || !Object.hasOwn(AVANCOS, situacao.data.status)) return
   const { nova, de } = AVANCOS[situacao.data.status]!
   const codigo = situacao.data.errors?.[0]?.code
+  const resumoExterno = await resumirIdentificadorMeta(situacao.data.id)
 
   await tx
     .update(conexoes)
@@ -157,13 +200,22 @@ async function processarAvisoWhatsapp({ tx, espacoId, aviso }: ContextoProcessam
     .where(
       and(
         eq(conexoes.espacoId, espacoId),
-        eq(conexoes.testeResumo, await resumirIdentificadorMeta(situacao.data.id)),
+        eq(conexoes.testeResumo, resumoExterno),
         inArray(conexoes.testeSituacao, de),
       ),
     )
+
+  await ouvintes.aoMudarSituacao?.({
+    tx,
+    espacoId,
+    status: situacao.data.status,
+    resumoExterno,
+    referencia: situacao.data.biz_opaque_callback_data ?? null,
+    codigo: codigo === undefined ? null : String(codigo),
+  })
 }
 
-export function criarOrigemWebhookWhatsapp(): DefinicaoOrigemWebhook {
+export function criarOrigemWebhookWhatsapp(ouvintes: OuvintesAvisoWhatsapp = {}): DefinicaoOrigemWebhook {
   return {
     nome: NOME_ORIGEM_WEBHOOK_WHATSAPP,
     // Um segredo por aplicativo da Meta, que atende todos os espaços: a assinatura é conferida antes de
@@ -174,6 +226,6 @@ export function criarOrigemWebhookWhatsapp(): DefinicaoOrigemWebhook {
       conferirAssinaturaHmacSha256(segredo, corpoBruto, headers.get(CABECALHO_ASSINATURA_META)),
     separarAvisos: separarAvisosWhatsapp,
     resolverEspacos: resolverEspacosPorNumero,
-    processar: processarAvisoWhatsapp,
+    processar: (contexto) => processarAvisoWhatsapp(contexto, ouvintes),
   }
 }

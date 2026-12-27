@@ -1,4 +1,4 @@
-import { mensagens, modelosMensagem } from '../../src/blocos/comunicacao/index.ts'
+import { janelasWhatsapp, mensagens, modelosMensagem } from '../../src/blocos/comunicacao/index.ts'
 import { DEMO_IDS, type SeedBloco } from './tipos.ts'
 
 // Um modelo personalizado por espaço de demonstração (COM.1) e mensagens de envio assistido (COM.2).
@@ -82,6 +82,25 @@ export const seedComunicacao: SeedBloco = {
           chaveIdempotencia: 'demo:com2:b1',
           preparadaEm: ctx.momentoSeed,
           enviadaEm: null,
+        },
+      ])
+      .onConflictDoNothing()
+
+    // Janelas já vencidas (COM.4): na demonstração, texto livre pela API é recusado até a pessoa escrever de verdade.
+    await db
+      .insert(janelasWhatsapp)
+      .values([
+        {
+          id: DEMO_IDS.janelaWhatsappA1,
+          espacoId: DEMO_IDS.espacoA,
+          telefone: '+5521999990020',
+          abertaAte: new Date('2026-12-02T12:00:00.000Z'),
+        },
+        {
+          id: DEMO_IDS.janelaWhatsappB1,
+          espacoId: DEMO_IDS.espacoB,
+          telefone: '+5511999990002',
+          abertaAte: new Date('2026-12-02T12:00:00.000Z'),
         },
       ])
       .onConflictDoNothing()

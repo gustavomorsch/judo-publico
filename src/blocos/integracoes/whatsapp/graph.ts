@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ConteudoEnvioMeta } from '../../../lib/whatsapp.ts'
 
 // Único lugar que fixa a versão da Graph API da Meta.
 export const VERSAO_GRAPH_API = 'v25.0'
@@ -7,7 +8,7 @@ const TEMPO_LIMITE_MS = 10_000
 
 export type BuscarGraph = (url: string, init: RequestInit) => Promise<Response>
 
-export type ResultadoGraph<T> = { ok: true; dados: T } | { ok: false; codigo: string }
+export type ResultadoGraph<T> = { ok: true; dados: T } | { ok: false; codigo: string; status?: number }
 
 const esquemaErro = z.object({ error: z.object({ code: z.number().int().nonnegative() }) })
 const esquemaNumeros = z.object({
@@ -48,8 +49,8 @@ async function pedirGraph<T>(
   }
 
   const erro = esquemaErro.safeParse(json)
-  if (erro.success) return { ok: false, codigo: String(erro.data.error.code) }
-  if (!resposta.ok) return { ok: false, codigo: `HTTP_${resposta.status}` }
+  if (erro.success) return { ok: false, codigo: String(erro.data.error.code), status: resposta.status }
+  if (!resposta.ok) return { ok: false, codigo: `HTTP_${resposta.status}`, status: resposta.status }
   const validado = esquema.safeParse(json)
   return validado.success ? { ok: true, dados: validado.data } : { ok: false, codigo: 'RESPOSTA_INVALIDA' }
 }
@@ -72,15 +73,20 @@ export async function conferirNumeroNaMeta(
     : { ok: false, codigo: 'NUMERO_FORA_DA_CONTA' }
 }
 
-export async function enviarModeloHelloWorld(
-  dados: { numeroId: string; token: string; destinoE164: string },
+// A referência volta nos avisos de situação (biz_opaque_callback_data): deve ser só um ID interno.
+export async function enviarMensagemNaMeta(
+  dados: { numeroId: string; token: string; destinoE164: string; conteudo: ConteudoEnvioMeta; referencia?: string },
   buscar: BuscarGraph = buscarPadrao,
 ): Promise<ResultadoGraph<{ identificador: string }>> {
+  const { conteudo } = dados
   const resultado = await pedirGraph(buscar, `${dados.numeroId}/messages`, dados.token, esquemaEnvio, {
     messaging_product: 'whatsapp',
-    to: dados.destinoE164.replace(/\D/g, ''),
-    type: 'template',
-    template: { name: 'hello_world', language: { code: 'en_US' } },
+    // Sempre com o +: sem ele, a Meta põe na frente o código do país de quem envia.
+    to: `+${dados.destinoE164.replace(/\D/g, '')}`,
+    ...(conteudo.tipo === 'modelo'
+      ? { type: 'template', template: { name: conteudo.nome, language: { code: conteudo.idioma } } }
+      : { type: 'text', text: { body: conteudo.texto } }),
+    ...(dados.referencia ? { biz_opaque_callback_data: dados.referencia } : {}),
   })
   if (!resultado.ok) return resultado
   return { ok: true, dados: { identificador: resultado.dados.messages[0]!.id } }

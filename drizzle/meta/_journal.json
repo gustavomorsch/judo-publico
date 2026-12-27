@@ -1037,6 +1037,20 @@
       "when": 1798328206149,
       "tag": "0147_rls_taxa_do_evento_din18",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1798337506519,
+      "tag": "0148_envio_pela_api",
+      "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1798337507542,
+      "tag": "0149_rls_envio_pela_api_com4",
+      "breakpoints": true
     }
   ]
 }
