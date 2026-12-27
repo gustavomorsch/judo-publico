@@ -5,6 +5,7 @@ export const TIPOS_RECONHECIDOS_CONTATO = [
   'cliente',
   'contato_relacionado',
   'ex_cliente',
+  'cadastro',
   'desconhecido',
 ] as const
 export type TipoReconhecidoContato = (typeof TIPOS_RECONHECIDOS_CONTATO)[number]

@@ -505,7 +505,7 @@ describe('ATD.1: contatos que chegam pelo WhatsApp', () => {
     expect(todos[0]!.ultimaMensagemEm.toISOString()).toBe('2026-12-26T11:00:00.000Z')
     expect(todos[0]!.respondidoHumanoEm?.toISOString()).toBe('2026-12-26T10:15:00.000Z')
 
-    // Eco antigo chegando atrasado (10:20 < 11:00) NÃO marca como respondido.
+    // Eco antigo chegando atrasado (10:20 < 11:00) NÃO marca como respondido e a tarefa termina sem erro.
     await enviarWebhookMeta([
       mudancaEco(NUMERO_A, [{ id: 'wamid.p5.eco.velho', to: tel, timestamp: unix('2026-12-26T10:20:00.000Z') }]),
     ])
@@ -514,6 +514,15 @@ describe('ATD.1: contatos que chegam pelo WhatsApp', () => {
       .from(contatosRecebidos)
       .where(eq(contatosRecebidos.id, todos[0]!.id))
     expect(contato!.situacao).toBe('pendente')
+    const tarefasWebhook = await banco.db
+      .select()
+      .from(tarefas)
+      .where(and(eq(tarefas.espacoId, DEMO_IDS.espacoA), eq(tarefas.tipo, 'webhook.whatsapp')))
+    expect(tarefasWebhook.length).toBeGreaterThanOrEqual(5)
+    for (const tarefa of tarefasWebhook) {
+      expect(tarefa.situacao).toBe('feita')
+      expect(tarefa.ultimoErro).toBeNull()
+    }
 
     // Nova resposta posterior (11:05 >= 11:00) marca como respondido.
     await enviarWebhookMeta([
@@ -711,7 +720,7 @@ describe('ATD.1: contatos que chegam pelo WhatsApp', () => {
     })
     expect(escolherReconhecimentoContato([semVinculoNovo, semVinculoAntigo])).toEqual({
       pessoaId: 'p-antigo',
-      tipoReconhecido: 'cliente',
+      tipoReconhecido: 'cadastro',
     })
   })
 
@@ -798,5 +807,325 @@ describe('ATD.1: contatos que chegam pelo WhatsApp', () => {
       return tx.select().from(contatosRecebidos)
     })
     expect(semSessao).toEqual([])
+  })
+
+  it('item 1: uma resposta marca todos os contatos pendentes anteriores do mesmo número, com um evento para cada', async () => {
+    const tel = '5521933330001'
+    agoraAtual = new Date('2026-12-26T16:00:00.000Z')
+
+    // Pessoa escreve às 08:00 e às 13:00 (5h depois -> dois contatos pendentes).
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [{ id: 'wamid.i1.8h', from: tel, timestamp: unix('2026-12-26T08:00:00.000Z') }]),
+    ])
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [{ id: 'wamid.i1.13h', from: tel, timestamp: unix('2026-12-26T13:00:00.000Z') }]),
+    ])
+
+    // Dono responde às 13:05: ambos os contatos pendentes precisam ficar respondidos, com um evento cada.
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [{ id: 'wamid.i1.eco', to: tel, timestamp: unix('2026-12-26T13:05:00.000Z') }]),
+    ])
+
+    const lista = await banco.db
+      .select()
+      .from(contatosRecebidos)
+      .where(and(eq(contatosRecebidos.espacoId, DEMO_IDS.espacoA), eq(contatosRecebidos.telefone, `+${tel}`)))
+    expect(lista).toHaveLength(2)
+    for (const contato of lista) {
+      expect(contato.situacao).toBe('respondido')
+      expect(contato.respondidoHumanoEm?.toISOString()).toBe('2026-12-26T13:05:00.000Z')
+    }
+
+    const eventosResp = await banco.db
+      .select()
+      .from(eventos)
+      .where(eq(eventos.tipo, TIPOS_EVENTO_ATENDIMENTO.contatoRespondido))
+    expect(eventosResp.map((e) => e.alvoId).sort()).toEqual(lista.map((c) => c.id).sort())
+  })
+
+  it('item 2: não reescreve hora de contato já respondido, corrige só se eco anterior chegar atrasado e grava nova hora após reabertura', async () => {
+    const tel = '5521933330002'
+    agoraAtual = new Date('2026-12-28T15:00:00.000Z')
+
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [{ id: 'wamid.i2.m1', from: tel, timestamp: unix('2026-12-26T10:00:00.000Z') }]),
+    ])
+    // Primeira resposta que chegou: 10:20.
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [{ id: 'wamid.i2.eco20', to: tel, timestamp: unix('2026-12-26T10:20:00.000Z') }]),
+    ])
+    // Lembrete enviado dias depois: não pode sobrescrever a hora da resposta!
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [{ id: 'wamid.i2.lembrete', to: tel, timestamp: unix('2026-12-28T09:00:00.000Z') }]),
+    ])
+
+    let [contato] = await banco.db
+      .select()
+      .from(contatosRecebidos)
+      .where(and(eq(contatosRecebidos.espacoId, DEMO_IDS.espacoA), eq(contatosRecebidos.telefone, `+${tel}`)))
+    expect(contato!.situacao).toBe('respondido')
+    expect(contato!.respondidoHumanoEm?.toISOString()).toBe('2026-12-26T10:20:00.000Z')
+
+    // Exceção: eco anterior (10:12 >= 10:00) chega atrasado -> vale a hora mais antiga que ainda responde à última mensagem.
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [{ id: 'wamid.i2.eco12', to: tel, timestamp: unix('2026-12-26T10:12:00.000Z') }]),
+    ])
+    ;[contato] = await banco.db
+      .select()
+      .from(contatosRecebidos)
+      .where(eq(contatosRecebidos.id, contato!.id))
+    expect(contato!.respondidoHumanoEm?.toISOString()).toBe('2026-12-26T10:12:00.000Z')
+
+    // Pessoa escreve de novo às 11:00 (dentro das 4h) -> volta a pendente; próxima resposta (11:15) grava a hora nova.
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [{ id: 'wamid.i2.m2', from: tel, timestamp: unix('2026-12-26T11:00:00.000Z') }]),
+    ])
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [{ id: 'wamid.i2.eco1115', to: tel, timestamp: unix('2026-12-26T11:15:00.000Z') }]),
+    ])
+    ;[contato] = await banco.db
+      .select()
+      .from(contatosRecebidos)
+      .where(eq(contatosRecebidos.id, contato!.id))
+    expect(contato!.situacao).toBe('respondido')
+    expect(contato!.respondidoHumanoEm?.toISOString()).toBe('2026-12-26T11:15:00.000Z')
+  })
+
+  it('item 3: limita horário futuro à chegada na mensagem e no eco; hora zero ou inválida usa chegada na mensagem (sem abrir janela COM.4) e é ignorada no eco', async () => {
+    agoraAtual = new Date('2026-12-26T15:00:00.000Z')
+
+    // 1) Mensagem com timestamp no futuro (18:00 > 15:00) -> gravada com 15:00 (chegada).
+    const telFuturo = '5521933330010'
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [{ id: 'wamid.i3.fut', from: telFuturo, timestamp: unix('2026-12-26T18:00:00.000Z') }]),
+    ])
+    const [msgFuturo] = await banco.db
+      .select()
+      .from(contatosRecebidos)
+      .where(and(eq(contatosRecebidos.espacoId, DEMO_IDS.espacoA), eq(contatosRecebidos.telefone, `+${telFuturo}`)))
+    expect(msgFuturo!.recebidoEm.toISOString()).toBe('2026-12-26T15:00:00.000Z')
+    expect(msgFuturo!.ultimaMensagemEm.toISOString()).toBe('2026-12-26T15:00:00.000Z')
+
+    // Eco com timestamp no futuro (20:00) às 15:10 -> gravado com 15:10 (chegada).
+    agoraAtual = new Date('2026-12-26T15:10:00.000Z')
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [{ id: 'wamid.i3.ecofut', to: telFuturo, timestamp: unix('2026-12-26T20:00:00.000Z') }]),
+    ])
+    const [aposEcoFuturo] = await banco.db
+      .select()
+      .from(contatosRecebidos)
+      .where(eq(contatosRecebidos.id, msgFuturo!.id))
+    expect(aposEcoFuturo!.situacao).toBe('respondido')
+    expect(aposEcoFuturo!.respondidoHumanoEm?.toISOString()).toBe('2026-12-26T15:10:00.000Z')
+
+    // 2) Mensagem com hora zero ("0") e hora inválida ("nao-numero" e estouro de Date):
+    // cria contato com a hora da chegada, mas NÃO abre janela de 24 horas do COM.4.
+    agoraAtual = new Date('2026-12-26T15:20:00.000Z')
+    const telZero = '5521933330011'
+    const telInvalido = '5521933330012'
+    const telEstouro = '5521933330013'
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.i3.zero', from: telZero, timestamp: '0' },
+        { id: 'wamid.i3.inv', from: telInvalido, timestamp: 'nao-numero' },
+        { id: 'wamid.i3.est', from: telEstouro, timestamp: '99999999999999999999' },
+      ]),
+    ])
+    for (const tel of [telZero, telInvalido, telEstouro]) {
+      const [contato] = await banco.db
+        .select()
+        .from(contatosRecebidos)
+        .where(and(eq(contatosRecebidos.espacoId, DEMO_IDS.espacoA), eq(contatosRecebidos.telefone, `+${tel}`)))
+      expect(contato, tel).toBeDefined()
+      expect(contato!.recebidoEm.toISOString()).toBe('2026-12-26T15:20:00.000Z')
+      const janelas = await banco.db
+        .select()
+        .from(janelasWhatsapp)
+        .where(and(eq(janelasWhatsapp.espacoId, DEMO_IDS.espacoA), eq(janelasWhatsapp.telefone, `+${tel}`)))
+      expect(janelas, tel).toHaveLength(0)
+    }
+
+    // 3) Eco com hora zero ("0") ou inválida ("nao-numero" ou estouro): ignorado, sem marcar nada!
+    agoraAtual = new Date('2026-12-26T15:30:00.000Z')
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [
+        { id: 'wamid.i3.ecozero', to: telZero, timestamp: '0' },
+        { id: 'wamid.i3.ecoinv', to: telInvalido, timestamp: 'nao-numero' },
+        { id: 'wamid.i3.ecoest', to: telEstouro, timestamp: '99999999999999999999' },
+      ]),
+    ])
+    for (const tel of [telZero, telInvalido, telEstouro]) {
+      const [contato] = await banco.db
+        .select()
+        .from(contatosRecebidos)
+        .where(and(eq(contatosRecebidos.espacoId, DEMO_IDS.espacoA), eq(contatosRecebidos.telefone, `+${tel}`)))
+      expect(contato!.situacao, tel).toBe('pendente')
+      expect(contato!.respondidoHumanoEm, tel).toBeNull()
+    }
+  })
+
+  it('item 4: cadastro sem matrícula nem dependentes fica como tipo "cadastro" e exibe "Cadastro sem <termo de vínculo>"', async () => {
+    const fornecedorId = gerarId()
+    await banco.db.insert(pessoas).values({
+      id: fornecedorId,
+      espacoId: DEMO_IDS.espacoA,
+      nome: 'Fornecedor Tatame',
+      telefone: '+5521933330040',
+      origem: 'whatsapp',
+    })
+
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.i4.cad', from: '5521933330040', timestamp: unix('2026-12-26T14:40:00.000Z') },
+      ]),
+    ])
+
+    const cookieDono = await autenticar(DEMO_EMAILS.donoA, DEMO_IDS.espacoA)
+    const lista = (await (
+      await pedir('/api/atendimento/contatos?tipo=cadastro', { cookie: cookieDono })
+    ).json()) as RespostaListaContatosRecebidos
+    expect(lista.contatos).toHaveLength(1)
+    expect(lista.contatos[0]).toMatchObject({
+      pessoaId: fornecedorId,
+      pessoaNome: 'Fornecedor Tatame',
+      tipoReconhecido: 'cadastro',
+      identificacao: 'Cadastro sem matrícula',
+    })
+
+    // Personalização do termo "vinculo" no dicionário muda o rótulo montado na leitura.
+    await banco.db
+      .update(espacos)
+      .set({ dicionario: { vinculo: { singular: 'inscrição', plural: 'inscrições', genero: 'f' } } })
+      .where(eq(espacos.id, DEMO_IDS.espacoA))
+
+    const custom = (await (
+      await pedir('/api/atendimento/contatos?tipo=cadastro', { cookie: cookieDono })
+    ).json()) as RespostaListaContatosRecebidos
+    expect(custom.contatos[0]!.identificacao).toBe('Cadastro sem inscrição')
+  })
+
+  it('item 5: índices da lista e busca estão alinhados com ORDER BY DESC e são usados sem Sort no EXPLAIN', async () => {
+    // Semeia volume suficiente e atualiza estatísticas para o planejador escolher o índice naturalmente.
+    const baseMs = new Date('2026-12-01T12:00:00.000Z').getTime()
+    await banco.db.insert(contatosRecebidos).values(
+      Array.from({ length: 150 }, (_, i) => {
+        const hora = new Date(baseMs + i * 60_000)
+        return {
+          id: gerarId(),
+          espacoId: DEMO_IDS.espacoA,
+          canal: 'whatsapp' as const,
+          telefone: `+552198000${String(i).padStart(4, '0')}`,
+          pessoaId: null,
+          tipoReconhecido: 'desconhecido' as const,
+          recebidoEm: hora,
+          ultimaMensagemEm: hora,
+          respondidoHumanoEm: i % 2 === 0 ? null : hora,
+          situacao: i % 2 === 0 ? ('pendente' as const) : ('respondido' as const),
+        }
+      }),
+    )
+    await banco.db.execute(sql`analyze public.contatos_recebidos`)
+
+    const explicar = async (consulta: ReturnType<typeof sql>) =>
+      banco.db.transaction(async (tx) => {
+        await tx.execute(sql`set local enable_seqscan = off`)
+        const res = await tx.execute<{ 'QUERY PLAN': string }>(consulta)
+        return res.rows.map((r) => r['QUERY PLAN']).join('\n')
+      })
+
+    const planoLista = await explicar(sql`
+      explain select id from public.contatos_recebidos
+      where espaco_id = ${DEMO_IDS.espacoA}::uuid
+      order by ultima_mensagem_em desc, id desc
+      limit 21
+    `)
+    expect(planoLista).toContain('contatos_recebidos_espaco_ultima_idx')
+    expect(planoLista).not.toContain('Sort')
+
+    const planoSituacao = await explicar(sql`
+      explain select id from public.contatos_recebidos
+      where espaco_id = ${DEMO_IDS.espacoA}::uuid and situacao = 'pendente'
+      order by ultima_mensagem_em desc, id desc
+      limit 21
+    `)
+    expect(planoSituacao).toContain('contatos_recebidos_espaco_situacao_idx')
+    expect(planoSituacao).not.toContain('Sort')
+
+    const planoTelefone = await explicar(sql`
+      explain select id from public.contatos_recebidos
+      where espaco_id = ${DEMO_IDS.espacoA}::uuid and canal = 'whatsapp' and telefone = '+5521980000010'
+      order by ultima_mensagem_em desc, id desc
+      limit 1
+    `)
+    expect(planoTelefone).toContain('contatos_recebidos_espaco_telefone_ultima_idx')
+    expect(planoTelefone).not.toContain('Sort')
+  })
+
+  it('item 6: reação, edição e mensagem apagada não criam nem reabrem contato e não marcam resposta, preservando janela do COM.4', async () => {
+    agoraAtual = new Date('2026-12-26T15:00:00.000Z')
+    const telNovo = '5521933330060'
+
+    // 1) Pessoa envia apenas reaction, edit e revoke: não cria contato, mas a janela de 24h do COM.4 continua funcionando.
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.i6.react', from: telNovo, timestamp: unix('2026-12-26T14:50:00.000Z'), type: 'reaction' },
+        { id: 'wamid.i6.edit', from: telNovo, timestamp: unix('2026-12-26T14:51:00.000Z'), type: 'edit' },
+        { id: 'wamid.i6.rev', from: telNovo, timestamp: unix('2026-12-26T14:52:00.000Z'), type: 'revoke' },
+      ]),
+    ])
+    expect(
+      await banco.db
+        .select()
+        .from(contatosRecebidos)
+        .where(and(eq(contatosRecebidos.espacoId, DEMO_IDS.espacoA), eq(contatosRecebidos.telefone, `+${telNovo}`))),
+    ).toHaveLength(0)
+    expect(
+      await banco.db
+        .select()
+        .from(janelasWhatsapp)
+        .where(and(eq(janelasWhatsapp.espacoId, DEMO_IDS.espacoA), eq(janelasWhatsapp.telefone, `+${telNovo}`))),
+    ).toHaveLength(1)
+
+    // 2) Contato real pendente: eco do tipo edit, reaction ou revoke NÃO marca como respondido.
+    const telConversa = '5521933330061'
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.i6.m1', from: telConversa, timestamp: unix('2026-12-26T14:00:00.000Z'), type: 'text' },
+      ]),
+    ])
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [
+        { id: 'wamid.i6.eco.edit', to: telConversa, timestamp: unix('2026-12-26T14:05:00.000Z'), type: 'edit' },
+        { id: 'wamid.i6.eco.react', to: telConversa, timestamp: unix('2026-12-26T14:06:00.000Z'), type: 'reaction' },
+        { id: 'wamid.i6.eco.rev', to: telConversa, timestamp: unix('2026-12-26T14:07:00.000Z'), type: 'revoke' },
+      ]),
+    ])
+    let [contato] = await banco.db
+      .select()
+      .from(contatosRecebidos)
+      .where(and(eq(contatosRecebidos.espacoId, DEMO_IDS.espacoA), eq(contatosRecebidos.telefone, `+${telConversa}`)))
+    expect(contato!.situacao).toBe('pendente')
+    expect(contato!.respondidoHumanoEm).toBeNull()
+
+    // 3) Depois que o dono responde de verdade (14:10), reaction/edit/revoke da pessoa às 14:20 NÃO reabre o contato.
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [
+        { id: 'wamid.i6.eco.real', to: telConversa, timestamp: unix('2026-12-26T14:10:00.000Z'), type: 'text' },
+      ]),
+    ])
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.i6.m2.react', from: telConversa, timestamp: unix('2026-12-26T14:20:00.000Z'), type: 'reaction' },
+        { id: 'wamid.i6.m2.edit', from: telConversa, timestamp: unix('2026-12-26T14:21:00.000Z'), type: 'edit' },
+        { id: 'wamid.i6.m2.rev', from: telConversa, timestamp: unix('2026-12-26T14:22:00.000Z'), type: 'revoke' },
+      ]),
+    ])
+    ;[contato] = await banco.db
+      .select()
+      .from(contatosRecebidos)
+      .where(eq(contatosRecebidos.id, contato!.id))
+    expect(contato!.situacao).toBe('respondido')
+    expect(contato!.ultimaMensagemEm.toISOString()).toBe('2026-12-26T14:00:00.000Z')
+    expect(contato!.respondidoHumanoEm?.toISOString()).toBe('2026-12-26T14:10:00.000Z')
   })
 })

@@ -1,6 +1,6 @@
 {
-  "id": "49cb0851-49be-4dfd-93e7-d5d151adc395",
-  "prevId": "f13789b6-7e3c-4e8f-8ddb-ec46b22b1433",
+  "id": "90fa732b-bdc8-456e-b248-9c3cf76a11e7",
+  "prevId": "4821c06e-5600-4c07-a260-093c0073c384",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4076,13 +4076,13 @@
               "expression": "ultima_mensagem_em",
               "isExpression": false,
               "asc": false,
-              "nulls": "last"
+              "nulls": "first"
             },
             {
               "expression": "id",
               "isExpression": false,
               "asc": false,
-              "nulls": "last"
+              "nulls": "first"
             }
           ],
           "isUnique": false,
@@ -4103,13 +4103,13 @@
               "expression": "ultima_mensagem_em",
               "isExpression": false,
               "asc": false,
-              "nulls": "last"
+              "nulls": "first"
             },
             {
               "expression": "id",
               "isExpression": false,
               "asc": false,
-              "nulls": "last"
+              "nulls": "first"
             }
           ],
           "isUnique": false,
@@ -4136,13 +4136,13 @@
               "expression": "ultima_mensagem_em",
               "isExpression": false,
               "asc": false,
-              "nulls": "last"
+              "nulls": "first"
             },
             {
               "expression": "id",
               "isExpression": false,
               "asc": false,
-              "nulls": "last"
+              "nulls": "first"
             }
           ],
           "isUnique": false,
@@ -4226,7 +4226,7 @@
         },
         "contatos_recebidos_tipo_valido": {
           "name": "contatos_recebidos_tipo_valido",
-          "value": "\"contatos_recebidos\".\"tipo_reconhecido\" is not null and \"contatos_recebidos\".\"tipo_reconhecido\" in ('cliente', 'contato_relacionado', 'ex_cliente', 'desconhecido')"
+          "value": "\"contatos_recebidos\".\"tipo_reconhecido\" is not null and \"contatos_recebidos\".\"tipo_reconhecido\" in ('cliente', 'contato_relacionado', 'ex_cliente', 'cadastro', 'desconhecido')"
         },
         "contatos_recebidos_pessoa_coerente": {
           "name": "contatos_recebidos_pessoa_coerente",

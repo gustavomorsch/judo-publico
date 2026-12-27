@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, lt, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, lt, lte, sql } from 'drizzle-orm'
 import type {
   ContatoRecebidoDto,
   RespostaListaContatosRecebidos,
@@ -29,6 +29,8 @@ import type { FiltrosListarContatosRecebidos } from './validacao.ts'
 export const JANELA_MESMO_CONTATO_MS = 4 * 60 * 60 * 1000
 const SEMENTE_LOCK_CONTATO_TELEFONE = 4101
 const TELEFONE_CANONICO_VALIDO = /^\+[0-9]{8,20}$/
+// Tipos de aviso da Meta que alteram ou reagem a uma mensagem existente, sem abrir nem reabrir conversa.
+const TIPOS_NAO_CONVERSA = new Set(['reaction', 'edit', 'revoke', 'system'])
 
 export type ExecutorTransacaoAtendimento = <T>(
   contexto: ContextoSessao,
@@ -57,14 +59,14 @@ function classificarCandidato(
   // 2) contato relacionado de pelo menos um dependente com vínculo ativo (mesmo que outro tenha saído);
   // 3) ex-cliente (vínculo próprio encerrado ou apenas dependentes encerrados);
   // 4) contato relacionado de dependente ainda sem vínculo;
-  // 5) cadastro existente sem vínculo nem dependentes.
+  // 5) cadastro existente sem vínculo nem dependentes (pode ser equipe, fornecedor ou interessado).
   if (candidato.temVinculoAtivo) return { prioridade: 1, tipo: 'cliente' }
   if (candidato.temDependenteAtivo) return { prioridade: 2, tipo: 'contato_relacionado' }
   if (candidato.temVinculoEncerrado || candidato.temDependenteEncerrado) {
     return { prioridade: 3, tipo: 'ex_cliente' }
   }
   if (candidato.temDependenteQualquer) return { prioridade: 4, tipo: 'contato_relacionado' }
-  return { prioridade: 5, tipo: 'cliente' }
+  return { prioridade: 5, tipo: 'cadastro' }
 }
 
 export function escolherReconhecimentoContato(
@@ -108,6 +110,7 @@ export function formatarIdentificacaoContato(
   if (tipo === 'desconhecido') return 'Desconhecido'
   if (tipo === 'cliente') return t('cliente', { maiuscula: true })
   if (tipo === 'ex_cliente') return `Ex-${t('cliente')}`
+  if (tipo === 'cadastro') return `Cadastro sem ${t('vinculo')}`
 
   const rotuloRelacionado = t('contato_relacionado', { maiuscula: true })
   const ativos = dependentes.filter((d) => d.ativo)
@@ -141,17 +144,28 @@ export interface EntradaMensagemRecebidaAtendimento {
   tx: TransacaoNodePg
   espacoId: string
   telefone: string
-  enviadaEm: Date
+  enviadaEm: Date | null
   recebidaEm: Date
+  tipo?: string
 }
 
 // Registra um contato recebido pelo WhatsApp dentro da transação de app_sistema (ATD.1).
-// A regra das 4 horas mede o intervalo entre uma mensagem e a seguinte usando a hora em que a pessoa escreveu.
+// A regra das 4 horas mede o intervalo entre uma mensagem e a seguinte usando a hora em que a pessoa escreveu,
+// limitada à hora da chegada; quando a hora vem zero ou inválida, usa a hora da chegada.
 export async function registrarMensagemRecebidaWhatsapp(
   entrada: EntradaMensagemRecebidaAtendimento,
 ): Promise<{ contatoId: string; criado: boolean } | null> {
-  const { tx, espacoId, enviadaEm, recebidaEm } = entrada
-  if (Number.isNaN(enviadaEm.getTime()) || Number.isNaN(recebidaEm.getTime())) return null
+  const { tx, espacoId, recebidaEm, tipo } = entrada
+  if (Number.isNaN(recebidaEm.getTime())) return null
+  if (tipo && TIPOS_NAO_CONVERSA.has(tipo)) return null
+
+  const horaEscritaValida =
+    entrada.enviadaEm !== null &&
+    !Number.isNaN(entrada.enviadaEm.getTime()) &&
+    entrada.enviadaEm.getTime() > 0
+  const enviadaEm = horaEscritaValida
+    ? new Date(Math.min(entrada.enviadaEm!.getTime(), recebidaEm.getTime()))
+    : recebidaEm
 
   const telefoneCanonico = telefoneWhatsappCanonico(entrada.telefone)
   if (!TELEFONE_CANONICO_VALIDO.test(telefoneCanonico)) return null
@@ -244,30 +258,40 @@ export interface EntradaEcoRespostaAtendimento {
   tx: TransacaoNodePg
   espacoId: string
   telefone: string
-  enviadaEm: Date
+  enviadaEm: Date | null
   recebidaEm: Date
+  tipo?: string
 }
 
-// Marca o contato mais recente como respondido quando chega eco do app do celular (smb_message_echoes).
-// Resposta antiga que chega atrasada não marca como respondida uma mensagem mais nova.
+// Marca todos os contatos pendentes daquele telefone cuja última mensagem seja anterior ou igual à resposta.
+// Não sobrescreve contato já respondido, exceto se um eco anterior chegar atrasado e ainda for >= ultima_mensagem_em.
 export async function registrarEcoRespostaWhatsapp(
   entrada: EntradaEcoRespostaAtendimento,
-): Promise<{ contatoId: string; atualizado: boolean } | null> {
-  const { tx, espacoId, enviadaEm } = entrada
-  if (Number.isNaN(enviadaEm.getTime())) return null
+): Promise<{ contatosAtualizados: string[] } | null> {
+  const { tx, espacoId, recebidaEm, tipo } = entrada
+  if (Number.isNaN(recebidaEm.getTime())) return null
+  if (tipo && TIPOS_NAO_CONVERSA.has(tipo)) return null
+  if (
+    entrada.enviadaEm === null ||
+    Number.isNaN(entrada.enviadaEm.getTime()) ||
+    entrada.enviadaEm.getTime() <= 0
+  ) {
+    return null
+  }
 
+  const momentoResposta = new Date(Math.min(entrada.enviadaEm.getTime(), recebidaEm.getTime()))
   const telefoneCanonico = telefoneWhatsappCanonico(entrada.telefone)
   if (!TELEFONE_CANONICO_VALIDO.test(telefoneCanonico)) return null
 
   await travarTelefoneNoEspaco(tx, espacoId, telefoneCanonico)
 
-  const [contato] = await tx
+  const contatosAtualizados: string[] = []
+
+  // 1) Marca todos os contatos pendentes alcançados por esta resposta e registra um evento por contato.
+  const pendentesAlcancados = await tx
     .select({
       id: contatosRecebidos.id,
       pessoaId: contatosRecebidos.pessoaId,
-      ultimaMensagemEm: contatosRecebidos.ultimaMensagemEm,
-      respondidoHumanoEm: contatosRecebidos.respondidoHumanoEm,
-      situacao: contatosRecebidos.situacao,
     })
     .from(contatosRecebidos)
     .where(
@@ -275,40 +299,21 @@ export async function registrarEcoRespostaWhatsapp(
         eq(contatosRecebidos.espacoId, espacoId),
         eq(contatosRecebidos.canal, 'whatsapp'),
         eq(contatosRecebidos.telefone, telefoneCanonico),
-        lte(contatosRecebidos.recebidoEm, enviadaEm),
+        eq(contatosRecebidos.situacao, 'pendente'),
+        lte(contatosRecebidos.ultimaMensagemEm, momentoResposta),
       ),
     )
-    .orderBy(desc(contatosRecebidos.ultimaMensagemEm), desc(contatosRecebidos.id))
-    .limit(1)
+    .orderBy(asc(contatosRecebidos.ultimaMensagemEm), asc(contatosRecebidos.id))
 
-  if (!contato) return null
-  if (enviadaEm.getTime() < contato.ultimaMensagemEm.getTime()) {
-    return { contatoId: contato.id, atualizado: false }
-  }
+  for (const contato of pendentesAlcancados) {
+    await tx
+      .update(contatosRecebidos)
+      .set({
+        respondidoHumanoEm: momentoResposta,
+        situacao: 'respondido',
+      })
+      .where(and(eq(contatosRecebidos.espacoId, espacoId), eq(contatosRecebidos.id, contato.id)))
 
-  const novoRespondidoHumanoEm =
-    contato.respondidoHumanoEm && contato.respondidoHumanoEm.getTime() > enviadaEm.getTime()
-      ? contato.respondidoHumanoEm
-      : enviadaEm
-
-  const mudouHora =
-    contato.respondidoHumanoEm === null ||
-    novoRespondidoHumanoEm.getTime() !== contato.respondidoHumanoEm.getTime()
-  const mudouSituacao = contato.situacao !== 'respondido'
-
-  if (!mudouHora && !mudouSituacao) {
-    return { contatoId: contato.id, atualizado: false }
-  }
-
-  await tx
-    .update(contatosRecebidos)
-    .set({
-      respondidoHumanoEm: novoRespondidoHumanoEm,
-      situacao: 'respondido',
-    })
-    .where(and(eq(contatosRecebidos.espacoId, espacoId), eq(contatosRecebidos.id, contato.id)))
-
-  if (mudouSituacao) {
     await registrarEvento(tx, { espacoId }, {
       tipo: TIPOS_EVENTO_ATENDIMENTO.contatoRespondido,
       pessoaId: contato.pessoaId,
@@ -316,9 +321,31 @@ export async function registrarEcoRespostaWhatsapp(
       alvoId: contato.id,
       dados: { canal: 'whatsapp', situacao: 'respondido' },
     })
+    contatosAtualizados.push(contato.id)
   }
 
-  return { contatoId: contato.id, atualizado: true }
+  // 2) Exceção em contatos já respondidos: se um eco anterior chegar atrasado e ainda for >= ultima_mensagem_em,
+  // vale a hora mais antiga que respondeu à última mensagem. Mensagens posteriores (ex.: lembrete) não alteram nada.
+  const corrigidosAtrasados = await tx
+    .update(contatosRecebidos)
+    .set({ respondidoHumanoEm: momentoResposta })
+    .where(
+      and(
+        eq(contatosRecebidos.espacoId, espacoId),
+        eq(contatosRecebidos.canal, 'whatsapp'),
+        eq(contatosRecebidos.telefone, telefoneCanonico),
+        eq(contatosRecebidos.situacao, 'respondido'),
+        lte(contatosRecebidos.ultimaMensagemEm, momentoResposta),
+        gt(contatosRecebidos.respondidoHumanoEm, momentoResposta),
+      ),
+    )
+    .returning({ id: contatosRecebidos.id })
+
+  for (const linha of corrigidosAtrasados) {
+    contatosAtualizados.push(linha.id)
+  }
+
+  return { contatosAtualizados }
 }
 
 // Leitura paginada dos contatos recebidos (restrita a dono e rahz), montando a identificação na hora.

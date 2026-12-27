@@ -172,7 +172,9 @@ export const ORIGENS_WEBHOOK_PADRAO: ReadonlyMap<string, DefinicaoOrigemWebhook>
     NOME_ORIGEM_WEBHOOK_WHATSAPP,
     criarOrigemWebhookWhatsapp({
       aoReceberMensagem: async (dados) => {
-        await abrirJanelaWhatsapp(dados)
+        if (dados.enviadaEm !== null) {
+          await abrirJanelaWhatsapp({ ...dados, enviadaEm: dados.enviadaEm })
+        }
         await registrarMensagemRecebidaWhatsapp(dados)
       },
       aoReceberEco: async (dados) => {

@@ -196,8 +196,10 @@ export interface MensagemRecebidaWhatsapp {
   tx: TransacaoNodePg
   espacoId: string
   telefone: string
-  enviadaEm: Date
+  // Nulo quando o aviso da Meta veio sem timestamp ou com valor fora de faixa.
+  enviadaEm: Date | null
   recebidaEm: Date
+  tipo?: string
 }
 
 export interface EcoMensagemWhatsapp {
@@ -206,6 +208,7 @@ export interface EcoMensagemWhatsapp {
   telefone: string
   enviadaEm: Date
   recebidaEm: Date
+  tipo?: string
 }
 
 export interface SituacaoEnvioWhatsapp {
@@ -224,6 +227,14 @@ export interface OuvintesAvisoWhatsapp {
   aoMudarSituacao?: (dados: SituacaoEnvioWhatsapp) => Promise<void>
 }
 
+const TIPOS_ECO_IGNORADOS = new Set(['system', 'revoke', 'edit', 'reaction'])
+
+function interpretarTimestampMeta(timestamp: string | undefined): Date | null {
+  if (!timestamp) return null
+  const data = new Date(Number(timestamp) * 1000)
+  return Number.isNaN(data.getTime()) ? null : data
+}
+
 // Acompanha a mensagem de teste e repassa mensagens, ecos e situações aos ouvintes.
 async function processarAvisoWhatsapp(
   { tx, espacoId, aviso }: ContextoProcessamentoWebhook,
@@ -235,20 +246,22 @@ async function processarAvisoWhatsapp(
   const mudanca = corpo.data.entry[0]!.changes[0]!
   if (mudanca.field === 'smb_message_echoes') {
     const eco = esquemaEcoMensagem.safeParse(mudanca.value.message_echoes?.[0])
-    // Eco não abre a janela de 24 horas; system e revoke (apagar mensagem) não contam como resposta humana.
+    const enviadaEm = eco.success ? interpretarTimestampMeta(eco.data.timestamp) : null
+    // Eco não abre janela de 24h; system, revoke, edit e reaction não contam como resposta humana; hora zero/inválida é ignorada.
     if (
       eco.success &&
       eco.data.to &&
-      eco.data.timestamp &&
-      eco.data.type !== 'system' &&
-      eco.data.type !== 'revoke'
+      enviadaEm !== null &&
+      enviadaEm.getTime() > 0 &&
+      (!eco.data.type || !TIPOS_ECO_IGNORADOS.has(eco.data.type))
     ) {
       await ouvintes.aoReceberEco?.({
         tx,
         espacoId,
         telefone: eco.data.to,
-        enviadaEm: new Date(Number(eco.data.timestamp) * 1000),
+        enviadaEm,
         recebidaEm: aviso.recebidoEm,
+        tipo: eco.data.type,
       })
     }
     return
@@ -258,13 +271,14 @@ async function processarAvisoWhatsapp(
 
   const mensagem = esquemaMensagem.safeParse(valor.messages?.[0])
   // "system" é aviso da própria Meta (troca de número, por exemplo), não mensagem da pessoa.
-  if (mensagem.success && mensagem.data.from && mensagem.data.timestamp && mensagem.data.type !== 'system') {
+  if (mensagem.success && mensagem.data.from && mensagem.data.type !== 'system') {
     await ouvintes.aoReceberMensagem?.({
       tx,
       espacoId,
       telefone: mensagem.data.from,
-      enviadaEm: new Date(Number(mensagem.data.timestamp) * 1000),
+      enviadaEm: interpretarTimestampMeta(mensagem.data.timestamp),
       recebidaEm: aviso.recebidoEm,
+      tipo: mensagem.data.type,
     })
   }
 

@@ -47,15 +47,19 @@ export const contatosRecebidos = pgTable(
       t.espacoId,
       t.canal,
       t.telefone,
-      t.ultimaMensagemEm.desc(),
-      t.id.desc(),
+      t.ultimaMensagemEm.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
     ),
-    index('contatos_recebidos_espaco_ultima_idx').on(t.espacoId, t.ultimaMensagemEm.desc(), t.id.desc()),
+    index('contatos_recebidos_espaco_ultima_idx').on(
+      t.espacoId,
+      t.ultimaMensagemEm.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
     index('contatos_recebidos_espaco_situacao_idx').on(
       t.espacoId,
       t.situacao,
-      t.ultimaMensagemEm.desc(),
-      t.id.desc(),
+      t.ultimaMensagemEm.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
     ),
     index('contatos_recebidos_espaco_pessoa_idx')
       .on(t.espacoId, t.pessoaId)
@@ -64,7 +68,7 @@ export const contatosRecebidos = pgTable(
     check('contatos_recebidos_telefone_valido', sql`${t.telefone} ~ '^\\+[0-9]{8,20}$'`),
     check(
       'contatos_recebidos_tipo_valido',
-      sql`${t.tipoReconhecido} is not null and ${t.tipoReconhecido} in ('cliente', 'contato_relacionado', 'ex_cliente', 'desconhecido')`,
+      sql`${t.tipoReconhecido} is not null and ${t.tipoReconhecido} in ('cliente', 'contato_relacionado', 'ex_cliente', 'cadastro', 'desconhecido')`,
     ),
     check(
       'contatos_recebidos_pessoa_coerente',

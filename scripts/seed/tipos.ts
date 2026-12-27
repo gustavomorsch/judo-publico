@@ -231,6 +231,7 @@ export const DEMO_IDS = {
   contatoRecebidoDesconhecidoA: '019a0000-0000-7000-8000-000000002904',
   contatoRecebidoResponsavelB: '019a0000-0000-7000-8000-000000002905',
   contatoRecebidoDesconhecidoB: '019a0000-0000-7000-8000-000000002906',
+  contatoRecebidoCadastroA: '019a0000-0000-7000-8000-000000002907',
   // Calculado em documentos.ts: termo de índice 3 do pacote no espaço A.
   termoViagemA: '019a0000-0000-7000-8000-000000008106',
 } as const
