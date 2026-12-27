@@ -106,6 +106,7 @@ it('define o pacote artes-marciais com os oito blocos, dicionário completo e re
     'boas_vindas',
     'reativacao',
     'pesquisa_saida',
+    'campanha_avaliacao',
   ])
   expect(obterModelosMensagemPacote(undefined)).toEqual([])
 })
