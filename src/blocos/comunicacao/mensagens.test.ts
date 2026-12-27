@@ -230,7 +230,7 @@ describe('COM.2: Envio assistido pelo WhatsApp do dono (serviço, banco e rotas)
     expect(eventosCriacao).toHaveLength(1)
   })
 
-  it('CA4: recusa preparar mensagem para pessoa sem telefone devolvendo "Sem telefone: Pedro Souza"', async () => {
+  it('CA4: recusa preparar mensagem para pessoa sem telefone devolvendo "Pessoa sem telefone válido."', async () => {
     banco = await prepararBanco()
     await semearEspacosDemo(banco.db)
     const executar = criarExecutor(banco)
@@ -253,7 +253,7 @@ describe('COM.2: Envio assistido pelo WhatsApp do dono (serviço, banco e rotas)
       ok: false,
       status: 400,
       code: 'SEM_TELEFONE',
-      message: 'Sem telefone: Pedro Souza',
+      message: 'Pessoa sem telefone válido.',
     })
 
     const linhas = await banco.db

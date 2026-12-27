@@ -75,6 +75,7 @@ function montarApp({
     if (url === '/api/teste/papeis') {
       return new Response(JSON.stringify({ error: { code: 'NOT_FOUND' } }), { status: 404 })
     }
+    if (url === '/api/comunicacao/regras-envio') return new Response(JSON.stringify({ regras: { silencioInicio: 1260, silencioFim: 480, limiteSemanalMensagens: 3 } }))
     if (url === '/api/comunicacao/modelos' && metodo === 'GET') {
       tentativasGet += 1
       if (falharGet && tentativasGet === 1) {

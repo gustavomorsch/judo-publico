@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { Bindings } from '../../servidor/bindings.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
+import { esquemaRegrasMensagens } from '../../lib/regras-mensagens.ts'
+import { lerRegrasMensagensNoBanco, salvarRegrasMensagensNoBanco, registrarEvento } from '../nucleo/index.ts'
 import { exigirPapel } from '../nucleo/index.ts'
 import { registrarRotasMensagens } from './rotas-mensagens.ts'
 import {
@@ -128,6 +130,39 @@ export function criarRotasComunicacao(dependencias: {
         { error: { code: 'INTERNAL', message: 'Não foi possível restaurar o modelo no momento.' } },
         500,
       )
+    }
+  })
+
+  // Papel mínimo: dono. A gravação SQL também confere o dono do espaço ativo.
+  rotas.get('/regras-envio', exigirPapel('dono'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    try {
+      const regras = await executarLeitura(c.env, contexto, (tx) => lerRegrasMensagensNoBanco(tx, contexto.espacoId))
+      if (!regras) return c.json({ error: { code: 'NOT_FOUND', message: 'Espaço não encontrado.' } }, 404)
+      return c.json({ regras })
+    } catch (erro) {
+      registrarErroSemTexto('/api/comunicacao/regras-envio', erro, contexto)
+      return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível carregar as regras.' } }, 500)
+    }
+  })
+  // Papel mínimo: dono, incluindo o caso Rahz, que não altera a preferência do dono.
+  rotas.put('/regras-envio', exigirPapel('dono'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    if (contexto.papel !== 'dono') return c.json({ error: { code: 'FORBIDDEN', message: 'Só o dono altera as regras.' } }, 403)
+    const validado = esquemaRegrasMensagens.safeParse(await c.req.json().catch(() => null))
+    if (!validado.success) return c.json({ error: { code: 'VALIDATION_FAILED', message: validado.error.issues[0]?.code === 'unrecognized_keys' ? 'Informe somente os horários e o limite.' : validado.error.issues[0]?.message ?? 'Verifique os horários e o limite.' } }, 400)
+    try {
+      const regras = await dependencias.executarTransacao(c.env, contexto, async (tx) => {
+        const salvas = await salvarRegrasMensagensNoBanco(tx, contexto, validado.data)
+        await registrarEvento(tx, contexto, { tipo: 'comunicacao.regras_alteradas', alvoTipo: 'espaco', alvoId: contexto.espacoId, dados: validado.data })
+        return salvas
+      })
+      return c.json({ regras })
+    } catch (erro) {
+      registrarErroSemTexto('/api/comunicacao/regras-envio', erro, contexto)
+      return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível salvar as regras.' } }, 500)
     }
   })
 

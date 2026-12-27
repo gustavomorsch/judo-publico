@@ -72,6 +72,7 @@ async function subirServidorEnvioAssistidoE2e() {
   }
 
   const app = criarApp({
+    agora: () => new Date('2026-12-23T15:00:00Z'),
     executarBancoAuth: (_env, fn) => comBancoAuthNoBanco(banco.db, (tx) => fn(tx as unknown as TransacaoAuth)),
     executarTransacaoUsuario: (_env, usuarioId, fn) =>
       comTransacaoUsuarioNoBanco(banco.db, usuarioId, (tx) => fn(tx as unknown as TransacaoNodePg)),
@@ -161,7 +162,7 @@ test.describe('COM.2: Envio assistido pelo WhatsApp no celular (375x812)', () =>
     const ambiente = await subirServidorEnvioAssistidoE2e()
     try {
       // Impede navegação externa real para wa.me mantendo verificação do link montado.
-      await page.route('https://wa.me/**', (route) => route.abort())
+      await page.context().route('https://wa.me/**', (route) => route.fulfill({ body: 'WhatsApp simulado.' }))
       await entrarComo(page, ambiente, DEMO_EMAILS.donoA)
 
       await page.goto(`${ambiente.baseUrl}/mensagens`)
@@ -183,13 +184,17 @@ test.describe('COM.2: Envio assistido pelo WhatsApp no celular (375x812)', () =>
         const linkEnviar = page.getByRole('link', { name: 'Enviar', exact: true })
         await expect(linkEnviar).toBeVisible()
         const href = await linkEnviar.getAttribute('href')
-        expect(href).toMatch(/^https:\/\/wa\.me\/\d+\?text=.+/)
+        expect(href).toBe('#enviar')
 
         // Impede abrir aba externa real no navegador headless enquanto exercita o clique real.
         await linkEnviar.evaluate((el) => {
           el.addEventListener('click', (e) => e.preventDefault(), { once: true })
         })
+        const aberta = page.waitForEvent('popup')
         await linkEnviar.click()
+        const janela = await aberta
+        await expect(janela).toHaveURL(/^https:\/\/wa\.me\/\d+\?text=.+/)
+        await janela.close()
         await expect(page.getByText(/Marcada como enviada\./)).toBeVisible()
         await expect(page.getByRole('button', { name: /Desfazer/ })).toBeVisible()
 
@@ -201,7 +206,11 @@ test.describe('COM.2: Envio assistido pelo WhatsApp no celular (375x812)', () =>
           await linkReenviar.evaluate((el) => {
             el.addEventListener('click', (e) => e.preventDefault(), { once: true })
           })
+          const reaberta = page.waitForEvent('popup')
           await linkReenviar.click()
+          const janela = await reaberta
+          await expect(janela).toHaveURL(/^https:\/\/wa\.me\/\d+\?text=.+/)
+          await janela.close()
           await expect(page.getByText(/Marcada como enviada\./)).toBeVisible()
         }
 

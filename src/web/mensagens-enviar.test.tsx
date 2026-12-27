@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { JANELA_DESFAZER_ENVIO_MS, type MensagemDto } from '@/lib/comunicacao'
 import { gerarLinkWhatsApp } from '@/lib/organizacoes'
 import { CENARIOS_BLOCOS } from '../../tests/fixtures/blocos.pior-caso'
@@ -55,11 +55,13 @@ function montarApp({
     }),
   ],
   falharGet = false,
+  falharEnvio = false,
 }: {
   papel?: 'dono' | 'equipe'
   demoBlocos?: boolean
   mensagensIniciais?: MensagemDto[]
   falharGet?: boolean
+  falharEnvio?: boolean
 } = {}) {
   let bancoMensagens = [...mensagensIniciais]
   let tentativasGet = 0
@@ -125,6 +127,7 @@ function montarApp({
     }
     const matchEnviar = /^\/api\/comunicacao\/mensagens\/([^/]+)\/enviar$/.exec(url)
     if (matchEnviar && metodo === 'POST') {
+      if (falharEnvio) return new Response(JSON.stringify({ error: { message: 'Limite semanal de mensagens atingido.' } }), { status: 409 })
       const id = decodeURIComponent(matchEnviar[1]!)
       const corpo = JSON.parse(String(init?.body ?? '{}')) as { textoFinal?: string }
       enviosChamados.push({ id, textoFinal: corpo.textoFinal })
@@ -181,9 +184,21 @@ function montarApp({
 }
 
 describe('TelaMensagensEnviar (/mensagens, COM.2)', () => {
+  beforeEach(() => { vi.spyOn(window, 'open').mockReturnValue({ location: { href: '' }, opener: null, close: vi.fn() } as unknown as Window) })
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it('reconfere a regra no clique, fecha a aba e mostra o bloqueio sem navegar ao WhatsApp', async () => {
+    const janela = { location: { href: '' }, opener: null, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(janela as unknown as Window)
+    montarApp({ falharEnvio: true })
+    fireEvent.click(await screen.findByRole('link', { name: 'Enviar' }))
+    expect(await screen.findByText('Limite semanal de mensagens atingido.')).toBeInTheDocument()
+    expect(janela.close).toHaveBeenCalledOnce()
+    expect(janela.location.href).toBe('')
+    expect(screen.queryByText(/Marcada como enviada/)).not.toBeInTheDocument()
   })
 
   it('CA1, CA2 e CA5: exibe nome, telefone e texto, ajusta texto, abre wa.me ao enviar com Desfazer e avança para Próxima sem voltar à lista', async () => {
@@ -196,13 +211,13 @@ describe('TelaMensagensEnviar (/mensagens, COM.2)', () => {
     const campoTexto = screen.getByLabelText('Texto da mensagem') as HTMLTextAreaElement
     expect(campoTexto.value).toBe('Oi, Carla! Mensalidade vence dia 10.')
 
-    // Ajusta o texto antes de enviar: o link wa.me acompanha na hora.
+    const janela = { location: { href: '' }, opener: null, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(janela as unknown as Window)
+    // O link externo só é liberado depois de a API conferir e reservar o envio.
     fireEvent.change(campoTexto, { target: { value: 'Oi, Carla! Mensalidade ajustada para dia 12.' } })
     const linkEnviar = screen.getByRole('link', { name: 'Enviar' })
-    expect(linkEnviar).toHaveAttribute(
-      'href',
-      gerarLinkWhatsApp('+5521999990020', 'Oi, Carla! Mensalidade ajustada para dia 12.'),
-    )
+    expect(linkEnviar).toHaveAttribute('href', '#enviar')
+    expect(janela.location.href).toBe('')
     expect(linkEnviar).toHaveAttribute('target', '_blank')
     expect(linkEnviar).toHaveAttribute('rel', 'noopener noreferrer')
 
@@ -214,6 +229,7 @@ describe('TelaMensagensEnviar (/mensagens, COM.2)', () => {
       textoFinal: 'Oi, Carla! Mensalidade ajustada para dia 12.',
     })
     expect(await screen.findByText(/Marcada como enviada\./)).toBeInTheDocument()
+    expect(janela.location.href).toBe(gerarLinkWhatsApp('+5521999990020', 'Oi, Carla! Mensalidade ajustada para dia 12.'))
     expect(screen.getByRole('button', { name: /Desfazer/ })).toBeInTheDocument()
 
     // Desfaz o envio: volta para a fila com o texto salvo.
@@ -267,6 +283,7 @@ describe('TelaMensagensEnviar (/mensagens, COM.2)', () => {
         criarMensagem({ id: 'a1', ...daApi, situacao: 'lida', enviadaEm }),
         criarMensagem({ id: 'a2', ...daApi, situacao: 'falhou', falhaCodigo: '130497' }),
         criarMensagem({ id: 'a3', ...daApi, situacao: 'sem_confirmacao', falhaCodigo: 'SEM_RESPOSTA' }),
+        criarMensagem({ id: 'a4', ...daApi, situacao: 'na_fila', agendadaPara: '2026-12-18T11:00:00.000Z', motivoRegra: 'Horário de silêncio.' }),
         criarMensagem({ id: 'm1', situacao: 'enviada', enviadaEm }),
       ],
     })
@@ -280,6 +297,7 @@ describe('TelaMensagensEnviar (/mensagens, COM.2)', () => {
     expect(screen.getByText('Sem confirmação, pedida em 17/12/2026 11:00')).toBeInTheDocument()
     expect(screen.getByText(/^Não deu para confirmar se a mensagem saiu\..*Código SEM_RESPOSTA\.$/)).toBeInTheDocument()
     expect(screen.getByText('Enviada em 17/12/2026 12:00')).toBeInTheDocument()
+    expect(screen.getByText('Na fila, pedida em 17/12/2026 11:00. Agendada para 18/12/2026 08:00. Horário de silêncio.')).toBeInTheDocument()
   })
 
   it('cobre estados de erro com Tentar de novo, estado vazio, pior caso com nome longo e bloqueio de equipe', async () => {

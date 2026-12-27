@@ -126,6 +126,8 @@ describe('Lembretes de hoje (/cobrancas/lembretes, DIN.15 e pior caso)', () => {
   })
 
   it('CA1, CA2 e CA5: filtra por origem=dinheiro, mostra Carla com link, abre WhatsApp e marca como enviada', async () => {
+    const janela = { location: { href: '' }, opener: null, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(janela as unknown as Window)
     const { urlsGet } = montarLembretes({ cenario: CENARIOS_LEMBRETES_PIOR_CASO.um })
 
     expect(await screen.findByRole('heading', { name: 'Lembretes de hoje' })).toBeInTheDocument()
@@ -137,13 +139,12 @@ describe('Lembretes de hoje (/cobrancas/lembretes, DIN.15 e pior caso)', () => {
     expect(campoTexto.value).toContain('https://pag.example/cobranca-carla-1')
 
     const linkEnviar = screen.getByRole('link', { name: 'Enviar' })
-    expect(linkEnviar).toHaveAttribute(
-      'href',
-      gerarLinkWhatsApp('+5521999990020', campoTexto.value),
-    )
+    expect(linkEnviar).toHaveAttribute('href', '#enviar')
+    expect(janela.location.href).toBe('')
 
     fireEvent.click(linkEnviar)
     expect(await screen.findByText(/Marcada como enviada\./)).toBeInTheDocument()
+    expect(janela.location.href).toBe(gerarLinkWhatsApp('+5521999990020', campoTexto.value))
   })
 
   it('cobre estado de erro com Tentar de novo, estado vazio e botão demo de preparo com data simulada', async () => {

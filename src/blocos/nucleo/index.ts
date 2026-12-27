@@ -174,3 +174,5 @@ export {
   lerLocalizacaoEspacoNoBanco,
   type LocalizacaoEspaco,
 } from './configuracao-espaco.ts'
+
+export { lerRegrasMensagensNoBanco, salvarRegrasMensagensNoBanco } from './regras-mensagens.ts'

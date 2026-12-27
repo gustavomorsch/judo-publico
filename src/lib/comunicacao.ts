@@ -331,6 +331,8 @@ export interface MensagemDto {
   enviadaEm: string | null
   falhaCodigo: string | null
   linkWhatsApp: string
+  motivoRegra?: string | null
+  agendadaPara?: string | null
 }
 
 export interface RespostaListaMensagensDto {

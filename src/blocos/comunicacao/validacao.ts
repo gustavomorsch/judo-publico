@@ -85,6 +85,7 @@ export const esquemaAtualizarTextoMensagem = z
 
 export const esquemaMarcarMensagemEnviada = z
   .object({
+    urgente: z.boolean().optional(),
     textoFinal: z
       .string({ error: 'Escreva o texto da mensagem.' })
       .trim()

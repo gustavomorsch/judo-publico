@@ -11,6 +11,7 @@ import {
   type VariavelModeloMensagem,
 } from '@/lib/comunicacao'
 import type { EspacoUsuario } from './espacos-api'
+import { ConfiguracoesRegrasMensagens } from './configuracoes-regras-mensagens'
 import { useTermos } from './use-termos'
 
 interface ErroRespostaApi {
@@ -320,6 +321,8 @@ export default function TelaMensagens({ espaco }: { espaco: EspacoUsuario }) {
           Ajuste os textos das mensagens no seu tom. Os dados da prévia são fictícios, só para conferir como o texto fica.
         </p>
       </div>
+
+      <ConfiguracoesRegrasMensagens espacoId={espaco.id} />
 
       {mensagem ? (
         <p role="status" className="text-sm font-medium text-primary wrap-anywhere">

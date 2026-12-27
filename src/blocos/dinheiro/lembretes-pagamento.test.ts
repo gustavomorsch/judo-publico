@@ -537,7 +537,7 @@ describe('DIN.15: Lembrete de pagamento pelo WhatsApp do dono (rotina, regras e 
       throw new Error('Falha ao criar cobranças do cenário O1')
     }
 
-    const agoraDia17 = new Date('2027-08-17T09:00:00.000Z')
+    const agoraDia17 = new Date('2027-08-17T15:00:00.000Z')
     const resumo17 = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
       prepararLembretesPagamentoDoEspacoNoBanco(tx as unknown as TransacaoNodePg, DEMO_IDS.espacoA, {
         agora: agoraDia17,

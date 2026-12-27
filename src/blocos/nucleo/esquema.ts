@@ -65,6 +65,9 @@ export const espacos = pgTable('espacos', {
     .notNull()
     .default(ANTECEDENCIA_COBRANCA_PADRAO_DIAS),
   // Onde o espaço fica, para saber quais feriados valem (AGD.8). Vazio: só os nacionais.
+  silencioInicio: smallint('silencio_inicio').notNull().default(21 * 60),
+  silencioFim: smallint('silencio_fim').notNull().default(8 * 60),
+  limiteSemanalMensagens: smallint('limite_semanal_mensagens').notNull().default(3),
   uf: text('uf'),
   municipioIbge: text('municipio_ibge'),
   // Identificador curto para páginas públicas do espaço (/e/<apelido>/avaliar, REP.1).
@@ -73,6 +76,7 @@ export const espacos = pgTable('espacos', {
   urlAvaliacaoGoogle: text('url_avaliacao_google'),
   criadoEm: momento('criado_em'),
 }, (t) => [
+  check('espacos_regras_mensagens_validas', sql`${t.silencioInicio} between 0 and 1439 and ${t.silencioFim} between 0 and 1439 and ${t.silencioInicio} <> ${t.silencioFim} and ${t.limiteSemanalMensagens} between 1 and 100`),
   unique('espacos_apelido_unique').on(t.apelido),
   check('espacos_blocos_ligados_validos', sql`case when array_ndims(${t.blocosLigados}) = 1 then
     ${t.blocosLigados} <@ ARRAY['nucleo', 'pessoas', 'agenda', 'presenca', 'niveis', 'documentos', 'equipe', 'dinheiro']::text[]
