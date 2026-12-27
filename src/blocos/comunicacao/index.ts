@@ -33,6 +33,8 @@ export {
 export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
 export {
   atualizarTextoMensagem,
+  contarMensagensPorOrigemModeloNoBanco,
+  contarMensagensPorPrefixoNaDataNoBanco,
   descartarMensagensPreparadasPorOrigemNoBanco,
   desfazerEnvioMensagem,
   listarMensagens,

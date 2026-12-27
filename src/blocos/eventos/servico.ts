@@ -1,26 +1,27 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { criarEsquemaCamposExtras } from '../../lib/campos-extras.ts'
+import { ROTULOS_PENDENCIA_PROVEDOR_COBRANCA } from '../../lib/dinheiro.ts'
 import {
   mensagemInscricoesEncerradas,
   mensagemPendencias,
-  PENDENCIAS_INSCRICAO,
   type EventoComInscricoesDto,
   type EventoEspacoDto,
+  type InscricaoCanceladaDto,
   type InscricaoDto,
-  type PendenciaInscricao,
   type PublicoEvento,
 } from '../../lib/eventos.ts'
 import { obterCamposExtrasInscricaoPacote, obterPacote, obterTiposEventoPacote, type Pacote } from '../../pacotes/index.ts'
 import type { BlocoId } from '../../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { listarGruposVisiveisNoBanco, obterLocalNoBanco } from '../agenda/index.ts'
-import { obterOferta } from '../dinheiro/index.ts'
+import { cobrarReferenciaNoBanco, encerrarCobrancasDaReferenciaNoBanco, obterOferta } from '../dinheiro/index.ts'
 import { listarTermos } from '../documentos/index.ts'
 import { existeListaConfirmadaNoBanco, FILTROS_LISTA_PESSOAS_NIVEIS } from '../niveis/index.ts'
 import { espacos, papelAtendeMinimo, registrarEvento } from '../nucleo/index.ts'
 import { listarNomesPessoasNoBanco, listarSegmentos, pessoaExisteNoBanco } from '../pessoas/index.ts'
 import { eventosEspaco, inscricoes, type EventoEspaco, type Inscricao } from './esquema.ts'
 import { TIPOS_EVENTO_EVENTOS } from './eventos.ts'
+import { confirmarInscricaoPagaNoBanco, lerPendenciasDoErro, referenciaDaInscricao } from './taxa.ts'
 import {
   esquemaCriarEvento,
   esquemaInscrever,
@@ -49,6 +50,24 @@ type Falha = Extract<ResultadoServicoEventos<never>, { ok: false }>
 const SEM_PERMISSAO: Falha = { ok: false, status: 403, code: 'FORBIDDEN', message: 'Somente o dono pode organizar eventos.' }
 const EVENTO_NAO_ENCONTRADO: Falha = { ok: false, status: 404, code: 'NOT_FOUND', message: 'Evento não encontrado neste espaço.' }
 const INSCRICAO_NAO_ENCONTRADA: Falha = { ok: false, status: 404, code: 'NOT_FOUND', message: 'Inscrição não encontrada neste espaço.' }
+
+// Devolver uma falha não desfaz o que a transação já gravou: quem falha depois de gravar lança este erro.
+class FalhaComDesfazer extends Error {
+  readonly falha: Falha
+  constructor(falha: Falha) {
+    super('Transação desfeita por uma falha prevista.')
+    this.falha = falha
+  }
+}
+
+async function devolverFalha<T>(executando: Promise<ResultadoServicoEventos<T>>): Promise<ResultadoServicoEventos<T>> {
+  try {
+    return await executando
+  } catch (erro) {
+    if (erro instanceof FalhaComDesfazer) return erro.falha
+    throw erro
+  }
+}
 
 const conflito = (message: string, details?: Record<string, string[]>): Falha => ({
   ok: false,
@@ -240,7 +259,8 @@ export async function obterEvento(
   })
 }
 
-// Convida ou inscreve uma pessoa. Quem já foi convidado passa a inscrito; qualquer outra repetição é recusada.
+// Convida ou inscreve uma pessoa. Quem já foi convidado passa a inscrito, e quem cancelou pode voltar; qualquer outra
+// repetição é recusada. Inscrever num evento com taxa cria a cobrança na mesma transação: ou grava tudo, ou nada (DIN.18).
 export async function inscrever(
   executar: ExecutorTransacaoEventosEspaco,
   contexto: ContextoSessao,
@@ -255,7 +275,7 @@ export async function inscrever(
   if (!validado.success) return validacao(validado.error.issues)
   const { pessoaId, situacao } = validado.data
 
-  return executar(contexto, async (tx): Promise<ResultadoServicoEventos<InscricaoDto>> => {
+  return devolverFalha(executar(contexto, async (tx): Promise<ResultadoServicoEventos<InscricaoDto>> => {
     const evento = await obterEventoNoBanco(tx, contexto.espacoId, param.data.id)
     if (!evento) return EVENTO_NAO_ENCONTRADO
     if (evento.situacao !== 'aberto') return conflito('Este evento não aceita mais inscrições.')
@@ -270,21 +290,18 @@ export async function inscrever(
     }
 
     const camposExtras = campos.data.valores
-    let gravada: Inscricao | undefined
-    if (situacao === 'inscrito') {
-      ;[gravada] = await tx
-        .update(inscricoes)
-        .set({ situacao, camposExtras: sql`${inscricoes.camposExtras} || ${JSON.stringify(camposExtras)}::jsonb` })
-        .where(
-          and(
-            eq(inscricoes.espacoId, contexto.espacoId),
-            eq(inscricoes.eventoId, evento.id),
-            eq(inscricoes.pessoaId, pessoaId),
-            eq(inscricoes.situacao, 'convidado'),
-          ),
-        )
-        .returning()
-    }
+    let [gravada] = await tx
+      .update(inscricoes)
+      .set({ situacao, camposExtras: sql`${inscricoes.camposExtras} || ${JSON.stringify(camposExtras)}::jsonb` })
+      .where(
+        and(
+          eq(inscricoes.espacoId, contexto.espacoId),
+          eq(inscricoes.eventoId, evento.id),
+          eq(inscricoes.pessoaId, pessoaId),
+          inArray(inscricoes.situacao, situacao === 'inscrito' ? ['convidado', 'cancelado'] : ['cancelado']),
+        ),
+      )
+      .returning()
     if (!gravada) {
       ;[gravada] = await tx
         .insert(inscricoes)
@@ -300,21 +317,81 @@ export async function inscrever(
       alvoId: gravada.id,
       dados: { eventoId: evento.id },
     })
-    return { ok: true, dados: paraInscricaoDto(gravada) }
-  })
+    if (situacao !== 'inscrito' || !evento.ofertaTaxaId) return { ok: true, dados: paraInscricaoDto(gravada) }
+
+    const taxa = await cobrarReferenciaNoBanco(
+      tx,
+      contexto,
+      {
+        referencia: referenciaDaInscricao(gravada.id),
+        ofertaId: evento.ofertaTaxaId,
+        pessoaId,
+        vencimento: evento.prazoInscricao,
+      },
+      { agora },
+    )
+    if (!taxa.ok) throw new FalhaComDesfazer(taxa)
+    if (!taxa.dados.paga) return { ok: true, dados: paraInscricaoDto(gravada) }
+    // Quem cancelou depois de pagar e voltou não paga de novo.
+    await confirmarInscricaoPagaNoBanco(tx, contexto.espacoId, gravada.id)
+    const [atual] = await tx
+      .select()
+      .from(inscricoes)
+      .where(and(eq(inscricoes.espacoId, contexto.espacoId), eq(inscricoes.id, gravada.id)))
+    return { ok: true, dados: paraInscricaoDto(atual!) }
+  }))
 }
 
-// O gatilho privado.conferir_confirmacao_inscricao recusa a confirmação e diz no DETAIL o que falta.
-function lerPendenciasDoErro(erro: unknown): PendenciaInscricao[] | null {
-  for (let atual = erro, i = 0; typeof atual === 'object' && atual !== null && i < 4; i++) {
-    const { constraint, detail, cause } = atual as { constraint?: unknown; detail?: unknown; cause?: unknown }
-    if (constraint === 'inscricoes_confirmacao_em_dia') {
-      const faltas = String(detail ?? '').split(',')
-      return PENDENCIAS_INSCRICAO.filter((item) => faltas.includes(item))
+// Cancela a inscrição, mesmo depois do prazo. Taxa não paga é cancelada junto; taxa paga (toda ou em parte) fica como
+// está e vira aviso para o dono decidir a devolução. Trava a cobrança antes da inscrição, na mesma ordem do pagamento.
+export async function cancelarInscricao(
+  executar: ExecutorTransacaoEventosEspaco,
+  contexto: ContextoSessao,
+  idBruto: string,
+  agora = new Date(),
+): Promise<ResultadoServicoEventos<InscricaoCanceladaDto>> {
+  if (!papelAtendeMinimo(contexto.papel, 'dono')) return SEM_PERMISSAO
+  const param = esquemaParametroIdEvento.safeParse({ id: idBruto })
+  if (!param.success) return INSCRICAO_NAO_ENCONTRADA
+  const daInscricao = and(eq(inscricoes.espacoId, contexto.espacoId), eq(inscricoes.id, param.data.id))
+
+  return devolverFalha(executar(contexto, async (tx): Promise<ResultadoServicoEventos<InscricaoCanceladaDto>> => {
+    const [lida] = await tx.select({ situacao: inscricoes.situacao }).from(inscricoes).where(daInscricao)
+    if (!lida) return INSCRICAO_NAO_ENCONTRADA
+    if (lida.situacao === 'cancelado') return conflito('Esta inscrição já está cancelada.')
+    if (lida.situacao === 'compareceu' || lida.situacao === 'ausente') {
+      return conflito('Não dá para cancelar depois de registrar a presença no evento.')
     }
-    atual = cause
-  }
-  return null
+
+    const { devolucaoPendente } = await encerrarCobrancasDaReferenciaNoBanco(
+      tx,
+      contexto,
+      referenciaDaInscricao(param.data.id),
+      { agora },
+    )
+    // Um pagamento ao mesmo tempo pode ter confirmado a inscrição: isso não impede o cancelamento. Já um convite que
+    // virou inscrição pode ter criado uma cobrança que esta transação não viu.
+    const [cancelada] = await tx
+      .update(inscricoes)
+      .set({ situacao: 'cancelado' })
+      .where(and(daInscricao, inArray(inscricoes.situacao, lida.situacao === 'convidado' ? ['convidado'] : ['inscrito', 'confirmado'])))
+      .returning()
+    if (!cancelada) throw new FalhaComDesfazer(conflito('Esta inscrição acabou de mudar. Atualize e tente de novo.'))
+    await registrarEvento(tx, contexto, {
+      tipo: TIPOS_EVENTO_EVENTOS.cancelado,
+      pessoaId: cancelada.pessoaId,
+      alvoTipo: 'inscricao',
+      alvoId: cancelada.id,
+      dados: { eventoId: cancelada.eventoId },
+    })
+    return {
+      ok: true,
+      dados: {
+        ...paraInscricaoDto(cancelada),
+        avisoTaxa: devolucaoPendente ? ROTULOS_PENDENCIA_PROVEDOR_COBRANCA.devolucao : null,
+      },
+    }
+  }))
 }
 
 // Confirma quem está inscrito. A regra (autorização aceita e taxa paga) é do banco, para valer em qualquer caminho.

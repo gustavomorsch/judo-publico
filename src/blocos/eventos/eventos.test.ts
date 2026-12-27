@@ -10,7 +10,7 @@ import { criarApp } from '../../servidor/app.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import { apagarTitular, exportarTitular, previaTitular } from '../../servidor/dados-titular.ts'
 import { comTransacaoNoBanco, type ContextoSessao, type TransacaoNodePg } from '../../servidor/transacao.ts'
-import { cobrancaItens, cobrancas, criarCobrancaAvulsa, registrarRecebimento } from '../dinheiro/index.ts'
+import { cobrancaItens, cobrancas, registrarRecebimento } from '../dinheiro/index.ts'
 import { aceites, criarTermo, publicarVersao, termos } from '../documentos/index.ts'
 import { eventos } from '../nucleo/index.ts'
 import { ofertas } from '../dinheiro/index.ts'
@@ -83,21 +83,10 @@ async function aceitar(termoVersaoId: string, pessoaId: string, responsavelId: s
     .insert(aceites)
     .values({ espacoId: donoA.espacoId, termoVersaoId, aceitoPor: responsavelId, emNomeDe: pessoaId, canal: 'link' })
 }
-// Faz o papel da DIN.18: cobrança avulsa com o item ligado à inscrição.
+// A cobrança da taxa nasce com a inscrição (DIN.18).
 async function cobrarTaxa(inscricaoId: string) {
-  const cobranca = dadosDe(
-    await criarCobrancaAvulsa(
-      executar,
-      donoA,
-      { pagadorId: DEMO_IDS.maeA, ofertaId: DEMO_IDS.ofertaAvulsaA, descricao: 'Taxa de exame', valorCentavos: 12_000, vencimento: '2026-12-05' },
-      { agora: AGORA },
-    ),
-  )
-  await banco.db
-    .update(cobrancaItens)
-    .set({ referenciaTipo: 'inscricao_evento', referenciaId: inscricaoId })
-    .where(eq(cobrancaItens.cobrancaId, cobranca.id))
-  return cobranca.id
+  const [item] = await banco.db.select().from(cobrancaItens).where(eq(cobrancaItens.referenciaId, inscricaoId))
+  return item!.cobrancaId
 }
 const receber = async (cobrancaId: string, valorCentavos: number) =>
   dadosDe(await registrarRecebimento(executar, donoA, cobrancaId, { valorCentavos, forma: 'pix' }, { agora: AGORA }))
@@ -385,7 +374,8 @@ describe('eventos: papéis, espaços e titular (EVT.1)', () => {
   })
 
   it('a prévia, a exportação e a exclusão do titular incluem as inscrições e preservam as dos outros', async () => {
-    const evento = await novoEvento()
+    // Sem taxa: a cobrança em aberto impediria a exclusão (coberto em taxa-evento.test.ts).
+    const evento = await novoEvento({ ofertaTaxaId: null })
     const inscricao = await novaInscricao(evento.id, DEMO_IDS.bentoA)
     await novaInscricao(evento.id, DEMO_IDS.anaA)
     const previa = await executar(donoA, (tx) => previaTitular(tx, donoA, DEMO_IDS.bentoA))
@@ -472,6 +462,7 @@ describe('eventos: rotas (EVT.1)', () => {
       ['/api/eventos', EXAME],
       [`/api/eventos/${id}/inscricoes`, { pessoaId: DEMO_IDS.filhoA2 }],
       [`/api/eventos/inscricoes/${DEMO_IDS.inscricaoA2}/confirmar`, {}],
+      [`/api/eventos/inscricoes/${DEMO_IDS.inscricaoA2}/cancelar`, {}],
       ['/api/demo/eventos', { pessoaId: DEMO_IDS.filhoA2 }],
     ] as const) {
       expect((await equipe(caminho, corpo)).status, caminho).toBe(403)

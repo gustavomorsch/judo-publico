@@ -76,7 +76,7 @@ import {
   registrarAvaliacaoPorApelido,
   registrarCliqueGooglePorToken,
 } from '../blocos/reputacao/index.ts'
-import { criarRotasDemoEventos, criarRotasEventos } from '../blocos/eventos/index.ts'
+import { criarRotasDemoEventos, criarRotasEventos, OUVINTE_COBRANCA_EVENTOS } from '../blocos/eventos/index.ts'
 import { criarRotasNiveis, FILTROS_LISTA_PESSOAS_NIVEIS } from '../blocos/niveis/index.ts'
 import {
   criarRotasPresenca,
@@ -2266,7 +2266,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/assinaturas', criarRotasAssinaturas({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/regras-periodo', criarRotasRegrasPeriodo({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/pausas', criarRotasPausas({ executarTransacao, executarTransacaoLeitura, agora }))
-  app.route('/api/cobrancas', criarRotasCobrancas({ executarTransacao, executarTransacaoLeitura, agora }))
+  app.route('/api/cobrancas', criarRotasCobrancas({ executarTransacao, executarTransacaoLeitura, agora, ouvinte: OUVINTE_COBRANCA_EVENTOS }))
   app.route(
     '/api/demo/assinaturas',
     criarRotasDemoAssinaturas({
@@ -2283,6 +2283,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       executarTransacaoLeitura,
       executarTransacaoSistema,
       agora,
+      ouvinte: OUVINTE_COBRANCA_EVENTOS,
     }),
   )
   app.route('/api/agenda/compromissos', criarRotasCompromissos({ executarTransacao, agora }))

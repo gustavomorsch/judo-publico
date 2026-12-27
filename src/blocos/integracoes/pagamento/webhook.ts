@@ -4,6 +4,7 @@ import type {
   DefinicaoOrigemWebhook,
 } from '../../../servidor/webhooks.ts'
 import { processarAvisoPagamentoProvedorNoBanco } from '../../dinheiro/index.ts'
+import { OUVINTE_COBRANCA_EVENTOS } from '../../eventos/index.ts'
 import { ErroTarefaCodigo } from '../../nucleo/index.ts'
 import { PROVEDOR_PAGAMENTO_FALSO } from './falso.ts'
 import type { AvisoPagamentoTraduzido, ProvedorPagamento } from './porta.ts'
@@ -32,7 +33,7 @@ export async function processarAvisoPagamentoPadrao(
   if (ctx.traduzido.espacoId !== ctx.webhook.espacoId) {
     throw new ErroTarefaCodigo('AVISO_CORPO_INVALIDO')
   }
-  await processarAvisoPagamentoProvedorNoBanco(
+  const resultado = await processarAvisoPagamentoProvedorNoBanco(
     ctx.webhook.tx,
     {
       espacoId: ctx.webhook.espacoId,
@@ -47,6 +48,10 @@ export async function processarAvisoPagamentoPadrao(
     },
     { agora: ctx.webhook.agora },
   )
+  // Taxa de evento paga confirma a inscrição na mesma transação da baixa (DIN.18).
+  if (resultado.acao === 'pagamento_recebido' && resultado.situacao === 'paga') {
+    await OUVINTE_COBRANCA_EVENTOS.aoPagar(ctx.webhook.tx, { espacoId: ctx.webhook.espacoId }, resultado.cobrancaId)
+  }
 }
 
 function ehAmbienteDesenvolvimentoOuTeste(ambiente: string | undefined): boolean {

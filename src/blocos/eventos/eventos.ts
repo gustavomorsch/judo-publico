@@ -4,4 +4,6 @@ export const TIPOS_EVENTO_EVENTOS = {
   convidado: 'eventos.convite_registrado',
   inscrito: 'eventos.inscricao_feita',
   confirmado: 'eventos.inscricao_confirmada',
+  confirmacaoDesfeita: 'eventos.confirmacao_desfeita',
+  cancelado: 'eventos.inscricao_cancelada',
 } as const

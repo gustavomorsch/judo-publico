@@ -6,6 +6,8 @@ const FRASES: Readonly<Record<string, string>> = {
   [TIPOS_EVENTO_EVENTOS.convidado]: 'Convite para',
   [TIPOS_EVENTO_EVENTOS.inscrito]: 'Inscrição em',
   [TIPOS_EVENTO_EVENTOS.confirmado]: 'Inscrição confirmada em',
+  [TIPOS_EVENTO_EVENTOS.confirmacaoDesfeita]: 'Confirmação desfeita em',
+  [TIPOS_EVENTO_EVENTOS.cancelado]: 'Inscrição cancelada em',
 }
 
 // "Inscrição em Festa junina": o nome vem do evento do espaço, lido agora pelo id gravado no histórico.

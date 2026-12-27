@@ -1,96 +1,28 @@
--- COM.4: RLS e permissões do envio pela API oficial, janelas de 24 horas e inclusão das janelas no fluxo LGPD.
--- O usuário só grava mensagem do envio assistido. As da API são gravadas pelo servidor: nem o dono muda o andamento.
-CREATE POLICY mensagens_insert_so_assistido ON public.mensagens AS RESTRICTIVE
-  FOR INSERT TO app_usuario
-  WITH CHECK (canal = 'whatsapp_assistido');
+-- DIN.18: taxa do evento. A baixa automática (app_sistema) confirma a inscrição paga, e a LGPD alcança a cobrança ligada a ela.
+-- app_sistema só lê identificadores e situação, e só leva "inscrito" a "confirmado". O gatilho da EVT.1 continua conferindo tudo.
+CREATE POLICY inscricoes_select_sistema ON public.inscricoes
+  FOR SELECT TO app_sistema
+  USING (
+    espaco_id = NULLIF(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
+  );
 --> statement-breakpoint
-CREATE POLICY mensagens_update_so_assistido ON public.mensagens AS RESTRICTIVE
-  FOR UPDATE TO app_usuario
-  USING (canal = 'whatsapp_assistido')
-  WITH CHECK (canal = 'whatsapp_assistido');
---> statement-breakpoint
--- app_sistema muda só o andamento das mensagens da API; destinatário, texto, origem e canal ficam fora do alcance dele.
-CREATE POLICY mensagens_update_api_sistema ON public.mensagens
+CREATE POLICY inscricoes_update_sistema ON public.inscricoes
   FOR UPDATE TO app_sistema
   USING (
     espaco_id = NULLIF(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
-    AND canal = 'api'
+    AND situacao = 'inscrito'
   )
   WITH CHECK (
     espaco_id = NULLIF(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
-    AND canal = 'api'
+    AND situacao = 'confirmado'
   );
 --> statement-breakpoint
-GRANT UPDATE (situacao, tentativa_em, enviada_em, falha_codigo, resumo_externo) ON TABLE public.mensagens TO app_sistema;
+GRANT SELECT (id, espaco_id, evento_id, pessoa_id, situacao) ON TABLE public.inscricoes TO app_sistema;
 --> statement-breakpoint
--- janelas_whatsapp: só o servidor grava e apaga; dono e rahz leem (exportação do titular).
-ALTER TABLE public.janelas_whatsapp ENABLE ROW LEVEL SECURITY;
+GRANT UPDATE (situacao) ON TABLE public.inscricoes TO app_sistema;
 --> statement-breakpoint
-REVOKE ALL ON TABLE public.janelas_whatsapp FROM PUBLIC, app_usuario, app_auth, app_sistema, app_publico;
---> statement-breakpoint
-CREATE POLICY janelas_whatsapp_select ON public.janelas_whatsapp
-  FOR SELECT TO app_usuario
-  USING (
-    espaco_id = NULLIF(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
-    AND privado.e_membro(espaco_id)
-    AND privado.papel_atual() IN ('dono', 'rahz')
-  );
---> statement-breakpoint
-CREATE POLICY janelas_whatsapp_sistema ON public.janelas_whatsapp
-  FOR ALL TO app_sistema
-  USING (
-    espaco_id = NULLIF(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
-  )
-  WITH CHECK (
-    espaco_id = NULLIF(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
-  );
---> statement-breakpoint
-GRANT SELECT ON TABLE public.janelas_whatsapp TO app_usuario;
---> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.janelas_whatsapp TO app_sistema;
---> statement-breakpoint
-CREATE TRIGGER janelas_whatsapp_espaco_fixo
-  BEFORE UPDATE ON public.janelas_whatsapp
-  FOR EACH ROW EXECUTE FUNCTION privado.impedir_troca_de_espaco();
---> statement-breakpoint
-CREATE TRIGGER janelas_whatsapp_atualizado_em
-  BEFORE UPDATE ON public.janelas_whatsapp
-  FOR EACH ROW EXECUTE FUNCTION privado.definir_atualizado_em();
---> statement-breakpoint
--- Mesma regra de telefoneWhatsappCanonico (src/lib/telefone.ts): celular brasileiro sem o nono dígito ganha o 9.
-CREATE FUNCTION privado.telefone_whatsapp(p_telefone text) RETURNS text
-LANGUAGE sql IMMUTABLE STRICT SET search_path = '' AS $$
-  SELECT '+' || pg_catalog.regexp_replace(
-    pg_catalog.regexp_replace(p_telefone, '[^0-9]', '', 'g'),
-    '^55([0-9]{2})([6-9][0-9]{7})$', '55\19\2'
-  );
-$$;
---> statement-breakpoint
-REVOKE ALL ON FUNCTION privado.telefone_whatsapp(text) FROM PUBLIC, app_usuario, app_auth, app_sistema, app_publico;
---> statement-breakpoint
--- COM.4 sobre EVT.1 (0142): preserva tudo o que já estava nas três funções e inclui as janelas na prévia, no resumo e na exclusão.
-CREATE OR REPLACE FUNCTION privado.fixar_pedido_titular() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
-BEGIN
-  IF current_user = 'app_usuario' THEN
-    NEW.feito_por := NULLIF(pg_catalog.current_setting('app.usuario_id', true), '')::uuid;
-  END IF;
-  NEW.feito_em := pg_catalog.now();
-  NEW.criado_em := NEW.feito_em;
-  IF EXISTS (SELECT 1 FROM pg_catalog.jsonb_each(NEW.resumo) r
-    WHERE r.key NOT IN (
-      'cadastro', 'relacoes', 'vinculos', 'observacoes', 'leituras_saude', 'presencas',
-      'progressoes', 'aceites', 'contratos_equipe', 'alocacoes', 'assinaturas', 'pausas',
-      'cobrancas', 'cobranca_itens', 'recebimentos', 'acordos', 'contas_pagar', 'pagamentos',
-      'mensagens', 'janelas_whatsapp', 'riscos', 'riscos_financeiros', 'respostas_saida',
-      'itens_elegibilidade', 'pedidos_avaliacao', 'avaliacoes', 'inscricoes',
-      'eventos', 'links', 'linhas_importacao'
-    )
-    OR pg_catalog.jsonb_typeof(r.value) <> 'number' OR r.value::text !~ '^[0-9]+$') THEN
-    RAISE EXCEPTION 'Resumo de pedido inválido' USING ERRCODE = '23514';
-  END IF;
-  RETURN NEW;
-END; $$;
---> statement-breakpoint
+-- DIN.18 sobre EVT.1 (0142): preserva tudo o que já estava nas duas funções. A prévia passa a contar, travar e exigir a
+-- solução das cobranças ligadas às inscrições da pessoa, mesmo quando quem paga é outra pessoa.
 CREATE OR REPLACE FUNCTION privado.previa_titular(p uuid, nome_confirmado text DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE e uuid := privado.espaco_titular(); n text; dia date; impedimento text; contagens jsonb;
@@ -122,6 +54,12 @@ BEGIN
           WHERE ci.espaco_id = e
             AND ci.cobranca_id = c.id
             AND v.pessoa_id = p
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM public.cobranca_itens ci
+          JOIN public.inscricoes i ON i.espaco_id = ci.espaco_id AND i.id = ci.referencia_id
+          WHERE ci.espaco_id = e AND ci.cobranca_id = c.id AND ci.referencia_tipo = 'inscricao_evento' AND i.pessoa_id = p
         )
       )
     ORDER BY c.id
@@ -156,6 +94,12 @@ BEGIN
           WHERE ci.espaco_id = e
             AND ci.cobranca_id = c.id
             AND v.pessoa_id = p
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM public.cobranca_itens ci
+          JOIN public.inscricoes i ON i.espaco_id = ci.espaco_id AND i.id = ci.referencia_id
+          WHERE ci.espaco_id = e AND ci.cobranca_id = c.id AND ci.referencia_tipo = 'inscricao_evento' AND i.pessoa_id = p
         )
       )
   ) THEN
@@ -207,6 +151,12 @@ BEGIN
             JOIN public.vinculos v ON v.espaco_id = a.espaco_id AND v.id = a.vinculo_id
             WHERE ci.espaco_id = e AND ci.cobranca_id = c.id AND v.pessoa_id = p
           )
+          OR EXISTS (
+            SELECT 1
+            FROM public.cobranca_itens ci
+            JOIN public.inscricoes i ON i.espaco_id = ci.espaco_id AND i.id = ci.referencia_id
+            WHERE ci.espaco_id = e AND ci.cobranca_id = c.id AND ci.referencia_tipo = 'inscricao_evento' AND i.pessoa_id = p
+          )
         )
     ),
     'cobranca_itens', (
@@ -221,6 +171,10 @@ BEGIN
             FROM public.assinaturas a
             JOIN public.vinculos v ON v.espaco_id = a.espaco_id AND v.id = a.vinculo_id
             WHERE a.espaco_id = e AND v.pessoa_id = p
+          )
+          OR (
+            ci.referencia_tipo = 'inscricao_evento'
+            AND ci.referencia_id IN (SELECT i.id FROM public.inscricoes i WHERE i.espaco_id = e AND i.pessoa_id = p)
           )
         )
     ),
@@ -237,6 +191,12 @@ BEGIN
             JOIN public.assinaturas a ON a.espaco_id = ci.espaco_id AND a.id = ci.assinatura_id
             JOIN public.vinculos v ON v.espaco_id = a.espaco_id AND v.id = a.vinculo_id
             WHERE ci.espaco_id = e AND ci.cobranca_id = c.id AND v.pessoa_id = p
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM public.cobranca_itens ci
+            JOIN public.inscricoes i ON i.espaco_id = ci.espaco_id AND i.id = ci.referencia_id
+            WHERE ci.espaco_id = e AND ci.cobranca_id = c.id AND ci.referencia_tipo = 'inscricao_evento' AND i.pessoa_id = p
           )
         )
     ),
@@ -255,6 +215,12 @@ BEGIN
             JOIN public.vinculos v ON v.espaco_id = a.espaco_id AND v.id = a.vinculo_id
             WHERE ci.espaco_id = e AND ci.cobranca_id = c.id AND v.pessoa_id = p
           )
+          OR EXISTS (
+            SELECT 1
+            FROM public.cobranca_itens ci
+            JOIN public.inscricoes i ON i.espaco_id = ci.espaco_id AND i.id = ci.referencia_id
+            WHERE ci.espaco_id = e AND ci.cobranca_id = c.id AND ci.referencia_tipo = 'inscricao_evento' AND i.pessoa_id = p
+          )
         )
     ),
     'contas_pagar', (SELECT count(*) FROM public.contas_pagar WHERE espaco_id = e AND favorecido_pessoa_id = p),
@@ -270,12 +236,6 @@ BEGIN
             AND m.origem_id IN (SELECT v.id FROM public.vinculos v WHERE v.espaco_id = e AND v.pessoa_id = p)
           )
         )
-    ),
-    'janelas_whatsapp', (
-      SELECT count(*)
-      FROM public.janelas_whatsapp j
-      JOIN public.pessoas ps ON ps.espaco_id = j.espaco_id AND privado.telefone_whatsapp(ps.telefone) = j.telefone
-      WHERE j.espaco_id = e AND ps.id = p
     ),
     'riscos', (SELECT count(*) FROM public.riscos WHERE espaco_id = e AND pessoa_id = p),
     'riscos_financeiros', (SELECT count(*) FROM public.riscos_financeiros WHERE espaco_id = e AND pessoa_id = p),
@@ -364,8 +324,6 @@ BEGIN
       WHERE espaco_id = e AND id IN (SELECT importacao_id FROM privado.linhas_importacao_titular(p));
   WHEN 'comunicacao' THEN
     DELETE FROM public.mensagens WHERE espaco_id = e AND pessoa_id = p;
-    DELETE FROM public.janelas_whatsapp WHERE espaco_id = e
-      AND telefone = (SELECT privado.telefone_whatsapp(ps.telefone) FROM public.pessoas ps WHERE ps.espaco_id = e AND ps.id = p);
   WHEN 'retencao' THEN
     DELETE FROM public.respostas_saida
       WHERE espaco_id = e
@@ -454,6 +412,12 @@ BEGIN
         AND fim_em IS NOT NULL
         AND fim_em <= dia;
   WHEN 'eventos' THEN
+    -- A cobrança fica (é registro financeiro), sem apontar para a inscrição apagada e sem o nome na descrição.
+    UPDATE public.cobranca_itens
+      SET descricao = 'Dados removidos a pedido do titular', referencia_tipo = NULL, referencia_id = NULL
+      WHERE espaco_id = e
+        AND referencia_tipo = 'inscricao_evento'
+        AND referencia_id IN (SELECT id FROM public.inscricoes WHERE espaco_id = e AND pessoa_id = p);
     DELETE FROM public.inscricoes WHERE espaco_id = e AND pessoa_id = p;
   WHEN 'pessoas' THEN
     DELETE FROM public.leituras_saude WHERE espaco_id = e AND observacao_id IN (SELECT id FROM public.observacoes WHERE espaco_id = e AND pessoa_id = p);

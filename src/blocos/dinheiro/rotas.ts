@@ -31,6 +31,7 @@ import {
 } from './cobrancas.ts'
 import { gerarCobrancasDoEspacoNoBanco } from './geracao-cobrancas.ts'
 import { prepararLembretesPagamentoDoEspacoNoBanco } from './lembretes-pagamento.ts'
+import type { OuvinteCobranca } from './referencias.ts'
 import {
   atualizarPausa,
   atualizarRegraPeriodo,
@@ -820,6 +821,7 @@ export function criarRotasDemoCobrancas(dependencias: {
   executarTransacaoLeitura?: ExecutorTransacaoDinheiroComEnv
   executarTransacaoSistema: ExecutorTransacaoSistemaDinheiroComEnv
   agora?: () => Date
+  ouvinte?: OuvinteCobranca
 }) {
   const executarLeitura = dependencias.executarTransacaoLeitura ?? dependencias.executarTransacao
   const obterAgora = dependencias.agora ?? (() => new Date())
@@ -1163,7 +1165,10 @@ export function criarRotasDemoCobrancas(dependencias: {
         dependencias.executarTransacao(c.env, ctx, fn)
 
       try {
-        const resultado = await registrarRecebimento(executar, contexto, id, dados, { agora: obterAgora() })
+        const resultado = await registrarRecebimento(executar, contexto, id, dados, {
+          agora: obterAgora(),
+          ouvinte: dependencias.ouvinte,
+        })
         if (!resultado.ok) {
           return c.json(
             { error: { code: resultado.code, message: resultado.message, details: resultado.details } },
@@ -1248,6 +1253,7 @@ export function criarRotasCobrancas(dependencias: {
   executarTransacao: ExecutorTransacaoDinheiroComEnv
   executarTransacaoLeitura?: ExecutorTransacaoDinheiroComEnv
   agora?: () => Date
+  ouvinte?: OuvinteCobranca
 }) {
   const executarLeitura = dependencias.executarTransacaoLeitura ?? dependencias.executarTransacao
   const obterAgora = dependencias.agora ?? (() => new Date())
@@ -1472,6 +1478,7 @@ export function criarRotasCobrancas(dependencias: {
       try {
         const resultado = await registrarAcordo(executar, contexto, id, dados, {
           agora: obterAgora(),
+          ouvinte: dependencias.ouvinte,
         })
         if (!resultado.ok) {
           return c.json(
@@ -1533,7 +1540,10 @@ export function criarRotasCobrancas(dependencias: {
         dependencias.executarTransacao(c.env, ctx, fn)
 
       try {
-        const resultado = await registrarRecebimento(executar, contexto, id, dados, { agora: obterAgora() })
+        const resultado = await registrarRecebimento(executar, contexto, id, dados, {
+          agora: obterAgora(),
+          ouvinte: dependencias.ouvinte,
+        })
         if (!resultado.ok) {
           return c.json(
             { error: { code: resultado.code, message: resultado.message, details: resultado.details } },
@@ -1580,6 +1590,7 @@ export function criarRotasCobrancas(dependencias: {
       try {
         const resultado = await desfazerRecebimento(executar, contexto, id, recebimentoId, {
           agora: obterAgora(),
+          ouvinte: dependencias.ouvinte,
         })
         if (!resultado.ok) {
           return c.json(

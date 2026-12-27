@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm'
 import type { Cartao, Encaixe } from '../../encaixes/tipos.ts'
 import { formatarTituloContaAmanha, obterRotuloContaPagar } from '../../lib/contas-pagar.ts'
 import {
@@ -8,7 +8,7 @@ import {
   somarDiasIso,
 } from '../../lib/dinheiro.ts'
 import { listarNomesPessoasNoBanco, listarOrganizacoesNoBanco } from '../pessoas/index.ts'
-import { categorias, cobrancas, contasPagar } from './esquema.ts'
+import { categorias, cobrancaItens, cobrancas, contasPagar } from './esquema.ts'
 
 export const ID_ENCAIXE_CONTAS_AMANHA = 'dinheiro.contas_amanha'
 export const ID_ENCAIXE_PENDENCIAS_PROVEDOR = 'dinheiro.pendencias_provedor'
@@ -154,6 +154,22 @@ export const encaixePendenciasProvedor: Encaixe = {
     if (linhas.length === 0) return []
 
     const somenteEstorno = linhas.every((l) => l.pendenciaProvedor === 'estorno')
+    // A devolução precisa dizer de quem é a taxa: a descrição do item ligado à inscrição traz a oferta e o primeiro nome.
+    // Um desconto acrescenta outro item, sem referência, que não serve de rótulo.
+    const devolucoes = linhas.filter((l) => l.pendenciaProvedor === 'devolucao').map((l) => l.id)
+    const itens = devolucoes.length
+      ? await ctx.tx
+          .select({ cobrancaId: cobrancaItens.cobrancaId, descricao: cobrancaItens.descricao })
+          .from(cobrancaItens)
+          .where(
+            and(
+              eq(cobrancaItens.espacoId, ctx.espacoId),
+              inArray(cobrancaItens.cobrancaId, devolucoes),
+              isNotNull(cobrancaItens.referenciaTipo),
+            ),
+          )
+      : []
+    const descricoes = new Map(itens.map((item) => [item.cobrancaId, `${item.descricao} · `]))
     const rotuloCobrancas = ctx.t('cobranca', { plural: true })
 
     if (linhas.length === 1) {
@@ -171,7 +187,7 @@ export const encaixePendenciasProvedor: Encaixe = {
           titulo,
           conteudo: {
             tipo: 'texto',
-            mensagem: `${formatarMoedaCentavos(item.valorTotalCentavos)} · vencimento ${formatarDataIsoBr(item.vencimento)} · sem alteração automática`,
+            mensagem: `${descricoes.get(item.id) ?? ''}${formatarMoedaCentavos(item.valorTotalCentavos)} · vencimento ${formatarDataIsoBr(item.vencimento)} · sem alteração automática`,
           },
           acao: {
             rotulo: `Ver ${rotuloCobrancas}`,
@@ -184,7 +200,11 @@ export const encaixePendenciasProvedor: Encaixe = {
     const totalTexto = linhas.length.toLocaleString('pt-BR')
     const titulo = somenteEstorno
       ? `Estornos do provedor para conferir (${totalTexto})`
-      : `Avisos do provedor para conferir (${totalTexto})`
+      : devolucoes.length === linhas.length
+        ? `Taxas pagas: decidir devolução (${totalTexto})`
+        : devolucoes.length > 0
+          ? `Avisos de pagamento para conferir (${totalTexto})`
+          : `Avisos do provedor para conferir (${totalTexto})`
 
     return [
       {
@@ -201,7 +221,7 @@ export const encaixePendenciasProvedor: Encaixe = {
               item.pendenciaProvedor !== null
                 ? ROTULOS_PENDENCIA_PROVEDOR_COBRANCA[item.pendenciaProvedor]
                 : 'Aviso do provedor para conferir',
-            detalhe: `${formatarMoedaCentavos(item.valorTotalCentavos)} · vencimento ${formatarDataIsoBr(item.vencimento)}`,
+            detalhe: `${descricoes.get(item.id) ?? ''}${formatarMoedaCentavos(item.valorTotalCentavos)} · vencimento ${formatarDataIsoBr(item.vencimento)}`,
           })),
         },
         acao: {
