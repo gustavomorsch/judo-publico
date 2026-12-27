@@ -613,6 +613,29 @@ describe('interessado: dados pessoais (VND.1)', () => {
     expect(await contarPessoas('Lucas Contato')).toBe(1)
     expect(await listarPresencaAtual(executar, donoA, aula)).toMatchObject([{ pessoaId: cadastro.pessoa.id, situacao: 'experimental' }])
   })
+
+  it.each([
+    { caso: 'cadastro sem o nono dígito', cadastroComNove: false },
+    { caso: 'interessado sem o nono dígito', cadastroComNove: true },
+  ])('alcança o interessado sem ligação pelo telefone: $caso', async ({ cadastroComNove }) => {
+    const comNove = entrada().telefone
+    const semNove = comNove.replace(/^(\+55\d{2})9/, '$1')
+    expect(semNove).toHaveLength(comNove.length - 1)
+    const [telefonePessoa, telefoneInteressado] = cadastroComNove ? [comNove, semNove] : [semNove, comNove]
+    const pessoa = uuidv7()
+    await banco.db.execute(sql`
+      insert into public.pessoas (id, espaco_id, nome, telefone)
+      values (${pessoa}::uuid, ${donoA.espacoId}::uuid, 'Marina Digito', ${telefonePessoa})
+    `)
+    const [criado] = await banco.db.insert(oportunidades)
+      .values({ ...MARINA, espacoId: donoA.espacoId, criancaNome: 'Lucas Digito', telefone: telefoneInteressado })
+      .returning({ id: oportunidades.id })
+
+    expect.soft((await executar(donoA, (tx) => previaTitular(tx, donoA, pessoa))).contagens.oportunidades).toBe(1)
+    expect.soft(JSON.stringify(await executar(donoA, (tx) => exportarTitular(tx, donoA, pessoa, ['nucleo', 'pessoas'])))).toContain('Lucas Digito')
+    await executar(donoA, (tx) => apagarTitular(tx, donoA, pessoa, 'Marina Digito'))
+    expect.soft(await banco.db.select().from(oportunidades).where(eq(oportunidades.id, criado!.id))).toEqual([])
+  })
 })
 
 describe('interessado: rotas (VND.1)', () => {

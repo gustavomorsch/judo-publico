@@ -408,13 +408,17 @@ REVOKE ALL ON FUNCTION privado.apagar_interessado(uuid) FROM PUBLIC, app_usuario
 GRANT EXECUTE ON FUNCTION privado.apagar_interessado(uuid) TO app_usuario;
 --> statement-breakpoint
 -- Interessados de uma pessoa cadastrada: os que viraram o cadastro dela ou do dependente dela e os que têm o telefone dela,
--- mesmo já matriculados: quem fez o contato pode não ser quem ficou como responsável.
+-- mesmo já matriculados: quem fez o contato pode não ser quem ficou como responsável. O nono dígito não conta na comparação.
 CREATE FUNCTION privado.oportunidades_titular(p uuid) RETURNS SETOF uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT o.id FROM public.oportunidades o
   JOIN public.pessoas pessoa ON pessoa.espaco_id = o.espaco_id AND pessoa.id = p
   WHERE o.espaco_id = privado.espaco_titular()
-    AND (o.pessoa_id = p OR o.responsavel_id = p OR o.telefone = pessoa.telefone)
+    AND (
+      o.pessoa_id = p
+      OR o.responsavel_id = p
+      OR privado.telefone_whatsapp(o.telefone) = privado.telefone_whatsapp(pessoa.telefone)
+    )
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION privado.oportunidades_titular(uuid) FROM PUBLIC, app_usuario, app_auth, app_sistema, app_publico;
