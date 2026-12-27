@@ -2,6 +2,7 @@ import { and, asc, eq, ne, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { BlocoId } from '../pacotes/tipos.ts'
+import { esquemaDadosResultadoEvento, gravarResultadoFila, type DadosResultadoEvento } from '../blocos/eventos/index.ts'
 import {
   demoMarcacoes,
   exigirPapel,
@@ -13,6 +14,7 @@ import {
   gravarObservacaoFila,
 } from '../blocos/pessoas/index.ts'
 import { gravarPresencaFila, esquemaDadosPresenca } from '../blocos/presenca/index.ts'
+import { TIPO_FILA_RESULTADO_EVENTO } from '../lib/eventos.ts'
 import { RecusaItemFila } from '../lib/fila-recusa.ts'
 import { TIPO_FILA_OBSERVACAO } from '../lib/observacoes.ts'
 import { TIPO_FILA_PRESENCA } from '../lib/presencas.ts'
@@ -73,6 +75,7 @@ interface DefinicaoTipoFila<TDados = unknown> {
     contexto: ContextoSessao,
     item: { id: string; criadoEm: string },
     dados: TDados,
+    agora: Date,
   ) => Promise<'aceito' | 'repetido'>
 }
 
@@ -118,10 +121,19 @@ const definicaoObservacao: DefinicaoTipoFila<z.infer<typeof esquemaDadosFilaObse
   gravar: (tx, contexto, item, dados) => gravarObservacaoFila(tx, contexto, item, dados),
 }
 
+// EVT.4: só o dono marca, porque aprovar grava a progressão, que a equipe não registra.
+const definicaoResultadoEvento: DefinicaoTipoFila<DadosResultadoEvento> = {
+  bloco: 'nucleo',
+  papelMinimo: 'dono',
+  esquemaDados: esquemaDadosResultadoEvento,
+  gravar: gravarResultadoFila,
+}
+
 const TIPOS_FILA: ReadonlyMap<string, DefinicaoTipoFila<unknown>> = new Map([
   ['demo-marcacao', definicaoDemoMarcacao as DefinicaoTipoFila<unknown>],
   [TIPO_FILA_PRESENCA, definicaoPresenca as DefinicaoTipoFila<unknown>],
   [TIPO_FILA_OBSERVACAO, definicaoObservacao as DefinicaoTipoFila<unknown>],
+  [TIPO_FILA_RESULTADO_EVENTO, definicaoResultadoEvento as DefinicaoTipoFila<unknown>],
 ])
 
 const CODIGOS_RECUSA_BANCO = new Set(['23505', '23514', '23503', '22P02'])
@@ -148,7 +160,7 @@ export function obterAutorizacaoTipoFila(tipo: string): { bloco: BlocoId; papelM
   return definicao ? { bloco: definicao.bloco, papelMinimo: definicao.papelMinimo, ambientes: definicao.ambientes } : undefined
 }
 
-export function criarRotasFila(dependencias: { executarTransacao: ExecutorTransacaoFila }) {
+export function criarRotasFila(dependencias: { executarTransacao: ExecutorTransacaoFila; agora?: () => Date }) {
   const rotas = new Hono<{ Bindings: Bindings; Variables: VariaveisRotasFila }>()
 
   // Papel mínimo: rahz. Lista as marcações da demonstração gravadas no banco do espaço ativo.
@@ -284,6 +296,7 @@ export function criarRotasFila(dependencias: { executarTransacao: ExecutorTransa
         )
       }
 
+      const agora = dependencias.agora?.() ?? new Date()
       try {
         const resultados = await dependencias.executarTransacao(c.env, contexto, async (tx) => {
           const saida: ResultadoItemFilaServidor[] = []
@@ -302,7 +315,7 @@ export function criarRotasFila(dependencias: { executarTransacao: ExecutorTransa
 
             await tx.execute(sql`savepoint item_fila`)
             try {
-              const situacao = await definicao.gravar(tx, contexto, item, dadosValidados.data)
+              const situacao = await definicao.gravar(tx, contexto, item, dadosValidados.data, agora)
               await tx.execute(sql`release savepoint item_fila`)
               saida.push({ id: item.id, situacao })
             } catch (erro) {

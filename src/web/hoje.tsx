@@ -253,7 +253,13 @@ export function ConteudoHoje({
   const dataAtual = semConexao ? preparo.data?.dia : consulta.data?.data
   const dataPorExtenso = dataAtual ? formatarDataPorExtenso(dataAtual) : null
   const nomeEspaco = consulta.data?.espacoNome ?? espaco.nome
-  const cartoes: Cartao[] = semConexao ? (preparo.data?.listas ?? []).map(lista => ({
+  const cartoesEventos: Cartao[] = (preparo.data?.eventos ?? []).filter(evento => evento.inscritos.length > 0).map(evento => ({
+    id: evento.eventoId, encaixeId: 'eventos.do_dia', bloco: 'nucleo', prioridade: 10,
+    titulo: evento.nome, ...(evento.hora ? { horario: evento.hora } : {}),
+    conteudo: { tipo: 'texto', mensagem: `${evento.inscritos.filter(i => i.situacao !== 'confirmado').length} de ${evento.inscritos.length} marcados` },
+    acao: { rotulo: 'Marcar presença', destino: `/eventos/${evento.eventoId}/presenca` },
+  }))
+  const cartoesDoDia: Cartao[] = semConexao ? (preparo.data?.listas ?? []).map(lista => ({
     id: lista.compromisso.id, encaixeId: 'agenda.compromissos_hoje', bloco: 'agenda', prioridade: 20,
     titulo: lista.compromisso.grupoNome ?? t('compromisso', { maiuscula: true }),
     subtitulo: lista.compromisso.localNome, horario: lista.compromisso.horaInicio,
@@ -262,6 +268,7 @@ export function ConteudoHoje({
       : `${t('presenca', { maiuscula: true })} ${lista.compromisso.situacao === 'realizada' ? flexaoGenero(t, 'presenca', 'feito', 'feita') : 'a fazer'}` },
     ...(lista.compromisso.situacao !== 'cancelada' ? { acao: { rotulo: `Fazer ${t('presenca')}`, destino: `/compromissos/${lista.compromisso.id}/chamada` } } : {}),
   })) : consulta.data?.cartoes ?? []
+  const cartoes = [...cartoesEventos, ...cartoesDoDia]
 
   function tentarNovamente() {
     if (modoSemRede) {

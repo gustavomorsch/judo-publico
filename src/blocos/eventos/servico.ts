@@ -13,6 +13,7 @@ import {
   type ListaEventosDto,
   type OpcoesEventoDto,
   type PendenciaInscricao,
+  type PresencaEventoDto,
   type PublicoEvento,
   type SituacaoInscricao,
 } from '../../lib/eventos.ts'
@@ -42,6 +43,7 @@ import { espacos, gerarId, papelAtendeMinimo, registrarEvento, registrarEventosE
 import { listarAtivos, listarNomesPessoasNoBanco, listarSegmentos, membrosDoSegmento, pessoaExisteNoBanco } from '../pessoas/index.ts'
 import { eventosEspaco, inscricoes, type EventoEspaco, type Inscricao } from './esquema.ts'
 import { TIPOS_EVENTO_EVENTOS } from './eventos.ts'
+import { obterPresencaDoEventoNoBanco } from './resultado.ts'
 import { confirmarInscricaoPagaNoBanco, lerRecusaDaConfirmacao, referenciaDaInscricao, TIPO_REFERENCIA_INSCRICAO } from './taxa.ts'
 import {
   esquemaCriarEvento,
@@ -512,6 +514,9 @@ export async function obterEvento(
         ...paraEventoDto(evento, contexto),
         localNome: local?.nome ?? evento.localTexto,
         inscricoesAbertas: evento.situacao === 'aberto' && hoje <= evento.prazoInscricao,
+        ...(papelAtendeMinimo(contexto.papel, 'dono')
+          ? { podeMarcarPresenca: evento.situacao !== 'cancelado' && hoje >= evento.data }
+          : {}),
         painel: {
           ...contarFunil(itens.map((item) => ({ situacao: item.situacao, total: 1 }))),
           semAutorizacao: autorizados ? semA('autorizacao') : null,
@@ -526,6 +531,20 @@ export async function obterEvento(
       },
     }
   })
+}
+
+// Lista para marcar presença e resultado no dia. Só o dono marca (EVT.4).
+export async function obterPresencaEvento(
+  executar: ExecutorTransacaoEventosEspaco,
+  contexto: ContextoSessao,
+  idBruto: string,
+  agora = new Date(),
+): Promise<ResultadoServicoEventos<PresencaEventoDto>> {
+  if (!papelAtendeMinimo(contexto.papel, 'dono')) return SEM_PERMISSAO
+  const param = esquemaParametroIdEvento.safeParse({ id: idBruto })
+  if (!param.success) return EVENTO_NAO_ENCONTRADO
+  const presenca = await executar(contexto, (tx) => obterPresencaDoEventoNoBanco(tx, contexto, param.data.id, agora))
+  return presenca ? { ok: true, dados: presenca } : EVENTO_NAO_ENCONTRADO
 }
 
 // Convida ou inscreve uma pessoa. Quem já foi convidado passa a inscrito, e quem cancelou pode voltar; qualquer outra

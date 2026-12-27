@@ -82,7 +82,7 @@ export const inscricoes = pgTable(
     eventoId: uuid('evento_id').notNull(),
     pessoaId: uuid('pessoa_id').notNull(),
     situacao: text('situacao').$type<SituacaoInscricao>().notNull(),
-    // Resultado no dia do evento. Os valores aceitos e a gravação ficam para a EVT.4.
+    // Resultado no dia do evento, só nos tipos com resultado. Os valores aceitos ficam em src/lib/eventos.ts (EVT.4).
     resultado: text('resultado'),
     camposExtras: jsonb('campos_extras').$type<ValoresCamposExtras>().notNull().default(sql`'{}'::jsonb`),
     criadoEm: momento('criado_em'),

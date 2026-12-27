@@ -1,3 +1,4 @@
+import type { PresencaEventoDto } from './eventos.ts'
 import type {
   CompromissoPresencaDto,
   ExperimentalListaPresencaDto,
@@ -33,6 +34,8 @@ export interface PreparoDia {
   dia: string
   fuso: string
   listas: ListaDia[]
+  // Eventos de hoje, com quem está confirmado. Só o dono recebe (EVT.4).
+  eventos?: PresencaEventoDto[]
 }
 export const AVISO_BAIXAR_DIA = 'Abra o app com internet uma vez hoje para baixar as chamadas'
 export function diaNoFuso(fuso: string, agora = new Date()): string {

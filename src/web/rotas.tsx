@@ -68,6 +68,7 @@ const TelaGraduacaoPreguicosa = lazy(() => import('./graduacao'))
 const TelaMontarExamePreguicosa = lazy(() => import('./montar-exame'))
 const TelaEventosPreguicosa = lazy(() => import('./eventos'))
 const TelaEventoPreguicosa = lazy(() => import('./evento'))
+const TelaEventoPresencaPreguicosa = lazy(() => import('./evento-presenca'))
 const TelaNiveisPreguicosa = lazy(() => import('./niveis'))
 const TelaImportacaoPreguicosa = lazy(() => import('./importacao'))
 const TelaTermosPreguicosa = lazy(() => import('./termos'))
@@ -169,6 +170,7 @@ export const NOMES_TELAS_FIXAS: Readonly<Record<string, DefinicaoNomeTela>> = {
   '/cobrancas/atrasos': { label: 'Atrasos e acordos' },
   '/instalar': { label: 'Instalar o app' },
   '/eventos/$id': { termoLabel: 'evento' },
+  '/eventos/$id/presenca': { label: 'Presença' },
 }
 
 export const NOMES_TELAS_POR_ROTA: Readonly<Record<string, DefinicaoNomeTela>> = {
@@ -370,6 +372,10 @@ function LayoutPrincipal() {
       void queryClient.invalidateQueries({ queryKey: ['agenda-semana', espacoVisivel.id] })
       void queryClient.invalidateQueries({ queryKey: ['hoje', espacoVisivel.id] })
       void queryClient.invalidateQueries({ queryKey: ['implantacao', espacoVisivel.id] })
+      // O resultado de um evento muda o nível de quem foi aprovado e a lista guardada no celular (EVT.4).
+      for (const chave of ['eventos', 'progressoes', 'graduacao', 'ficha', 'preparo-dia']) {
+        void queryClient.invalidateQueries({ queryKey: [chave, espacoVisivel.id] })
+      }
     }
   }, [espacoVisivel, queryClient])
 
@@ -928,6 +934,13 @@ function PaginaEventos() {
 function PaginaEvento() {
   const { id } = eventoRota.useParams()
   return <RotaAutenticada><ConteudoComEspaco papelMinimo="equipe">{({ espaco }) => <Suspense fallback={<p aria-busy="true">Carregando...</p>}><TelaEventoPreguicosa key={`${espaco.id}-${id}`} espaco={espaco} id={id} /></Suspense>}</ConteudoComEspaco></RotaAutenticada>
+}
+
+// Abre sem rede com a lista guardada no celular (EVT.4).
+function PaginaEventoPresenca() {
+  const { id } = eventoPresencaRota.useParams()
+  const fila = useFila()
+  return <RotaAutenticada permiteSemRede><ConteudoComEspaco permiteSemRede papelMinimo="dono">{({ espaco }) => <Suspense fallback={<p aria-busy="true">Carregando...</p>}><TelaEventoPresencaPreguicosa key={`${espaco.id}-${id}`} espaco={espaco} id={id} fila={fila} /></Suspense>}</ConteudoComEspaco></RotaAutenticada>
 }
 
 function PaginaNiveis() {
@@ -2289,6 +2302,12 @@ const eventoRota = createRoute({
   component: PaginaEvento,
 })
 
+const eventoPresencaRota = createRoute({
+  getParentRoute: () => raiz,
+  path: '/eventos/$id/presenca',
+  component: PaginaEventoPresenca,
+})
+
 const cobrancasAtrasosRota = createRoute({
   getParentRoute: () => raiz,
   path: '/cobrancas/atrasos',
@@ -2356,6 +2375,7 @@ const arvore = raiz.addChildren([
   clienteNovoRota,
   fichaRota,
   eventoRota,
+  eventoPresencaRota,
   cobrancasAtrasosRota,
   entrar,
   linkPublicoRaiz.addChildren([linkPublicoSemToken, linkPublicoComToken]),

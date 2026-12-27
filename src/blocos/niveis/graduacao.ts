@@ -32,7 +32,7 @@ export async function hojeNoEspaco(tx: TransacaoNodePg, contexto: ContextoSessao
 const executorNaTransacao = (tx: TransacaoNodePg): ExecutorTransacaoNiveis => (_ctx, fn) => fn(tx)
 
 // A trava é na chave lógica: progressoes é imutável e a equipe não pode atualizar pessoas.
-async function travarPessoa(tx: TransacaoNodePg, contexto: ContextoSessao, pessoaId: string) {
+export async function travarPessoa(tx: TransacaoNodePg, contexto: ContextoSessao, pessoaId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${contexto.espacoId}:${pessoaId.toLowerCase()}`}, 0))`)
 }
 

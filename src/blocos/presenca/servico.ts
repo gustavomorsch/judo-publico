@@ -332,6 +332,10 @@ export async function obterListaPresencaCompromisso(
                      and n.id = pg.nivel_id
                     where pg.espaco_id = el.espaco_id
                       and pg.pessoa_id = el.id
+                      and pg.origem <> 'correcao' and not exists (
+                        select 1 from public.progressoes co
+                        where co.espaco_id = pg.espaco_id and co.corrige_id = pg.id and co.origem = 'correcao'
+                      )
                     order by pg.concedida_em desc, pg.criado_em desc, pg.id desc
                     limit 1
                   )

@@ -169,6 +169,8 @@ export interface ConfiguracaoRetencaoPacote {
 export interface TipoEventoPacote {
   readonly chave: string
   readonly rotulo: string
+  // Avaliação: além da presença, cada um sai aprovado ou não aprovado (EVT.4).
+  readonly comResultado?: boolean
 }
 
 export interface ConfiguracaoEventosPacote {

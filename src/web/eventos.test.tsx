@@ -191,6 +191,19 @@ describe('Painel de um evento (EVT.2)', () => {
     expect(container.textContent).not.toMatch(SEM_LIXO)
   })
 
+  it('EVT.4: mostra o resultado de quem veio e só oferece marcar presença quando o servidor libera', async () => {
+    const inscricoes = EVENTO_PIOR_CASO.inscricoes.map((i) => (i.situacao === 'compareceu' ? { ...i, resultado: 'aprovado' } : i))
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(responder({ ...EVENTO_PIOR_CASO, inscricoes, podeMarcarPresenca: true }))
+    const noDia = montar(tela())
+    expect(await screen.findByText('Compareceu · Aprovado')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Marcar presença' })).toHaveAttribute('href', `/eventos/${EVENTO_PIOR_CASO.id}/presenca`)
+    noDia.unmount()
+    fetch.mockResolvedValue(responder({ ...EVENTO_PIOR_CASO, podeMarcarPresenca: false }))
+    montar(tela())
+    await secao('Confirmados')
+    expect(screen.queryByRole('link', { name: 'Marcar presença' })).not.toBeInTheDocument()
+  })
+
   it('cancelar pede confirmação, explica a taxa e o erro aparece ao lado da pessoa', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
       init?.method === 'POST' ? erro('Esta inscrição acabou de mudar. Atualize e tente de novo.', 409) : responder(EVENTO_PIOR_CASO))

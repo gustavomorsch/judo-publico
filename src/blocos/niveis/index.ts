@@ -10,6 +10,14 @@ export {
   listarListasConfirmadasNoBanco,
   montarElegibilidade,
 } from './elegibilidade.ts'
+export {
+  concederNivelDaAvaliacaoNoBanco,
+  corrigirProgressaoNoBanco,
+  listarAlvosDaAvaliacaoNoBanco,
+  listarNiveisDasProgressoesVigentesNoBanco,
+  type AlvoAvaliacao,
+} from './avaliacao.ts'
+export { travarPessoa as travarGraduacaoDaPessoaNoBanco } from './graduacao.ts'
 export { FILTROS_LISTA_PESSOAS_NIVEIS, filtroNivelListaPessoas } from './filtros.ts'
 export {
   criteriosNivel,

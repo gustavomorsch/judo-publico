@@ -38,6 +38,10 @@ export async function prepararDia(executar: ExecutorTransacaoPresenca, contexto:
               select jsonb_build_object('id', n.id, 'nome', n.nome, 'cor', n.cor)
               from public.progressoes pg join public.niveis n on n.espaco_id = pg.espaco_id and n.id = pg.nivel_id
               where pg.espaco_id = p.espaco_id and pg.pessoa_id = p.id
+                and pg.origem <> 'correcao' and not exists (
+                  select 1 from public.progressoes co
+                  where co.espaco_id = pg.espaco_id and co.corrige_id = pg.id and co.origem = 'correcao'
+                )
               order by pg.concedida_em desc, pg.criado_em desc, pg.id desc limit 1
             ) else null end,
             'temAlerta', ${alertaPessoaSql(sql`p.espaco_id`, sql`p.id`, sql`c.grupo_id`)}

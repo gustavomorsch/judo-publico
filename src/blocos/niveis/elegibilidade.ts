@@ -296,7 +296,7 @@ function incluidosPorData(espacoId: string, filtroData: SQL): SQL {
       order by l.data_avaliacao, l.confirmada_por, l.confirmada_em desc, l.id desc
     ),
     decisoes as (
-      select distinct on (v.data_avaliacao, i.pessoa_id) v.data_avaliacao, i.pessoa_id, i.incluido
+      select distinct on (v.data_avaliacao, i.pessoa_id) v.data_avaliacao, i.pessoa_id, i.incluido, i.proximo_nivel_id
       from valendo v
       inner join public.listas_elegibilidade_itens i on i.espaco_id = ${espacoId}::uuid and i.lista_id = v.id
       order by v.data_avaliacao, i.pessoa_id, v.confirmada_em desc, v.id desc
@@ -310,6 +310,20 @@ export async function listarIncluidosDaListaNoBanco(tx: TransacaoNodePg, espacoI
     select d.pessoa_id::text as pessoa_id from decisoes d where d.incluido
   `)
   return res.rows.map((linha) => linha.pessoa_id)
+}
+
+// Próximo nível de quem ficou marcado, como estava na lista confirmada (EVT.4).
+export async function listarProximosDaListaNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  dataAvaliacao: string,
+): Promise<Map<string, string>> {
+  const res = await tx.execute<{ pessoa_id: string; proximo_nivel_id: string }>(sql`
+    ${incluidosPorData(espacoId, sql`l.data_avaliacao = ${dataAvaliacao}::date`)}
+    select d.pessoa_id::text as pessoa_id, d.proximo_nivel_id::text as proximo_nivel_id
+    from decisoes d where d.incluido
+  `)
+  return new Map(res.rows.map((linha) => [linha.pessoa_id, linha.proximo_nivel_id]))
 }
 
 // Datas com lista confirmada a partir de um dia, com quantas pessoas ficaram marcadas. Lista sem ninguém aparece com zero.

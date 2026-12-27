@@ -297,6 +297,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'configuracao',
   'campanha',
   'eventos',
+  'evento-resultado',
   'inscricoes',
   'opcoes',
   'convidar',

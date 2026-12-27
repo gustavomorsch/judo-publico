@@ -97,6 +97,7 @@ export {
   LIMITE_EVENTOS_POR_TIPOS,
   linhaDoTempo,
   listarEventosPorTiposNoBanco,
+  listarEventosDoAlvoNoBanco,
   obterEventoNoBanco,
   registrarEvento,
   registrarEventosEmLote,
