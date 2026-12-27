@@ -127,7 +127,9 @@ export async function enviarPelaApiNoBanco(
   const regra = await podeEnviar(tx, contexto, pessoaId, modelo ?? MODELO_TEXTO_LIVRE, { ...opcoes, canal: 'api' })
   if (regra.decisao === 'bloqueado') return { ok: false, status: 409, code: 'REGRA_ENVIO', message: regra.motivo }
 
-  if (regra.decisao !== 'so_assistido' && texto !== undefined && !(await janelaEstaAberta(tx, espacoId, telefone, opcoes.agora))) {
+  // Texto livre precisa continuar autorizado quando o silêncio terminar, sem ocupar a fila até uma falha previsível.
+  const horarioEnvio = regra.decisao === 'agendar' ? new Date(regra.para) : opcoes.agora
+  if (regra.decisao !== 'so_assistido' && texto !== undefined && !(await janelaEstaAberta(tx, espacoId, telefone, horarioEnvio))) {
     return { ok: false, status: 409, code: 'FORA_DA_JANELA', message: MENSAGEM_FORA_DA_JANELA }
   }
 
@@ -243,7 +245,7 @@ export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp
       if (!mensagem) return
 
       const falharSemChamar = async (codigo: string): Promise<void> => {
-        await tx.update(mensagens).set({ situacao: 'falhou', falhaCodigo: codigo }).where(naFila)
+        await tx.update(mensagens).set({ situacao: 'falhou', falhaCodigo: codigo, agendadaPara: null, motivoRegra: null }).where(naFila)
       }
 
       await travarEnvioPessoa(tx, espacoId, mensagem.pessoaId)

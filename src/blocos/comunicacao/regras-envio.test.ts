@@ -1,4 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
@@ -9,8 +10,8 @@ import { aceites, termos, termoVersoes, temAceite } from '../documentos/index.ts
 import { espacos, eventos, gerarId, tarefas, type ExecutorTarefa } from '../nucleo/index.ts'
 import { comTransacaoNoBanco, comTransacaoSistemaNoBanco, comTransacaoSistemaSemEspacoNoBanco, type ContextoSessao, type TransacaoNodePg } from '../../servidor/transacao.ts'
 import { processarTarefaAgoraNoBanco } from '../../servidor/agendador.ts'
-import { criarExecutoresEnvioApi, enviarPelaApiNoBanco } from './envio-api.ts'
-import { mensagens } from './esquema.ts'
+import { criarExecutoresEnvioApi, enviarPelaApiNoBanco, TIPO_TAREFA_ENVIAR_API } from './envio-api.ts'
+import { janelasWhatsapp, mensagens } from './esquema.ts'
 import { marcarMensagemEnviada } from './mensagens.ts'
 import { podeEnviar } from './regras-envio.ts'
 import { criarRotasComunicacao } from './rotas.ts'
@@ -205,4 +206,74 @@ describe('COM.6: regras únicas antes de sair', () => {
     expect(await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) => tx.execute(sql`select privado.tem_aceite_mensagens(${P}::uuid) tem`))).toMatchObject({ rows: [{ tem: false }] })
     expect(await sistema((tx) => tx.execute(sql`select has_table_privilege('app_sistema','public.aceites','SELECT') permitido`))).toMatchObject({ rows: [{ permitido: false }] })
   })
+})
+
+
+it('aceite vigente fica disponível ao dono e ao sistema, mas não à equipe', async () => {
+  await aceitar()
+  const ler = (tx: TransacaoNodePg) => tx.execute<{ tem: boolean }>(sql`select privado.tem_aceite_mensagens(${P}::uuid) tem`)
+  expect((await usuario(DONO, ler)).rows).toEqual([{ tem: true }])
+  expect((await sistema(ler)).rows).toEqual([{ tem: true }])
+  expect((await usuario(CENARIO_DEMO.equipeA, ler)).rows).toEqual([{ tem: false }])
+})
+
+it.each(['pedido da API', 'tentativa da API', 'clique assistido'] as const)('pede a trava da pessoa antes de contar no %s', async (etapa) => {
+  await aceitar()
+  const consultas: string[] = []
+  async function medir<T>(tx: TransacaoNodePg, fn: () => Promise<T>): Promise<T> {
+    // O spy só observa a ordem. Todas as consultas continuam executando no PGlite real.
+    const observadas = vi.spyOn(tx, 'execute')
+    try { return await fn() } finally {
+      consultas.push(...observadas.mock.calls.map(([q]) => typeof q === 'string' ? q : new PgDialect().sqlToQuery(q.getSQL()).sql))
+      observadas.mockRestore()
+    }
+  }
+  if (etapa === 'pedido da API') {
+    await sistema((tx) => medir(tx, () => enviarPelaApiNoBanco(tx, DONO, {
+      pessoaId: P, modelo: 'hello_world', origem: { bloco: 'comunicacao' }, chave: gerarId(),
+    }, { agora: DIA })))
+  } else if (etapa === 'tentativa da API') {
+    const resultado = await pedir()
+    const base = executores()[TIPO_TAREFA_ENVIAR_API]!
+    const medido: ExecutorTarefa = async (ctx) => medir(ctx.tx, async () => base(ctx))
+    await processar(resultado, DIA, { [TIPO_TAREFA_ENVIAR_API]: medido })
+  } else {
+    const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) => usuario(ctx, (tx) => medir(tx, () => fn(tx)))
+    expect(await marcarMensagemEnviada(executar, DONO, DEMO_IDS.mensagemPreparadaA1, {}, { agora: () => DIA })).toMatchObject({ ok: true })
+  }
+  const trava = consultas.findIndex((q) => q.includes('pg_advisory_xact_lock'))
+  const contagem = consultas.findIndex((q) => q.includes('count(*)') && q.includes('from public.mensagens'))
+  expect(trava).toBeGreaterThanOrEqual(0)
+  expect(contagem).toBeGreaterThan(trava)
+})
+
+it.each([
+  ['2026-12-24T03:00:00Z', false],
+  ['2026-12-24T11:00:00Z', false],
+  ['2026-12-24T12:00:00Z', true],
+] as const)('texto livre com janela até %s é conferido contra o fim do silêncio', async (fim, permitido) => {
+  await aceitar()
+  await banco.db.update(janelasWhatsapp).set({ abertaAte: new Date(fim) }).where(and(eq(janelasWhatsapp.espacoId, A), eq(janelasWhatsapp.telefone, '+5521999990020')))
+  const chave = gerarId()
+  const resultado = await sistema((tx) => enviarPelaApiNoBanco(tx, DONO, {
+    pessoaId: P, texto: 'Aviso de teste.', origem: { bloco: 'comunicacao' }, chave,
+  }, { agora: new Date('2026-12-24T01:00:00Z') }))
+  expect(resultado.ok).toBe(permitido)
+  if (permitido) {
+    expect(resultado).toMatchObject({ dados: { regra: { decisao: 'agendar', para: '2026-12-24T11:00:00.000Z' } } })
+  } else {
+    expect(resultado).toMatchObject({ ok: false, code: 'FORA_DA_JANELA' })
+    expect(await banco.db.select().from(mensagens).where(eq(mensagens.chaveIdempotencia, chave))).toEqual([])
+  }
+})
+
+it('falha antes da chamada limpa o agendamento e o motivo de silêncio antigos', async () => {
+  await aceitar()
+  const resultado = await pedir(new Date('2026-12-24T01:00:00Z'))
+  await processar(resultado, new Date('2026-12-24T11:00:00Z'), criarExecutoresEnvioApi({ abrirEnvio: async () => ({ ok: false, codigo: 'SEM_CONEXAO' }) }))
+  if (!resultado.ok) throw new Error('Mensagem não criada')
+  expect(await banco.db.select().from(mensagens).where(eq(mensagens.id, resultado.dados.mensagemId))).toMatchObject([
+    { situacao: 'falhou', falhaCodigo: 'SEM_CONEXAO', agendadaPara: null, motivoRegra: null, tentativaEm: null },
+  ])
+  expect(enviar).not.toHaveBeenCalled()
 })

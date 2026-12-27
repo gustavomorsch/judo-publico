@@ -53,6 +53,8 @@ const FALHAS_CONHECIDAS: Readonly<Record<string, string>> = {
   TESTE_EXPIRADO: 'O teste demorou demais para sair e foi cancelado. Tente de novo.',
   CREDENCIAL_ILEGIVEL:
     'O token guardado não pode mais ser lido, porque a chave de cifra do servidor mudou. Use "Trocar número ou token" e cole o token de novo.',
+  LIMITE_SEMANAL: 'A mensagem não foi enviada porque o limite semanal da pessoa foi atingido.',
+  ORIGEM_RESOLVIDA: 'A mensagem foi cancelada porque a situação que motivou o envio já foi resolvida.',
   FORA_DA_JANELA: 'A janela de 24 horas fechou antes do envio. Use um modelo aprovado.',
   MODELO_NAO_APROVADO: 'Este modelo não está aprovado na Meta.',
   SEM_CONEXAO: 'O WhatsApp oficial não está ligado neste espaço.',

@@ -743,9 +743,11 @@ describe('enviar pela API oficial (COM.4)', () => {
       mensagens: 1,
       janelas_whatsapp: 1,
     })
+    const agendadaPara = new Date('2026-12-24T11:00:00Z')
+    await banco.db.update(mensagens).set({ motivoRegra: 'Horário de silêncio.', agendadaPara, urgenteAprovada: true }).where(eq(mensagens.pessoaId, pessoaId))
     const exportacao = await comoDono((tx) => exportarTitular(tx, contextoDonoA, pessoaId, ['nucleo', 'pessoas']))
     expect(exportacao.blocos.comunicacao).toMatchObject({
-      mensagens: [{ canal: 'whatsapp_assistido', situacao: 'preparada' }],
+      mensagens: [{ canal: 'whatsapp_assistido', situacao: 'preparada', motivoRegra: 'Horário de silêncio.', agendadaPara, urgenteAprovada: true }],
       janelas_whatsapp: [{ telefone: '+5521990000099' }],
     })
 

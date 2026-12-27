@@ -64,10 +64,10 @@ export const espacos = pgTable('espacos', {
   antecedenciaCobrancaDias: smallint('antecedencia_cobranca_dias')
     .notNull()
     .default(ANTECEDENCIA_COBRANCA_PADRAO_DIAS),
-  // Onde o espaço fica, para saber quais feriados valem (AGD.8). Vazio: só os nacionais.
   silencioInicio: smallint('silencio_inicio').notNull().default(21 * 60),
   silencioFim: smallint('silencio_fim').notNull().default(8 * 60),
   limiteSemanalMensagens: smallint('limite_semanal_mensagens').notNull().default(3),
+  // Onde o espaço fica, para saber quais feriados valem (AGD.8). Vazio: só os nacionais.
   uf: text('uf'),
   municipioIbge: text('municipio_ibge'),
   // Identificador curto para páginas públicas do espaço (/e/<apelido>/avaliar, REP.1).

@@ -2,7 +2,7 @@
 
 Card Hermes `t_8bb488e4`. Base `609edfc169a52617263560cd8af24eb33b817ff3`, branch `codex/com6-regras-de-envio`, worktree `/Users/gustavomorsch/Projects/judo-wt/com6`.
 
-Implementado localmente, aguardando revisão independente. Sem push, PR, merge ou chamada à Meta real. Nenhum fluxo de produção passou a enviar pela API.
+Implementado localmente. A revisão independente do commit `328b0339fa59922d1e1c0074286e1835ff284e9e` pediu correções, aplicadas nesta rodada e sujeitas a novo parecer. Sem push, PR, merge ou chamada à Meta real. Nenhum fluxo de produção passou a enviar pela API.
 
 ## Comportamento
 
@@ -24,9 +24,9 @@ A aba em branco do assistido nasce no gesto do clique. Ela só navega para Whats
 4. Uma trava transacional do PostgreSQL por espaço e pessoa serializa conferir e reservar. O commit grava `enviando` antes da chamada à Meta, preservando o protocolo do COM.4. O sistema mantém uma mensagem sem confirmação em vez de arriscar duplicação. A trava não fica aberta durante a chamada externa.
 5. Urgência exige aprovação explícita e contexto de dono. O assistido tem caixa própria. O contrato interno da API recebe `urgente` e `aprovadoPeloDono`; a aprovação validada fica na mensagem. A exceção gera `comunicacao.limite_excedido_urgente`, com ID e canal. Nunca ultrapassa o silêncio. As rotas de demonstração não aceitam aprovação forjada no corpo.
 6. Mais de dez destinatários exige aprovação do dono no contrato `quantidadeDestinatarios` de `podeEnviar` e do pedido da API. A tela e a formação do lote continuam no COM.8; os futuros chamadores devem informar a quantidade total, sem dividir o lote para contornar a regra.
-7. Pagamento, cancelamento ou acordo que já descartavam os lembretes assistidos agora também encerram mensagens da API ainda `na_fila` da mesma origem. Ficam com `ORIGEM_RESOLVIDA`, sem tentativa, sem gasto da cota e com evento de descarte. A tarefa restante encontra a mensagem resolvida e não envia. Tentativa já iniciada não pode ser retirada.
+7. Baixa manual, cancelamento ou acordo, executados como dono ou Rahz, que já descartavam os lembretes assistidos agora também encerram mensagens da API ainda `na_fila` da mesma origem. A baixa automática por `app_sistema` continua pendente, conforme o pré-requisito do COM.5 abaixo. Ficam com `ORIGEM_RESOLVIDA`, sem tentativa, sem gasto da cota e com evento de descarte. A tarefa restante encontra a mensagem resolvida e não envia. Tentativa já iniciada não pode ser retirada.
 8. `documentos` já importa os modelos de `comunicacao`. Para preservar a direção dos imports, o ponto compartilhado do aceite é a função SQL estreita `privado.tem_aceite_mensagens`, usada também por `documentos.temAceite`. `SECURITY DEFINER`, `search_path` vazio, espaço ativo e papel conferidos; `app_sistema` continua sem SELECT em `aceites`. Comunicação não lê tabelas de documentos e não importa integrações.
-9. Migrations provisórias `0157` e `0158`, geradas pelo Drizzle. Sem tabela nova e sem alteração nas funções LGPD da 0156. A versão anterior do app continua compatível com os defaults. A numeração final fica com o revisor; se mudar a base, regenerar snapshots e journal, nunca apenas renomear arquivos.
+9. As migrations `0157` e `0158` têm numeração definitiva para este card. A revisão altera somente o SQL da `0158`, por autorização explícita de Gustavo, sem mudar o `when` do journal. Nenhum outro card foi integrado. Não há tabela nova nem alteração nas funções LGPD da 0156; a exportação acrescenta campos de comunicação na consulta do próprio bloco.
 10. Sem dependência ou variável de ambiente nova. O texto antigo de erro que incluía nome da pessoa sem telefone foi substituído por mensagem genérica, conforme o cuidado de privacidade do card.
 
 ## Limitações
@@ -45,7 +45,7 @@ COM.5, COM.7, COM.8 e AUT.6 continuam fora do escopo. O reconhecimento da chave 
 4. Na versão de teste, para pessoa sem aceite, usar a rota de demonstração do COM.4 e conferir a mensagem assistida com motivo. Para pessoa com aceite vigente, pedido às 22h deve ter `agendadaPara` às 8h locais. Não há entrada de API em produção.
 5. No assistido, após três mensagens confirmadas na semana para a pessoa, tentar a quarta. Deve mostrar o limite. Marcar a aprovação de aviso urgente e repetir; deve permitir e registrar o evento, desde que fora do silêncio.
 
-## Verificação local
+## Verificação local da versão inicial, 328b033
 
 Checks no Mac, sempre com `mise exec --`. A suíte completa foi dividida em três partes, sem pular arquivos ou testes, com `--maxWorkers=3`. O Playwright usa dois workers.
 
@@ -72,3 +72,41 @@ Total da suíte completa: **1.835 testes em 252 arquivos**. A rodada dirigida po
 As rodadas preliminares detectaram a comparação de parâmetros de horário como texto no PostgreSQL, corrigida com casts explícitos, além de fixtures que enviavam às 6h e esperavam link externo antes da autorização. Os testes mantêm as asserções de envio, URL final, descarte, histórico e idempotência. O primeiro Playwright completo teve 118 aprovados e um seletor ambíguo de “Salvar”, corrigido com correspondência exata; a tabela registra a repetição final.
 
 O Gitleaks é executado **depois do commit**, sem pipe, sobre `origin/main..HEAD`. Seu resultado e o SHA completo ficam no repasse, para não alterar o commit depois da varredura. As levas pesadas usam a trava comum com PID vivo, carga abaixo de 10 e porta 8787 livre. Entre partes da suíte completa a trava é liberada por aproximadamente um minuto. Nenhum timeout foi aumentado.
+
+
+## Revisão independente de 328b033
+
+Os dois obrigatórios foram reproduzidos antes da correção. Em 27/12/2026, `pnpm exec vitest run src/lib/whatsapp.test.ts tests/isolamento/regras-envio.test.ts --maxWorkers=2`, sob a trava comum e com `mise exec --`, terminou com código 1: seis falhas esperadas e dois controles aprovados. Quatro falhas mostraram os dois tipos de evento para a equipe, no banco e na linha do tempo; as outras duas mostraram a atribuição indevida de falha à Meta. Os controles confirmaram leitura pelo dono e por Rahz antes da correção.
+
+A `0158` agora restringe a leitura de `comunicacao.limite_excedido_urgente` e `comunicacao.regras_alteradas` a dono e Rahz, no padrão da `0115`. Os testes mantêm controles positivos e conferem equipe, outro espaço e membro de dois espaços com B ativo. Os códigos `LIMITE_SEMANAL` e `ORIGEM_RESOLVIDA` têm frases próprias, sem atribuir recusa à Meta. A conferência dos códigos deste card não encontrou outro código de falha de mensagem sem frase; os demais códigos novos são respostas HTTP, não `falha_codigo` de uma mensagem.
+
+Os itens 3 a 7 da revisão também foram tratados:
+
+- As três entradas, pedido da API, tentativa da API e clique assistido, têm teste da chamada à trava antes da contagem. A instrumentação observa `execute` e mantém as consultas reais no PGlite. Há controle positivo do aceite vigente para dono e sistema, e negação explícita para equipe.
+- O navegador testa o clique às 22h com API e banco reais locais: a mensagem permanece preparada, o aviso informa 8h, a aba intermediária fecha e nenhuma URL do WhatsApp é aberta.
+- Falha anterior à chamada externa limpa `agendada_para` e `motivo_regra`, preservando o código que explica a falha.
+- Texto livre é validado no pedido contra o horário previsto de envio. Se a janela terminar antes ou exatamente no fim do silêncio, o pedido é recusado sem criar mensagem ou tarefa. A janela ainda é conferida novamente na tentativa.
+- A exportação do titular inclui `motivoRegra`, `agendadaPara` e `urgenteAprovada`, com teste no fluxo real de exportação.
+- O comentário da localização voltou para cima de `uf`.
+
+As mutações também foram executadas, com restauração dos arquivos ao terminar: remover a trava produziu três falhas nos testes de ordem (código 1); permitir equipe na função de aceite produziu uma falha na negação do aceite vigente (código 1). Esses são controles negativos focados, não omissões da suíte completa. Depois da correção normal, os 77 testes dirigidos passaram com código 0.
+
+A preparação também passou com código 0 em typecheck, lint, vocabulário, geração de schema, build, tamanho e três testes de navegador do envio assistido. `db:gerar` informou que não há mudança de schema e não criou arquivo. A comparação do journal com `328b033` confirmou conteúdo idêntico.
+
+A bateria completa desta rodada é executada no novo commit, sem amend. Comandos, totais, códigos de saída e SHA final ficam no repasse. A numeração das migrations e o journal permanecem iguais aos do commit revisado.
+
+### Pré-requisito do COM.5: baixa automática
+
+A baixa automática sob `app_sistema` ainda não cancela a mensagem da API que continua na fila. `privado.cancelar_api_na_fila` recusa esse papel com `42501`; a cobrança pode estar paga enquanto o envio pendente ainda sai. **Esse fluxo precisa ser resolvido e testado antes de ligar qualquer envio real pela API.** Esta rodada mantém a restrição, sem conceder nova permissão ao sistema ou integrar trabalho de outro card.
+
+### Contrato de leitura do aceite pela equipe
+
+`privado.tem_aceite_mensagens` sempre devolve falso para equipe, mesmo com aceite vigente. Antes do COM.6, `documentos.temAceite` devolvia o valor real para esse papel. Ao reutilizar a função estreita, esse comportamento mudou. Nenhum consumidor atual usa a consulta como equipe. A negação está testada e precisa ser considerada antes de expor essa consulta à equipe em um fluxo futuro.
+
+### Limites do envio assistido
+
+Links diretos do WhatsApp, incluindo o envio do termo pela ficha e os botões de contato, não passam pelo silêncio nem contam no limite. A proteção implementada aqui abrange a fila de mensagens.
+
+Se a rede cair no clique, depois de o servidor gravar a marcação e antes de o navegador receber a resposta, a mensagem pode permanecer marcada como enviada sem que o WhatsApp tenha aberto.
+
+A aba intermediária em branco foi testada no Chromium, com destino simulado, inclusive para o bloqueio no silêncio. **Não foi testada no aplicativo instalado no iPhone.** Também não houve envio pela Meta real, teste na Neon ou medição de CPU de produção.

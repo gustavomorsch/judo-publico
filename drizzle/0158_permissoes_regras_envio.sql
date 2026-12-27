@@ -62,3 +62,11 @@ END; $$;
 REVOKE ALL ON FUNCTION privado.cancelar_api_na_fila(text, uuid) FROM PUBLIC, app_usuario, app_auth, app_sistema, app_publico;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION privado.cancelar_api_na_fila(text, uuid) TO app_usuario;
+
+--> statement-breakpoint
+-- Mesmo alcance dos eventos de mensagem do COM.2 e DIN.15: equipe não lê regras nem exceções do limite.
+CREATE POLICY eventos_com6_leitura_restrita ON public.eventos AS RESTRICTIVE FOR SELECT TO app_usuario
+  USING (
+    tipo NOT IN ('comunicacao.limite_excedido_urgente', 'comunicacao.regras_alteradas')
+    OR privado.papel_atual() IN ('dono', 'rahz')
+  );
