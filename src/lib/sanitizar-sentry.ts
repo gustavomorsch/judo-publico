@@ -304,6 +304,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'atendimento',
   'interessados',
   'datas',
+  'respondido',
   'pergunta-feita',
   'perder',
   'usar-cadastro',

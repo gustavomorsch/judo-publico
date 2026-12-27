@@ -8,6 +8,7 @@ import {
   apagarInteressado,
   atualizarInteressado,
   concluirPergunta,
+  concluirResposta,
   criarInteressado,
   listarAulasParaExperimental,
   listarInteressados,
@@ -115,8 +116,16 @@ export function criarRotasVendas(dependencias: DependenciasRotasVendas) {
     ),
   )
   rotas.post('/:id/experimental', exigirPapel('dono'), zValidator('json', esquemaMarcarExperimental, respostaValidacao), (c) =>
-    responder(c, '/api/interessados/:id/experimental', 200, (executar, contexto, agora) =>
-      marcarExperimental(executar, contexto, c.req.param('id'), c.req.valid('json').compromissoId, agora),
+    responder(c, '/api/interessados/:id/experimental', 200, (executar, contexto, agora) => {
+      const dados = c.req.valid('json')
+      return marcarExperimental(executar, contexto, c.req.param('id'), dados.compromissoId, agora, {
+        criancaNome: dados.criancaNome,
+      })
+    }),
+  )
+  rotas.post('/:id/respondido', exigirPapel('dono'), (c) =>
+    responder(c, '/api/interessados/:id/respondido', 200, (executar, contexto, agora) =>
+      concluirResposta(executar, contexto, c.req.param('id'), agora),
     ),
   )
   rotas.post('/:id/pergunta-feita', exigirPapel('dono'), (c) =>

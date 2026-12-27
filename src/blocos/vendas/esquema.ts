@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, date, foreignKey, index, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { boolean, check, date, foreignKey, index, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import type { EtapaOportunidade, ProximaAcaoOportunidade } from '../../lib/interessados.ts'
 import type { TipoRelacao } from '../../pacotes/tipos.ts'
 import { compromissos } from '../agenda/index.ts'
@@ -17,6 +17,8 @@ export const oportunidades = pgTable(
     espacoId: uuid('espaco_id').notNull(),
     etapa: text('etapa').$type<EtapaOportunidade>().notNull().default('novo'),
     responsavelNome: text('responsavel_nome'),
+    // Preenchido a partir do nome de perfil do WhatsApp (ATD.2): some quando o dono edita ou confirma.
+    responsavelNomeAConfirmar: boolean('responsavel_nome_a_confirmar').notNull().default(false),
     telefone: text('telefone').notNull(),
     tipoRelacao: text('tipo_relacao').$type<TipoRelacao>(),
     criancaNome: text('crianca_nome'),
@@ -69,6 +71,10 @@ export const oportunidades = pgTable(
       'oportunidades_responsavel_nome_valido',
       sql`${t.responsavelNome} is null or (btrim(${t.responsavelNome}) = ${t.responsavelNome} and char_length(${t.responsavelNome}) between 1 and 200)`,
     ),
+    check(
+      'oportunidades_responsavel_nome_a_confirmar_coerente',
+      sql`not ${t.responsavelNomeAConfirmar} or ${t.responsavelNome} is not null`,
+    ),
     // 120 caracteres: o mesmo limite do nome em public.presencas, para onde ele é copiado.
     check(
       'oportunidades_crianca_nome_valido',
@@ -86,7 +92,7 @@ export const oportunidades = pgTable(
     ),
     check(
       'oportunidades_proxima_acao_valida',
-      sql`${t.proximaAcao} is null or ${t.proximaAcao} in ('marcar_experimental', 'perguntar_como_foi', 'remarcar')`,
+      sql`${t.proximaAcao} is null or ${t.proximaAcao} in ('responder', 'marcar_experimental', 'perguntar_como_foi', 'remarcar')`,
     ),
     check('oportunidades_proxima_acao_com_dia', sql`(${t.proximaAcao} is null) = (${t.proximaAcaoEm} is null)`),
     check(

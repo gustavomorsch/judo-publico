@@ -5,13 +5,18 @@ import { expect, test, type Page } from '@playwright/test'
 import { sql } from 'drizzle-orm'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../scripts/seed-demo.ts'
 import { compromissos } from '../src/blocos/agenda/index.ts'
+import { CABECALHO_ASSINATURA_META, conexoes } from '../src/blocos/integracoes/index.ts'
 import { gerarId } from '../src/blocos/nucleo/index.ts'
 import { MENSAGEM_ENVIO_CODIGO } from '../src/lib/validacao-auth.ts'
+import { processarTarefaAgoraNoBanco } from '../src/servidor/agendador.ts'
 import { criarApp } from '../src/servidor/app.ts'
 import { comBancoAuthNoBanco, type TransacaoAuth } from '../src/servidor/autenticacao.ts'
 import type { Bindings } from '../src/servidor/bindings.ts'
+import { assinarCorpoHmacSha256 } from '../src/servidor/hmac.ts'
 import {
   comTransacaoNoBanco,
+  comTransacaoSistemaNoBanco,
+  comTransacaoSistemaSemEspacoNoBanco,
   comTransacaoUsuarioNoBanco,
   type TransacaoNodePg,
 } from '../src/servidor/transacao.ts'
@@ -20,6 +25,7 @@ import { clicarEntrarEConcluirSegundoFatorNavegador } from '../tests/banco/segun
 
 const PASTA_WEB = resolve(process.cwd(), 'dist/web')
 const SEGREDO_E2E = 'e2e-vnd1-interessados-'.padEnd(40, '0')
+const SEGREDO_WHATSAPP_E2E = ['segredo', 'e2e', 'atd2', 'whatsapp'].join('-')
 
 const TIPOS_MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -73,6 +79,8 @@ async function subirServidorE2e() {
     RESEND_API_KEY: 're_teste_e2e_vnd1',
     EMAIL_REMETENTE: 'Acesso <acesso@envio.mtd.management>',
     LIMITE_SAUDE: { limit: async () => ({ success: true }) },
+    LIMITE_WEBHOOK: { limit: async () => ({ success: true }) },
+    WHATSAPP_APP_SEGREDO: SEGREDO_WHATSAPP_E2E,
   }
 
   const app = criarApp({
@@ -82,6 +90,11 @@ async function subirServidorE2e() {
       comTransacaoUsuarioNoBanco(banco.db, usuarioId, (tx) => fn(tx as unknown as TransacaoNodePg)),
     executarTransacao: (_env, contexto, fn) =>
       comTransacaoNoBanco(banco.db, contexto, (tx) => fn(tx as unknown as TransacaoNodePg)),
+    executarTransacaoSistema: (_env, espacoId, fn) =>
+      comTransacaoSistemaNoBanco(banco.db, espacoId, (tx) => fn(tx as unknown as TransacaoNodePg)),
+    executarTransacaoSistemaSemEspaco: (_env, fn) =>
+      comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) => fn(tx as unknown as TransacaoNodePg)),
+    processarTarefaAgora: (_env, alvo, opcoes) => processarTarefaAgoraNoBanco(banco.db, alvo, opcoes),
     fetchEmail: async (_url, init) => {
       const corpo = JSON.parse(String(init?.body ?? '{}')) as { to?: string[]; text?: string }
       const match = corpo.text?.match(/\b(\d{6})\b/)
@@ -97,7 +110,7 @@ async function subirServidorE2e() {
 
   const servidor = createServer(async (req, res) => {
     const url = req.url ?? '/'
-    if (url.startsWith('/api/')) {
+    if (url.startsWith('/api/') || url.startsWith('/webhooks/')) {
       const corpo = await lerCorpo(req)
       const headers = new Headers()
       for (const [chave, valor] of Object.entries(req.headers)) {
@@ -156,7 +169,7 @@ async function subirServidorE2e() {
     await banco.fechar()
   }
 
-  return { banco, baseUrl, entrarCom, fechar }
+  return { banco, baseUrl, entrarCom, aguardarTarefas: () => Promise.all(tarefas.splice(0)), fechar }
 }
 
 async function semRolagemHorizontal(page: Page) {
@@ -271,6 +284,93 @@ test('VND.1: do interessado à matrícula, com a presença marcada sem sinal', a
       where o.crianca_nome = 'Lucas Experimental'
     `)).toEqual([{ etapa: 'matriculado', nome: 'Lucas Experimental', situacao: 'experimental' }])
     await contextoDono.close()
+  } finally {
+    await amb.fechar()
+  }
+})
+
+test('ATD.2: contato desconhecido no WhatsApp entra no funil com nome a confirmar e Responder, sem duplicar', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const amb = await subirServidorE2e()
+  const numeroExternoId = '100000000000777'
+  try {
+    await amb.banco.db.insert(conexoes).values({
+      id: gerarId(),
+      espacoId: DEMO_IDS.espacoA,
+      tipo: 'whatsapp',
+      provedor: 'meta',
+      credencialCifrada: `v1:${'A'.repeat(16)}:${'B'.repeat(40)}`,
+      contaExternaId: '200000000000777',
+      numeroExternoId,
+      numeroExibicao: '+55 21 90000-0777',
+    })
+
+    const enviarWhatsapp = async (id: string, from: string, nomePerfil: string) => {
+      const agoraUnix = String(Math.floor(Date.now() / 1000))
+      const corpo = JSON.stringify({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            id: '200000000000777',
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  messaging_product: 'whatsapp',
+                  metadata: { display_phone_number: '5521900000777', phone_number_id: numeroExternoId },
+                  contacts: [{ wa_id: from, profile: { name: nomePerfil } }],
+                  messages: [{ id, from, timestamp: agoraUnix, type: 'text', text: { body: 'Quero saber das aulas' } }],
+                },
+              },
+            ],
+          },
+        ],
+      })
+      const assinatura = await assinarCorpoHmacSha256(SEGREDO_WHATSAPP_E2E, new TextEncoder().encode(corpo))
+      const resp = await fetch(`${amb.baseUrl}/webhooks/whatsapp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.99',
+          [CABECALHO_ASSINATURA_META]: assinatura,
+        },
+        body: corpo,
+      })
+      expect(resp.status).toBe(200)
+      await amb.aguardarTarefas()
+    }
+
+    const nomeLongoPerfil = 'Fernanda Aparecida Albuquerque de Oliveira Montenegro Costa'
+    await enviarWhatsapp('wamid.e2e.atd2.1', '5521988887766', nomeLongoPerfil)
+    // Segundo contato do mesmo número (sem nono dígito): não duplica.
+    await enviarWhatsapp('wamid.e2e.atd2.2', '552188887766', 'Outro Nome')
+
+    const contextoDono = await browser.newContext({ viewport: { width: 375, height: 812 } })
+    try {
+      const dono = await contextoDono.newPage()
+      await amb.entrarCom(dono, DEMO_EMAILS.donoA)
+      await dono.goto(`${amb.baseUrl}/interessados`)
+
+      const cartao = dono.getByRole('listitem').filter({ hasText: nomeLongoPerfil })
+      await expect(cartao).toHaveCount(1)
+      await expect(cartao.getByText('a confirmar')).toBeVisible()
+      await expect(cartao.getByText('Origem: WhatsApp')).toBeVisible()
+      await expect(cartao.getByText('Próxima ação: Responder')).toBeVisible()
+      await semRolagemHorizontal(dono)
+
+      // Confirmar nome remove a marca "a confirmar"
+      await cartao.getByRole('button', { name: 'Confirmar nome' }).click()
+      await expect(dono.getByText('Nome confirmado.')).toBeVisible()
+      await expect(cartao.getByText('a confirmar')).toHaveCount(0)
+
+      // Marcar como respondido muda a próxima ação para Marcar experimental
+      await cartao.getByRole('button', { name: 'Já respondi' }).click()
+      await expect(dono.getByText('Resposta anotada como feita.')).toBeVisible()
+      await expect(cartao.getByText('Próxima ação: Marcar experimental')).toBeVisible()
+      await semRolagemHorizontal(dono)
+    } finally {
+      await contextoDono.close()
+    }
   } finally {
     await amb.fechar()
   }

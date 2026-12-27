@@ -8,10 +8,11 @@ import {
   type ListaInteressadosDto,
   type ProximaAcaoOportunidade,
 } from '../../lib/interessados.ts'
+import { telefoneWhatsappCanonico } from '../../lib/telefone.ts'
 import type { TipoRelacao } from '../../pacotes/tipos.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
-import { papelAtendeMinimo, registrarEvento } from '../nucleo/index.ts'
+import { gerarId, papelAtendeMinimo, registrarEvento } from '../nucleo/index.ts'
 import type { FuncaoLigarOportunidadeCadastro } from '../pessoas/index.ts'
 import { ligarPresencasDaOportunidadeNaTransacao } from '../presenca/index.ts'
 import { oportunidades } from './esquema.ts'
@@ -37,6 +38,8 @@ export type ResultadoServicoVendas<T> = { ok: true; dados: T } | FalhaVendas
 
 const LIMITE_LISTA = 200
 const LIMITE_AULAS = 300
+// Mesma semente usada no ATD.1 e nas funções privado.* para serializar cadastro manual e webhook por telefone.
+const SEMENTE_LOCK_TELEFONE = 4101
 
 const NAO_ENCONTRADO: FalhaVendas = {
   ok: false,
@@ -76,6 +79,7 @@ type LinhaInteressado = {
   id: string
   etapa: EtapaOportunidade
   responsavel_nome: string | null
+  responsavel_nome_a_confirmar: boolean
   telefone: string
   tipo_relacao: TipoRelacao | null
   crianca_nome: string | null
@@ -102,6 +106,7 @@ function paraDto(linha: LinhaInteressado): InteressadoDto {
     id: linha.id,
     etapa: linha.etapa,
     responsavelNome: linha.responsavel_nome,
+    responsavelNomeAConfirmar: Boolean(linha.responsavel_nome_a_confirmar),
     telefone: linha.telefone,
     tipoRelacao: linha.tipo_relacao,
     criancaNome: linha.crianca_nome,
@@ -133,7 +138,7 @@ async function buscarInteressados(
 ): Promise<InteressadoDto[]> {
   const res = await tx.execute<LinhaInteressado>(sql`
     select
-      o.id::text as id, o.etapa, o.responsavel_nome, o.telefone, o.tipo_relacao, o.crianca_nome, o.crianca_idade,
+      o.id::text as id, o.etapa, o.responsavel_nome, o.responsavel_nome_a_confirmar, o.telefone, o.tipo_relacao, o.crianca_nome, o.crianca_idade,
       o.origem, o.proxima_acao, to_char(o.proxima_acao_em, 'YYYY-MM-DD') as proxima_acao_em,
       o.pessoa_id::text as pessoa_id,
       to_char(o.criado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as criado_em,
@@ -306,6 +311,13 @@ async function criarNaTransacao(
   agora: Date,
 ): Promise<string> {
   const { compromissoId, ...campos } = dados
+  const telefoneCanonico = telefoneWhatsappCanonico(campos.telefone)
+  // Serializa com o webhook do WhatsApp (ATD.2) para o mesmo número no mesmo espaço.
+  await tx.execute(sql`
+    select pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(${`${contexto.espacoId}:${telefoneCanonico}`}, ${SEMENTE_LOCK_TELEFONE})
+    )
+  `)
   const [criado] = await tx
     .insert(oportunidades)
     .values({
@@ -319,6 +331,52 @@ async function criarNaTransacao(
   await registrarEvento(tx, contexto, { tipo: TIPOS_EVENTO_VENDAS.criado, alvoTipo: 'oportunidade', alvoId: id, dados: {} })
   if (compromissoId) await marcarNaTransacao(tx, contexto, id, compromissoId, agora)
   return id
+}
+
+// Porta para o bloco atendimento (ATD.2) na transação de app_sistema: cria interessado de desconhecido
+// via função estreita em privado, sem acesso direto de app_sistema à tabela oportunidades.
+export async function garantirInteressadoWhatsappNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  entrada: { telefone: string; nomePerfil?: string | null; momento: Date },
+): Promise<{ oportunidadeId: string; criou: boolean } | null> {
+  const novoId = gerarId()
+  const res = await tx.execute<{ oportunidade_id: string; criou: boolean }>(sql`
+    select oportunidade_id::text as oportunidade_id, criou
+    from privado.garantir_interessado_whatsapp_sistema(
+      ${novoId}::uuid,
+      ${entrada.telefone},
+      ${entrada.nomePerfil ?? null},
+      ${entrada.momento.toISOString()}::timestamptz
+    )
+  `)
+  const linha = res.rows[0]
+  if (!linha) return null
+  if (linha.criou) {
+    await registrarEvento(tx, { espacoId }, {
+      tipo: TIPOS_EVENTO_VENDAS.criado,
+      alvoTipo: 'oportunidade',
+      alvoId: linha.oportunidade_id,
+      dados: {},
+    })
+  }
+  return { oportunidadeId: linha.oportunidade_id, criou: Boolean(linha.criou) }
+}
+
+// Eco de resposta humana do dono pelo celular (ATD.2): tira a próxima ação "responder" no funil.
+export async function marcarInteressadoRespondidoWhatsappNoBanco(
+  tx: TransacaoNodePg,
+  telefone: string,
+  momento: Date,
+): Promise<string[]> {
+  const res = await tx.execute<{ oportunidade_id: string }>(sql`
+    select oportunidade_id::text as oportunidade_id
+    from privado.marcar_interessado_respondido_whatsapp_sistema(
+      ${telefone},
+      ${momento.toISOString()}::timestamptz
+    )
+  `)
+  return res.rows.map((linha) => linha.oportunidade_id)
 }
 
 // Serviço público do bloco: cria o interessado com a origem informada (a tela usa hoje; a ATD.2 usará para o WhatsApp).
@@ -370,7 +428,11 @@ export function atualizarInteressado(
   agora: Date = new Date(),
 ) {
   return alterar(executar, contexto, id, agora, async (tx, atual) => {
-    await tx.update(oportunidades).set(dados).where(chaveDe(contexto, atual.id))
+    const alteracoes: DadosAtualizarInteressado =
+      dados.responsavelNome !== undefined
+        ? { ...dados, responsavelNomeAConfirmar: false }
+        : dados
+    await tx.update(oportunidades).set(alteracoes).where(chaveDe(contexto, atual.id))
   })
 }
 
@@ -380,15 +442,40 @@ export function marcarExperimental(
   id: string,
   compromissoId: string,
   agora: Date = new Date(),
+  opcoes: { criancaNome?: string } = {},
 ) {
   return alterar(executar, contexto, id, agora, async (tx, atual) => {
     if (!ETAPAS_QUE_MARCAM.includes(atual.etapa)) throw new ErroDesfazer(conflito('Este interessado já veio à experimental.'))
-    if (!atual.criancaNome) {
+    const nomeCriancaFinal = opcoes.criancaNome ?? atual.criancaNome
+    if (!nomeCriancaFinal) {
       throw new ErroDesfazer({ ok: false, status: 400, code: 'VALIDATION_FAILED', message: 'Informe o nome da criança antes de marcar.' })
+    }
+    if (opcoes.criancaNome && opcoes.criancaNome !== atual.criancaNome) {
+      await tx
+        .update(oportunidades)
+        .set({ criancaNome: opcoes.criancaNome })
+        .where(chaveDe(contexto, atual.id))
     }
     // Repetir o mesmo pedido não grava outro evento.
     if (atual.etapa === 'experimental_marcada' && atual.compromissoId === compromissoId) return
     await marcarNaTransacao(tx, contexto, atual.id, compromissoId, agora)
+  })
+}
+
+// "Já respondi": tira a próxima ação "responder" de um interessado vindo do WhatsApp (ATD.2).
+export function concluirResposta(
+  executar: ExecutorTransacaoVendas,
+  contexto: ContextoSessao,
+  id: string,
+  agora: Date = new Date(),
+) {
+  return alterar(executar, contexto, id, agora, async (tx, atual) => {
+    if (atual.proximaAcao !== 'responder') return
+    const proxima =
+      atual.etapa === 'novo'
+        ? { proximaAcao: 'marcar_experimental' as const, proximaAcaoEm: await diaDoEspaco(tx, contexto.espacoId, agora) }
+        : { proximaAcao: null, proximaAcaoEm: null }
+    await tx.update(oportunidades).set(proxima).where(chaveDe(contexto, atual.id))
   })
 }
 
@@ -438,7 +525,14 @@ async function concluirCadastroNaTransacao(
 ): Promise<void> {
   await tx
     .update(oportunidades)
-    .set({ etapa: 'matriculado', pessoaId, responsavelId, proximaAcao: null, proximaAcaoEm: null })
+    .set({
+      etapa: 'matriculado',
+      pessoaId,
+      responsavelId,
+      responsavelNomeAConfirmar: false,
+      proximaAcao: null,
+      proximaAcaoEm: null,
+    })
     .where(chaveDe(contexto, id))
   await ligarPresencasDaOportunidadeNaTransacao(tx, contexto, id, pessoaId)
   await registrarEvento(tx, contexto, {

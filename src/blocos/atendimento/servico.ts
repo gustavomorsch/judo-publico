@@ -22,6 +22,10 @@ import {
   type CandidatoReconhecimentoTelefone,
   type DependenteDoResponsavelBanco,
 } from '../pessoas/index.ts'
+import {
+  garantirInteressadoWhatsappNoBanco,
+  marcarInteressadoRespondidoWhatsappNoBanco,
+} from '../vendas/index.ts'
 import { contatosRecebidos } from './esquema.ts'
 import { TIPOS_EVENTO_ATENDIMENTO } from './eventos.ts'
 import type { FiltrosListarContatosRecebidos } from './validacao.ts'
@@ -147,6 +151,9 @@ export interface EntradaMensagemRecebidaAtendimento {
   enviadaEm: Date | null
   recebidaEm: Date
   tipo?: string
+  // Nome do perfil do WhatsApp (ATD.2): repassado apenas ao funil quando o contato é desconhecido.
+  // Nunca vai para contatos_recebidos, eventos, logs ou mensagens de erro.
+  nomePerfil?: string | null
 }
 
 // Registra um contato recebido pelo WhatsApp dentro da transação de app_sistema (ATD.1).
@@ -179,6 +186,7 @@ export async function registrarMensagemRecebidaWhatsapp(
   const [existente] = await tx
     .select({
       id: contatosRecebidos.id,
+      tipoReconhecido: contatosRecebidos.tipoReconhecido,
       recebidoEm: contatosRecebidos.recebidoEm,
       ultimaMensagemEm: contatosRecebidos.ultimaMensagemEm,
       respondidoHumanoEm: contatosRecebidos.respondidoHumanoEm,
@@ -220,6 +228,13 @@ export async function registrarMensagemRecebidaWhatsapp(
         })
         .where(and(eq(contatosRecebidos.espacoId, espacoId), eq(contatosRecebidos.id, existente.id)))
     }
+    if (existente.tipoReconhecido === 'desconhecido') {
+      await garantirInteressadoWhatsappNoBanco(tx, espacoId, {
+        telefone: telefoneCanonico,
+        nomePerfil: entrada.nomePerfil ?? null,
+        momento: recebidaEm,
+      })
+    }
     return { contatoId: existente.id, criado: false }
   }
 
@@ -250,6 +265,14 @@ export async function registrarMensagemRecebidaWhatsapp(
     alvoId: inserido!.id,
     dados: { canal: 'whatsapp', tipoReconhecido, situacao: 'pendente' },
   })
+
+  if (tipoReconhecido === 'desconhecido') {
+    await garantirInteressadoWhatsappNoBanco(tx, espacoId, {
+      telefone: telefoneCanonico,
+      nomePerfil: entrada.nomePerfil ?? null,
+      momento: recebidaEm,
+    })
+  }
 
   return { contatoId: inserido!.id, criado: true }
 }
@@ -344,6 +367,9 @@ export async function registrarEcoRespostaWhatsapp(
   for (const linha of corrigidosAtrasados) {
     contatosAtualizados.push(linha.id)
   }
+
+  // Tira a próxima ação "responder" de interessados novos no funil quando o dono responde pelo celular (ATD.2).
+  await marcarInteressadoRespondidoWhatsappNoBanco(tx, telefoneCanonico, momentoResposta)
 
   return { contatosAtualizados }
 }

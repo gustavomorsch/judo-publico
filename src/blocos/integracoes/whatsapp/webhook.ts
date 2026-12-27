@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { telefoneWhatsappCanonico } from '../../../lib/telefone.ts'
 import type { SituacaoTesteWhatsapp } from '../../../lib/whatsapp.ts'
 import { bytesParaHex, conferirAssinaturaHmacSha256 } from '../../../servidor/hmac.ts'
 import type { TransacaoNodePg } from '../../../servidor/transacao.ts'
@@ -8,11 +9,12 @@ import type {
   ContextoProcessamentoWebhook,
   DefinicaoOrigemWebhook,
 } from '../../../servidor/webhooks.ts'
-import { ErroTarefaCodigo } from '../../nucleo/index.ts'
+import { avisosRecebidos, ErroTarefaCodigo } from '../../nucleo/index.ts'
 import { conexoes } from '../esquema.ts'
 
 export const NOME_ORIGEM_WEBHOOK_WHATSAPP = 'whatsapp'
 export const CABECALHO_ASSINATURA_META = 'X-Hub-Signature-256'
+export const LIMITE_NOME_PERFIL_WHATSAPP = 120
 
 const esquemaAviso = z.object({
   object: z.literal('whatsapp_business_account'),
@@ -22,6 +24,7 @@ const esquemaEntrada = z.object({ changes: z.array(z.unknown()) })
 const esquemaMudanca = z.object({ field: z.string(), value: z.unknown() })
 const esquemaValor = z.object({
   metadata: z.object({ phone_number_id: z.string().regex(/^[0-9]{5,30}$/) }),
+  contacts: z.array(z.unknown()).optional(),
   messages: z.array(z.unknown()).optional(),
   statuses: z.array(z.unknown()).optional(),
 })
@@ -46,6 +49,47 @@ const esquemaMensagem = z.object({
   timestamp: algarismos.optional().catch(undefined),
   type: palavra.optional().catch(undefined),
 })
+const esquemaContato = z.object({
+  wa_id: algarismos.optional().catch(undefined),
+  profile: z
+    .object({
+      name: z.unknown().optional(),
+    })
+    .optional()
+    .catch(undefined),
+})
+// Tipos de aviso da Meta que não abrem conversa e não carregam nome de perfil para o funil.
+const TIPOS_MENSAGEM_SEM_PERFIL = new Set(['system', 'revoke', 'edit', 'reaction'])
+
+// Nome do perfil do WhatsApp vem de terceiros: remove controles, bidi/zero-width e surrogates soltos,
+// colapsa espaços e limita em codepoints sem quebrar emojis. Nunca é interpretado como HTML.
+export function sanitizarNomePerfilWhatsapp(valor: unknown): string | null {
+  if (typeof valor !== 'string') return null
+  const limpo = valor
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
+    // eslint-disable-next-line no-control-regex -- remoção intencional de controles ASCII/C1 em texto de terceiros
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!limpo) return null
+  const cortado = [...limpo].slice(0, LIMITE_NOME_PERFIL_WHATSAPP).join('').trim()
+  return cortado || null
+}
+
+function extrairNomesPerfilPorTelefone(contatosBrutos: readonly unknown[] | undefined): Map<string, string> {
+  const nomes = new Map<string, string>()
+  if (!contatosBrutos) return nomes
+  for (const bruto of contatosBrutos) {
+    const contato = esquemaContato.safeParse(bruto)
+    if (!contato.success || !contato.data.wa_id) continue
+    const nome = sanitizarNomePerfilWhatsapp(contato.data.profile?.name)
+    if (!nome) continue
+    const chave = telefoneWhatsappCanonico(contato.data.wa_id)
+    if (!nomes.has(chave)) nomes.set(chave, nome)
+  }
+  return nomes
+}
 // Eco de mensagem enviada pelo app do celular (Coexistence, smb_message_echoes): "to" é o telefone do cliente.
 const esquemaEcoMensagem = z.object({
   id: identificador,
@@ -125,8 +169,9 @@ export async function separarAvisosWhatsapp(
         descartados += 1
         continue
       }
-      const { metadata, messages = [], statuses = [] } = valor.data
+      const { metadata, contacts = [], messages = [], statuses = [] } = valor.data
       const numeroExternoId = metadata.phone_number_id
+      const nomesPerfil = extrairNomesPerfilPorTelefone(contacts)
 
       const incluir = async (chave: string[], conteudo: Record<string, unknown>) => {
         avisos.push({
@@ -145,7 +190,17 @@ export async function separarAvisosWhatsapp(
           descartados += 1
           continue
         }
-        await incluir(['mensagem', mensagem.data.id], { messages: [mensagem.data] })
+        const podeLevarPerfil =
+          Boolean(mensagem.data.from) &&
+          (!mensagem.data.type || !TIPOS_MENSAGEM_SEM_PERFIL.has(mensagem.data.type))
+        const nomePerfil = podeLevarPerfil
+          ? nomesPerfil.get(telefoneWhatsappCanonico(mensagem.data.from!)) ?? null
+          : null
+        const conteudoMensagem: Record<string, unknown> = { messages: [mensagem.data] }
+        if (nomePerfil !== null) {
+          conteudoMensagem.contacts = [{ wa_id: mensagem.data.from, profile: { name: nomePerfil } }]
+        }
+        await incluir(['mensagem', mensagem.data.id], conteudoMensagem)
       }
       for (const bruta of statuses) {
         const situacao = esquemaSituacao.safeParse(bruta)
@@ -200,6 +255,8 @@ export interface MensagemRecebidaWhatsapp {
   enviadaEm: Date | null
   recebidaEm: Date
   tipo?: string
+  // Nome do perfil do remetente, já sanitizado (ATD.2); nunca vai para contatos_recebidos, eventos ou logs.
+  nomePerfil?: string | null
 }
 
 export interface EcoMensagemWhatsapp {
@@ -270,8 +327,13 @@ async function processarAvisoWhatsapp(
   const valor = mudanca.value
 
   const mensagem = esquemaMensagem.safeParse(valor.messages?.[0])
+  const nomesPerfil = extrairNomesPerfilPorTelefone(valor.contacts)
   // "system" é aviso da própria Meta (troca de número, por exemplo), não mensagem da pessoa.
   if (mensagem.success && mensagem.data.from && mensagem.data.type !== 'system') {
+    const podeLevarPerfil = !mensagem.data.type || !TIPOS_MENSAGEM_SEM_PERFIL.has(mensagem.data.type)
+    const nomePerfil = podeLevarPerfil
+      ? nomesPerfil.get(telefoneWhatsappCanonico(mensagem.data.from)) ?? null
+      : null
     await ouvintes.aoReceberMensagem?.({
       tx,
       espacoId,
@@ -279,7 +341,25 @@ async function processarAvisoWhatsapp(
       enviadaEm: interpretarTimestampMeta(mensagem.data.timestamp),
       recebidaEm: aviso.recebidoEm,
       tipo: mensagem.data.type,
+      nomePerfil,
     })
+  }
+
+  // Após o processamento bem-sucedido na transação, remove o nome de perfil do corpo salvo do aviso
+  // para não reter dado pessoal fora das tabelas de negócio. Em erro/rollback, ele permanece para retry.
+  if (valor.contacts && valor.contacts.length > 0) {
+    const valorSemContacts: Record<string, unknown> = { metadata: valor.metadata }
+    if (valor.messages) valorSemContacts.messages = valor.messages
+    if (valor.statuses) valorSemContacts.statuses = valor.statuses
+    await tx
+      .update(avisosRecebidos)
+      .set({
+        corpo: {
+          object: 'whatsapp_business_account',
+          entry: [{ changes: [{ field: 'messages', value: valorSemContacts }] }],
+        },
+      })
+      .where(and(eq(avisosRecebidos.id, aviso.id), eq(avisosRecebidos.espacoId, espacoId)))
   }
 
   const situacao = esquemaSituacao.safeParse(valor.statuses?.[0])

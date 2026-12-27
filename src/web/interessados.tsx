@@ -187,18 +187,28 @@ function FormularioInteressado({
   const [erros, setErros] = useState<Record<string, string>>({})
   const formularioRef = useRef<HTMLFormElement>(null)
   const prefixo = interessado ? `interessado-${interessado.id}` : 'interessado-novo'
+  const criancaObrigatoria = !interessado || interessado.etapa !== 'novo'
 
   const salvar = useMutation({
     mutationFn: () => {
+      if (interessado) {
+        const corpo: Record<string, unknown> = {
+          responsavelNome: form.responsavelNome,
+          telefone: form.telefone,
+          tipoRelacao: form.tipoRelacao || null,
+          origem: form.origem,
+        }
+        if (form.criancaNome.trim()) corpo.criancaNome = form.criancaNome
+        if (form.criancaIdade.trim()) corpo.criancaIdade = Number(form.criancaIdade)
+        return chamarApi<InteressadoDto>(`/${interessado.id}`, { metodo: 'PATCH', corpo })
+      }
       const corpo = {
         ...form,
         tipoRelacao: form.tipoRelacao || null,
         criancaIdade: Number(form.criancaIdade),
         ...(compromissoId ? { compromissoId } : {}),
       }
-      return interessado
-        ? chamarApi<InteressadoDto>(`/${interessado.id}`, { metodo: 'PATCH', corpo })
-        : chamarApi<InteressadoDto>('', { metodo: 'POST', corpo })
+      return chamarApi<InteressadoDto>('', { metodo: 'POST', corpo })
     },
     onSuccess: (salvo) =>
       aoSalvar(
@@ -223,8 +233,13 @@ function FormularioInteressado({
     const novos: Record<string, string> = {}
     if (!form.responsavelNome.trim()) novos.responsavelNome = 'Informe o nome.'
     if (!form.telefone.trim()) novos.telefone = 'Informe o telefone.'
-    if (!form.criancaNome.trim()) novos.criancaNome = 'Informe o nome.'
-    if (!/^\d{1,3}$/.test(form.criancaIdade.trim())) novos.criancaIdade = 'Informe a idade em anos.'
+    if (criancaObrigatoria && !form.criancaNome.trim()) novos.criancaNome = 'Informe o nome.'
+    if (
+      (criancaObrigatoria || form.criancaIdade.trim() !== '') &&
+      !/^\d{1,3}$/.test(form.criancaIdade.trim())
+    ) {
+      novos.criancaIdade = 'Informe a idade em anos.'
+    }
     if (!form.origem.trim()) novos.origem = 'Informe de onde veio.'
     setErros(novos)
     if (Object.keys(novos).length === 0) salvar.mutate()
@@ -295,7 +310,9 @@ function FormularioInteressado({
       </fieldset>
 
       <fieldset className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-3">
-        <legend className="px-1 text-sm font-medium text-foreground">Criança</legend>
+        <legend className="px-1 text-sm font-medium text-foreground">
+          Criança{criancaObrigatoria ? '' : ' (opcional)'}
+        </legend>
         <div className="flex min-w-0 flex-col gap-1.5">
           <Label htmlFor={`${prefixo}-criancaNome`}>Nome da criança</Label>
           <Input {...campo('criancaNome')} maxLength={120} />
@@ -357,17 +374,28 @@ function CartaoInteressado({
   const { t } = useTermos(espaco)
   const [aberto, setAberto] = useState<'marcar' | 'editar' | 'apagar' | null>(null)
   const [compromissoId, setCompromissoId] = useState('')
+  const [criancaNomeExperimental, setCriancaNomeExperimental] = useState('')
   const nome = interessado.criancaNome ?? interessado.responsavelNome ?? formatarTelefone(interessado.telefone)
+  const nomeResponsavelNoTitulo = !interessado.criancaNome && Boolean(interessado.responsavelNome)
   const { experimental } = interessado
   const encerrado = ETAPAS_ENCERRADAS.includes(interessado.etapa)
   const podeMarcar = ETAPAS_QUE_MARCAM.includes(interessado.etapa)
 
   const acao = useMutation({
-    mutationFn: ({ caminho, corpo }: { caminho: string; corpo?: unknown; mensagem: string }) =>
-      chamarApi<unknown>(`/${interessado.id}/${caminho}`, { metodo: 'POST', corpo }),
+    mutationFn: ({
+      caminho,
+      metodo = 'POST',
+      corpo,
+    }: {
+      caminho: string
+      metodo?: 'POST' | 'PATCH'
+      corpo?: unknown
+      mensagem: string
+    }) => chamarApi<unknown>(caminho ? `/${interessado.id}/${caminho}` : `/${interessado.id}`, { metodo, corpo }),
     onSuccess: async (_, { mensagem }) => {
       setAberto(null)
       setCompromissoId('')
+      setCriancaNomeExperimental('')
       await aoAtualizar(mensagem)
     },
   })
@@ -381,6 +409,11 @@ function CartaoInteressado({
             {interessado.criancaIdade !== null ? (
               <span className="font-normal text-muted-foreground">, {textoIdade(interessado.criancaIdade)}</span>
             ) : null}
+            {nomeResponsavelNoTitulo && interessado.responsavelNomeAConfirmar ? (
+              <span className="ml-2 inline-block rounded-full border border-warning/60 bg-warning/15 px-2 py-0.5 align-middle text-xs font-medium text-foreground">
+                a confirmar
+              </span>
+            ) : null}
           </h2>
           <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${classeEtapa(interessado.etapa)}`}>
             {ROTULOS_ETAPA_OPORTUNIDADE[interessado.etapa]}
@@ -388,7 +421,14 @@ function CartaoInteressado({
         </div>
         <div className="flex min-w-0 flex-col gap-1 text-sm text-muted-foreground">
           <p className="wrap-anywhere">
-            {interessado.responsavelNome ?? `${t('contato_relacionado', { maiuscula: true })} sem nome`}
+            {nomeResponsavelNoTitulo
+              ? t('contato_relacionado', { maiuscula: true })
+              : (interessado.responsavelNome ?? `${t('contato_relacionado', { maiuscula: true })} sem nome`)}
+            {!nomeResponsavelNoTitulo && interessado.responsavelNome && interessado.responsavelNomeAConfirmar ? (
+              <span className="ml-1.5 inline-block rounded-full border border-warning/60 bg-warning/15 px-2 py-0.5 align-middle text-xs font-medium text-foreground">
+                a confirmar
+              </span>
+            ) : null}
             {interessado.tipoRelacao ? ` (${ROTULOS_TIPO_RELACAO[interessado.tipoRelacao]})` : ''} ·{' '}
             <a href={`tel:${interessado.telefone}`} className="inline-flex min-h-11 items-center text-primary underline">
               {formatarTelefone(interessado.telefone)}
@@ -417,10 +457,43 @@ function CartaoInteressado({
         ) : null}
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {interessado.proximaAcao === 'responder' ? (
+            <Button
+              type="button"
+              variant="default"
+              className="min-h-11"
+              disabled={acao.isPending}
+              onClick={() => acao.mutate({ caminho: 'respondido', mensagem: 'Resposta anotada como feita.' })}
+            >
+              Já respondi
+            </Button>
+          ) : null}
+          {interessado.responsavelNomeAConfirmar && interessado.responsavelNome && !interessado.pessoaId ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={acao.isPending}
+              onClick={() =>
+                acao.mutate({
+                  caminho: '',
+                  metodo: 'PATCH',
+                  corpo: { responsavelNomeAConfirmar: false },
+                  mensagem: 'Nome confirmado.',
+                })
+              }
+            >
+              Confirmar nome
+            </Button>
+          ) : null}
           {podeMarcar ? (
             <Button
               type="button"
-              variant={interessado.etapa === 'experimental_marcada' && experimental ? 'outline' : 'default'}
+              variant={
+                interessado.proximaAcao === 'responder' || (interessado.etapa === 'experimental_marcada' && experimental)
+                  ? 'outline'
+                  : 'default'
+              }
               className="min-h-11"
               aria-expanded={aberto === 'marcar'}
               onClick={() => setAberto(aberto === 'marcar' ? null : 'marcar')}
@@ -485,10 +558,27 @@ function CartaoInteressado({
             className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-3"
             onSubmit={(e) => {
               e.preventDefault()
-              if (!compromissoId || acao.isPending) return
-              acao.mutate({ caminho: 'experimental', corpo: { compromissoId }, mensagem: `${nome}: experimental marcada.` })
+              const nomeCrianca = criancaNomeExperimental.trim()
+              if (!compromissoId || (!interessado.criancaNome && !nomeCrianca) || acao.isPending) return
+              acao.mutate({
+                caminho: 'experimental',
+                corpo: { compromissoId, ...(!interessado.criancaNome ? { criancaNome: nomeCrianca } : {}) },
+                mensagem: `${interessado.criancaNome ?? nomeCrianca}: experimental marcada.`,
+              })
             }}
           >
+            {interessado.criancaNome ? null : (
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Label htmlFor={`marcar-${interessado.id}-criancaNome`}>Nome da criança</Label>
+                <Input
+                  id={`marcar-${interessado.id}-criancaNome`}
+                  value={criancaNomeExperimental}
+                  maxLength={120}
+                  autoComplete="off"
+                  onChange={(e) => setCriancaNomeExperimental(e.target.value)}
+                />
+              </div>
+            )}
             <EscolhaExperimental
               espaco={espaco}
               prefixo={`marcar-${interessado.id}`}
@@ -496,7 +586,11 @@ function CartaoInteressado({
               aoMudar={setCompromissoId}
             />
             <div>
-              <Button type="submit" className="min-h-11" disabled={!compromissoId || acao.isPending}>
+              <Button
+                type="submit"
+                className="min-h-11"
+                disabled={!compromissoId || (!interessado.criancaNome && !criancaNomeExperimental.trim()) || acao.isPending}
+              >
                 {acao.isPending ? 'Salvando...' : 'Salvar data'}
               </Button>
             </div>
