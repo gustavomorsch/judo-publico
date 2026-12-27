@@ -338,16 +338,18 @@ async function criarNaTransacao(
 export async function garantirInteressadoWhatsappNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,
-  entrada: { telefone: string; nomePerfil?: string | null; momento: Date },
+  entrada: { telefone: string; nomePerfil?: string | null; escritaEm: Date; recebidaEm?: Date },
 ): Promise<{ oportunidadeId: string; criou: boolean } | null> {
   const novoId = gerarId()
+  const recebidaEm = entrada.recebidaEm ?? entrada.escritaEm
   const res = await tx.execute<{ oportunidade_id: string; criou: boolean }>(sql`
     select oportunidade_id::text as oportunidade_id, criou
     from privado.garantir_interessado_whatsapp_sistema(
       ${novoId}::uuid,
       ${entrada.telefone},
       ${entrada.nomePerfil ?? null},
-      ${entrada.momento.toISOString()}::timestamptz
+      ${entrada.escritaEm.toISOString()}::timestamptz,
+      ${recebidaEm.toISOString()}::timestamptz
     )
   `)
   const linha = res.rows[0]
@@ -428,10 +430,11 @@ export function atualizarInteressado(
   agora: Date = new Date(),
 ) {
   return alterar(executar, contexto, id, agora, async (tx, atual) => {
-    const alteracoes: DadosAtualizarInteressado =
-      dados.responsavelNome !== undefined
-        ? { ...dados, responsavelNomeAConfirmar: false }
-        : dados
+    const nomeMudou =
+      dados.responsavelNome !== undefined && dados.responsavelNome !== atual.responsavelNome
+    const alteracoes: DadosAtualizarInteressado = nomeMudou
+      ? { ...dados, responsavelNomeAConfirmar: false }
+      : dados
     await tx.update(oportunidades).set(alteracoes).where(chaveDe(contexto, atual.id))
   })
 }
@@ -446,11 +449,12 @@ export function marcarExperimental(
 ) {
   return alterar(executar, contexto, id, agora, async (tx, atual) => {
     if (!ETAPAS_QUE_MARCAM.includes(atual.etapa)) throw new ErroDesfazer(conflito('Este interessado já veio à experimental.'))
-    const nomeCriancaFinal = opcoes.criancaNome ?? atual.criancaNome
+    // Só aceita o nome da criança por este caminho quando ele ainda está vazio (evita troca por tela desatualizada).
+    const nomeCriancaFinal = atual.criancaNome ?? opcoes.criancaNome
     if (!nomeCriancaFinal) {
       throw new ErroDesfazer({ ok: false, status: 400, code: 'VALIDATION_FAILED', message: 'Informe o nome da criança antes de marcar.' })
     }
-    if (opcoes.criancaNome && opcoes.criancaNome !== atual.criancaNome) {
+    if (!atual.criancaNome && opcoes.criancaNome) {
       await tx
         .update(oportunidades)
         .set({ criancaNome: opcoes.criancaNome })

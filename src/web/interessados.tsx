@@ -192,14 +192,36 @@ function FormularioInteressado({
   const salvar = useMutation({
     mutationFn: () => {
       if (interessado) {
-        const corpo: Record<string, unknown> = {
-          responsavelNome: form.responsavelNome,
-          telefone: form.telefone,
-          tipoRelacao: form.tipoRelacao || null,
-          origem: form.origem,
+        const corpo: Record<string, unknown> = {}
+        const responsavelNomeLimpo = form.responsavelNome.trim()
+        if (responsavelNomeLimpo !== (interessado.responsavelNome ?? '')) {
+          corpo.responsavelNome = responsavelNomeLimpo
         }
-        if (form.criancaNome.trim()) corpo.criancaNome = form.criancaNome
-        if (form.criancaIdade.trim()) corpo.criancaIdade = Number(form.criancaIdade)
+        const telefoneLimpo = form.telefone.trim()
+        if (telefoneLimpo !== formatarTelefone(interessado.telefone)) {
+          corpo.telefone = telefoneLimpo
+        }
+        const relacaoAtual = form.tipoRelacao || null
+        if (relacaoAtual !== (interessado.tipoRelacao ?? null)) {
+          corpo.tipoRelacao = relacaoAtual
+        }
+        const origemLimpa = form.origem.trim()
+        if (origemLimpa !== interessado.origem) {
+          corpo.origem = origemLimpa
+        }
+        const criancaNomeLimpo = form.criancaNome.trim()
+        if (criancaNomeLimpo && criancaNomeLimpo !== (interessado.criancaNome ?? '')) {
+          corpo.criancaNome = criancaNomeLimpo
+        }
+        if (form.criancaIdade.trim()) {
+          const idadeNumero = Number(form.criancaIdade)
+          if (idadeNumero !== interessado.criancaIdade) {
+            corpo.criancaIdade = idadeNumero
+          }
+        }
+        if (Object.keys(corpo).length === 0) {
+          return Promise.resolve(interessado)
+        }
         return chamarApi<InteressadoDto>(`/${interessado.id}`, { metodo: 'PATCH', corpo })
       }
       const corpo = {

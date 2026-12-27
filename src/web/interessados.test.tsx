@@ -207,6 +207,15 @@ describe('TelaInteressados (VND.1)', () => {
     expect(await screen.findByText('Resposta anotada como feita.')).toBeInTheDocument()
     expect(pedidos.some((p) => p.chave === 'POST /i-wa/respondido')).toBe(true)
 
+    // Mudar só a origem na edição NÃO envia responsavelNome e não confirma o nome sem querer
+    fireEvent.click(screen.getByRole('button', { name: 'Editar', hidden: true }))
+    fireEvent.change(screen.getByLabelText('Origem'), { target: { value: 'Instagram' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    expect(await screen.findByText('Dados atualizados.')).toBeInTheDocument()
+    expect(pedidos.filter((p) => p.chave === 'PATCH /i-wa').at(-1)?.corpo).toEqual({
+      origem: 'Instagram',
+    })
+
     // Editar apenas o nome do responsável sem preencher criança ou idade
     fireEvent.click(screen.getByRole('button', { name: 'Editar', hidden: true }))
     fireEvent.change(screen.getByLabelText('Nome do responsável'), { target: { value: 'Fernanda Confirmada' } })
@@ -214,9 +223,6 @@ describe('TelaInteressados (VND.1)', () => {
     expect(await screen.findByText('Dados atualizados.')).toBeInTheDocument()
     expect(pedidos.filter((p) => p.chave === 'PATCH /i-wa').at(-1)?.corpo).toEqual({
       responsavelNome: 'Fernanda Confirmada',
-      telefone: '(21) 98888-0001',
-      tipoRelacao: null,
-      origem: 'WhatsApp',
     })
 
     // Seguir direto para a experimental preenchendo o nome da criança inline

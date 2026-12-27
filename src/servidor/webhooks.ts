@@ -175,7 +175,8 @@ export const ORIGENS_WEBHOOK_PADRAO: ReadonlyMap<string, DefinicaoOrigemWebhook>
         if (dados.enviadaEm !== null) {
           await abrirJanelaWhatsapp({ ...dados, enviadaEm: dados.enviadaEm })
         }
-        await registrarMensagemRecebidaWhatsapp(dados)
+        const resultado = await registrarMensagemRecebidaWhatsapp(dados)
+        return { reterPerfilNoAviso: resultado?.interessadoPendente === true }
       },
       aoReceberEco: async (dados) => {
         await registrarEcoRespostaWhatsapp(dados)

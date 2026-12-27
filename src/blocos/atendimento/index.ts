@@ -28,3 +28,8 @@ export {
   type FiltrosListarContatosRecebidos,
 } from './validacao.ts'
 export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
+export {
+  EXECUTORES_ATENDIMENTO,
+  TIPO_TAREFA_GARANTIR_INTERESSADO_WHATSAPP,
+  TIPO_TAREFA_MARCAR_INTERESSADO_RESPONDIDO_WHATSAPP,
+} from './rotinas.ts'

@@ -818,6 +818,10 @@ describe('webhook da Meta (COM.3)', () => {
   it('ATD.2: sanitiza nome de perfil na separação, anexa só em mensagens de conversa e descarta em status, eco e reações', async () => {
     expect(sanitizarNomePerfilWhatsapp(null)).toBeNull()
     expect(sanitizarNomePerfilWhatsapp('   \u0000\u0007\n\t\u200B\u202E  ')).toBeNull()
+    expect(sanitizarNomePerfilWhatsapp('\u3164')).toBeNull()
+    expect(sanitizarNomePerfilWhatsapp('\u2800')).toBeNull()
+    expect(sanitizarNomePerfilWhatsapp(' \u3164\u2800\u00A0\u3000 ')).toBeNull()
+    expect(sanitizarNomePerfilWhatsapp('Maria\u3164Silva')).toBe('Maria Silva')
     expect(sanitizarNomePerfilWhatsapp('  Ana\u0000\n\tSilva \u202E 🥋  ')).toBe('Ana Silva 🥋')
     expect(sanitizarNomePerfilWhatsapp('A'.repeat(200))).toHaveLength(LIMITE_NOME_PERFIL_WHATSAPP)
     expect(sanitizarNomePerfilWhatsapp('Maria\ud800Teste')).toBe('MariaTeste')
@@ -859,5 +863,29 @@ describe('webhook da Meta (COM.3)', () => {
     for (const outro of valores.filter((v) => v !== msgConv)) {
       expect(outro.value.contacts).toBeUndefined()
     }
+  })
+
+  it('ATD.2 revisão: contacts fora do formato (null, objeto ou texto) não descarta a mensagem', async () => {
+    await gravarConexao(DEMO_IDS.espacoA, NUMERO_A)
+    const formatosInvalidos: unknown[] = [null, { wa_id: CELULAR }, 'texto-invalido']
+    for (const [indice, valorInvalido] of formatosInvalidos.entries()) {
+      const resp = await receberAviso([
+        mudanca(NUMERO_A, {
+          contacts: valorInvalido,
+          messages: [
+            {
+              id: `wamid.contacts-invalido.${indice}`,
+              from: CELULAR,
+              timestamp: String(1766750000 + indice),
+              type: 'text',
+              text: { body: 'Oi' },
+            },
+          ],
+        }),
+      ])
+      expect(resp.status).toBe(200)
+    }
+    const avisos = await lerAvisosWhatsapp()
+    expect(avisos).toHaveLength(3)
   })
 })
