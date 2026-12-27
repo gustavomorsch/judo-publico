@@ -53,6 +53,7 @@ describe('AUT.4: tela de aprovação', () => {
     liberar(Response.json({ aceitas: 1, falhas: 1, itens: [{ id, resultado: 'APROVADA' }] }))
     expect(await screen.findByText('Decisões registradas: 1. Não concluídas: 1.')).toBeVisible()
     expect(await screen.findByText(/Mensagens preparadas: 1. Falhas: 1./)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Consultar resultado de novo' })).not.toBeInTheDocument()
     expect(screen.queryByText(/mensage.*enviada/i)).not.toBeInTheDocument()
   })
 

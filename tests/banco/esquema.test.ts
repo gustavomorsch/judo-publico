@@ -9,7 +9,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0149_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0150_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
   expect(atual.tables['public.espacos']?.columns.apelido).toBeDefined()
   expect(atual.tables['public.espacos']?.columns.url_avaliacao_google).toBeDefined()
@@ -303,4 +303,15 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
       expect(atual.tables['public.eventos']?.columns[col]).toEqual(def)
     }
   }
+})
+
+it('mantém a 0150 de aprovação posterior à 0149 no relógio usado pelo migrador', () => {
+  const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
+    entries: Array<{ idx: number; when: number; tag: string }>
+  }
+  const anterior = journal.entries.find((entrada) => entrada.idx === 149)
+  const atual = journal.entries.find((entrada) => entrada.idx === 150)
+  expect(anterior).toBeDefined()
+  expect(atual?.tag).toBe('0150_aprovacao_receitas')
+  expect(atual!.when).toBeGreaterThan(anterior!.when)
 })

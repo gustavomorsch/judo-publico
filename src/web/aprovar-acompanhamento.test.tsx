@@ -34,7 +34,7 @@ async function montar(consultar: () => Response, quantidade = 1, voltaParaAprova
   fireEvent.click(screen.getByRole('button', { name: 'Aprovar todas' }))
   await avancar(50)
   const contar = () => fetch.mock.calls.filter(([url]) => url.endsWith('/resultado')).length
-  return { contar, invalidar, momentos }
+  return { contar, invalidar, momentos, cache }
 }
 
 describe('AUT.4: acompanhamento limitado da fila', () => {
@@ -90,10 +90,31 @@ describe('AUT.4: acompanhamento limitado da fila', () => {
     expect(tela.contar()).toBe(1)
     await avancar(60_000)
     expect(tela.contar()).toBe(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Consultar resultado de novo' }))
+    expect(screen.queryByRole('button', { name: 'Consultar resultado de novo' })).not.toBeInTheDocument()
+    await act(async () => { await tela.cache.refetchQueries({ queryKey: ['automacoes-resultado-aprovacoes', espaco.id] }) })
     await avancar(50)
     expect(tela.contar()).toBe(2)
     expect(contarRecargas(chaveAprovacoes(espaco.id))).toBe(2)
     expect(contarRecargas(['hoje'])).toBe(2)
   })
+  it('esconde a consulta manual sem agendadas, mas permite tentar de novo em erro mesmo com resultado final em cache', async () => {
+    let falhar = false
+    const tela = await montar(() => falhar ? Response.json({}, { status: 500 }) : Response.json({ ...resultadoPendente, preparadas: 1, pendentes: 0 }))
+    expect(screen.getByText(/Mensagens preparadas: 1/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Consultar resultado de novo' })).not.toBeInTheDocument()
+    falhar = true
+    await act(async () => { await tela.cache.refetchQueries({ queryKey: ['automacoes-resultado-aprovacoes', espaco.id] }) })
+    await avancar(50)
+    expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível consultar o resultado da fila')
+    expect(screen.getByText(/Mensagens preparadas: 1/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Consultar resultado de novo' })).toBeEnabled()
+    const antes = tela.contar()
+    falhar = false
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar resultado de novo' }))
+    await avancar(50)
+    expect(tela.contar()).toBe(antes + 1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Consultar resultado de novo' })).not.toBeInTheDocument()
+  })
+
 })

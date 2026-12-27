@@ -117,7 +117,7 @@ export default function TelaAprovar({ espaco }: { espaco: EspacoUsuario }) {
       {mutacao.isPending && <p role="status">Registrando decisões...</p>}
       {mutacao.isError && <p role="alert">Não foi possível registrar as decisões. Atualize as prévias e tente de novo.</p>}
       {resumo && !mutacao.isPending && <p role="status">Decisões registradas: {resumo.aceitas}. Não concluídas: {resumo.falhas}.</p>}
-      {lote.length > 0 && <div aria-live="polite">
+      {lote.length > 0 && <div aria-live="polite" className="flex min-w-0 flex-col gap-3">
         {resultado.isPending && !resultado.isError && <p>Consultando a fila de preparação...</p>}
         {resultado.isError && <p role="alert">Não foi possível consultar o resultado da fila. Você pode consultar de novo.</p>}
         {resultado.data && <p>
@@ -125,7 +125,7 @@ export default function TelaAprovar({ espaco }: { espaco: EspacoUsuario }) {
         </p>}
         {aguardandoAprovacao > 0 && <p role="status" className="text-warning">{aguardandoAprovacao === 1 ? '1 mensagem mudou e precisa de nova aprovação.' : `${aguardandoAprovacao} mensagens mudaram e precisam de nova aprovação.`}</p>}
         {acompanhamentoEncerrado && resultado.data?.pendentes !== 0 && <p>Acompanhamento automático encerrado após 5 minutos. {resultado.data && 'O último resultado continua disponível. '}Consulte de novo para atualizar.</p>}
-        <Button variant="outline" className="min-h-11 whitespace-normal" disabled={resultado.isFetching} onClick={() => void resultado.refetch()}>Consultar resultado de novo</Button>
+        {(resultado.isError || resultado.data?.pendentes !== 0) && <Button variant="outline" className="min-h-11 whitespace-normal" disabled={resultado.isFetching} onClick={() => void resultado.refetch()}>Consultar resultado de novo</Button>}
         <a className="inline-flex min-h-11 items-center text-primary underline" href="/configuracoes/automacoes/registro">Ver registro de automações</a>
       </div>}
     </>}
