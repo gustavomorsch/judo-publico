@@ -51,6 +51,7 @@ function BotaoComConfirmacao({ rotulo, pergunta, confirmar, desabilitado, aoConf
 }
 
 const ROTULOS_SITUACAO: Partial<Record<SituacaoInscricao, string>> = { compareceu: 'Compareceu', ausente: 'Ausente' }
+const ROTULOS_RESULTADO: Record<string, string> = { aprovado: 'Aprovado', nao_aprovado: 'Não aprovado' }
 
 export default function TelaEvento({ espaco, id }: { espaco: EspacoUsuario; id: string }) {
   const { t, dicionario } = useTermos(espaco)
@@ -258,6 +259,16 @@ export default function TelaEvento({ espaco, id }: { espaco: EspacoUsuario; id: 
         ) : null}
       </section>
 
+      {evento.podeMarcarPresenca && evento.painel.confirmados > 0 ? (
+        <Link
+          to="/eventos/$id/presenca"
+          params={{ id: evento.id }}
+          className="inline-flex min-h-12 items-center justify-center rounded-md bg-primary px-4 py-2 text-center text-sm font-medium text-primary-foreground wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          Marcar presença
+        </Link>
+      ) : null}
+
       {acao.isSuccess ? <p role="status" className="text-sm font-medium text-primary wrap-anywhere">{acao.data}</p> : null}
 
       {devolucoes.length > 0 ? (
@@ -326,7 +337,7 @@ export default function TelaEvento({ espaco, id }: { espaco: EspacoUsuario; id: 
                     {itens.map((item) => (
                       <li key={item.id} className="flex min-w-0 flex-col gap-2 py-3">
                         <p className="text-base font-medium wrap-anywhere">{item.nome}</p>
-                        {ROTULOS_SITUACAO[item.situacao] ? <p className="text-sm text-muted-foreground">{ROTULOS_SITUACAO[item.situacao]}</p> : null}
+                        {ROTULOS_SITUACAO[item.situacao] ? <p className="text-sm text-muted-foreground">{[ROTULOS_SITUACAO[item.situacao], ROTULOS_RESULTADO[item.resultado ?? '']].filter(Boolean).join(' · ')}</p> : null}
                         {item.pendencias.length > 0 ? (
                           <p className="self-start rounded bg-warning/20 px-2 py-0.5 text-sm text-foreground wrap-anywhere">{mensagemPendencias(item.pendencias)}</p>
                         ) : null}

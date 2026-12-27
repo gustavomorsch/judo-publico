@@ -6,8 +6,9 @@ import { prepararDia, obterListaPresencaCompromisso } from '../../src/blocos/pre
 import { authUsers, membros, gerarId } from '../../src/blocos/nucleo/index.ts'
 import { pessoas as cadastros } from '../../src/blocos/pessoas/index.ts'
 import { alocacoes, contratosEquipe } from '../../src/blocos/equipe/index.ts'
+import { criarEvento, listarPresencasDoDiaNoBanco } from '../../src/blocos/eventos/index.ts'
 import { criarRotasPresenca, type ExecutorTransacaoPresencaComEnv } from '../../src/blocos/presenca/index.ts'
-import { comTransacaoLeituraNoBanco, type ContextoSessao, type TransacaoNodePg } from '../../src/servidor/transacao.ts'
+import { comTransacaoLeituraNoBanco, comTransacaoNoBanco, type ContextoSessao, type TransacaoNodePg } from '../../src/servidor/transacao.ts'
 import { prepararBanco, type BancoTeste } from '../banco/preparar.ts'
 let banco: BancoTeste
 const agora = new Date()
@@ -73,4 +74,42 @@ it('rota exige equipe, nega papel abaixo do mínimo antes de consultar e respond
   expect(res.status).toBe(200)
   expect(res.headers.get('cache-control')).toBe('no-store')
   expect((await res.json()).listas.length).toBeGreaterThan(0)
+})
+it('EVT.4: os eventos do dia vão só para dono e operador do espaço, e a equipe não recebe nem o campo', async () => {
+  await preparar()
+  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(agora)
+  const criado = await criarEvento((ctx, fn) => comTransacaoNoBanco(banco.db, ctx, tx => fn(tx as unknown as TransacaoNodePg)), { usuarioId: D.donoA, espacoId: D.espacoA, papel: 'dono' },
+    { tipo: 'exame_faixa', nome: 'Exame de hoje', localId: D.localA, data: hoje }, agora)
+  expect(criado.ok).toBe(true)
+  const eventosPara = async (contexto: ContextoSessao) => {
+    const app = new Hono<{ Variables: { contexto: ContextoSessao } }>()
+    app.use('*', async (c, next) => { c.set('contexto', contexto); await next() })
+    app.route('/', criarRotasPresenca({ executarTransacaoLeitura: async (_env, ctx, fn) => comTransacaoLeituraNoBanco(banco.db, ctx, tx => fn(tx as unknown as TransacaoNodePg)), agora: () => agora, listarEventosDoDia: listarPresencasDoDiaNoBanco }))
+    const res = await app.request('/preparo-dia')
+    expect(res.status).toBe(200)
+    return (await res.json()).eventos as Array<{ nome: string }> | undefined
+  }
+  const nomes = async (contexto: ContextoSessao) => (await eventosPara(contexto))?.map(e => e.nome)
+  expect(await nomes({ usuarioId: D.donoA, espacoId: D.espacoA, papel: 'dono' })).toContain('Exame de hoje')
+  expect(await nomes({ usuarioId: D.membroAmbos, espacoId: D.espacoA, papel: 'rahz' })).toContain('Exame de hoje')
+  expect(await nomes({ usuarioId: D.equipeA, espacoId: D.espacoA, papel: 'equipe' })).toBeUndefined()
+  expect(await nomes({ usuarioId: D.donoB, espacoId: D.espacoB, papel: 'dono' })).not.toContain('Exame de hoje')
+  expect(await nomes({ usuarioId: D.membroAmbos, espacoId: D.espacoB, papel: 'rahz' })).not.toContain('Exame de hoje')
+})
+it('EVT.4: se a leitura dos eventos falhar, o dono ainda recebe as listas, com o aviso e sem dado pessoal no log', async () => {
+  await preparar()
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const app = new Hono<{ Variables: { contexto: ContextoSessao } }>()
+  app.use('*', async (c, next) => { c.set('contexto', { usuarioId: D.donoA, espacoId: D.espacoA, papel: 'dono' }); await next() })
+  app.route('/', criarRotasPresenca({ executarTransacaoLeitura: async (_env, ctx, fn) => comTransacaoLeituraNoBanco(banco.db, ctx, tx => fn(tx as unknown as TransacaoNodePg)), agora: () => agora, listarEventosDoDia: async () => { throw new Error('Falha com Maria de Teste') } }))
+  try {
+    const res = await app.request('/preparo-dia')
+    expect(res.status).toBe(200)
+    const corpo = await res.json()
+    expect(corpo.listas.length).toBeGreaterThan(1)
+    expect(corpo.eventosIndisponiveis).toBe(true)
+    expect(corpo).not.toHaveProperty('eventos')
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(String(log.mock.calls[0])).not.toContain('Maria')
+  } finally { log.mockRestore() }
 })

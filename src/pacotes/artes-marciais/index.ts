@@ -132,7 +132,7 @@ export const PACOTE_ARTES_MARCIAIS = {
     },
     eventos: {
       tipos: [
-        { chave: 'exame_faixa', rotulo: 'Exame de faixa' },
+        { chave: 'exame_faixa', rotulo: 'Exame de faixa', comResultado: true },
         { chave: 'festa', rotulo: 'Festa' },
         { chave: 'aula_aberta', rotulo: 'Aula aberta' },
         { chave: 'campeonato', rotulo: 'Campeonato' },

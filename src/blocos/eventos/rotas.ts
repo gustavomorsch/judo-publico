@@ -19,6 +19,7 @@ import {
   listarEventos,
   listarOpcoesEvento,
   obterEvento,
+  obterPresencaEvento,
   type ResultadoServicoEventos,
 } from './servico.ts'
 import { esquemaCriarEvento, esquemaDemoEvento, esquemaInscrever } from './validacao.ts'
@@ -109,6 +110,13 @@ export function criarRotasEventos(dependencias: DependenciasRotasEventos) {
   rotas.get('/:id', exigirPapel('equipe'), (c) =>
     responder(c, '/api/eventos/:id', dependencias, 200, (executar, contexto, agora) =>
       obterEvento(executar, contexto, c.req.param('id'), agora),
+    ),
+  )
+
+  // Papel mínimo: dono (dono e rahz). A gravação passa pela fila: POST /api/fila/evento-resultado (EVT.4).
+  rotas.get('/:id/presenca', exigirPapel('dono'), (c) =>
+    responder(c, '/api/eventos/:id/presenca', dependencias, 200, (executar, contexto, agora) =>
+      obterPresencaEvento(executar, contexto, c.req.param('id'), agora),
     ),
   )
 

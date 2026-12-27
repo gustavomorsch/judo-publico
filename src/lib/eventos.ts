@@ -33,6 +33,39 @@ export function mensagemInscricoesEncerradas(prazoIso: string): string {
   return `Inscrições encerradas em ${dia}/${mes}`
 }
 
+// Só os tipos de evento com resultado no pacote (exame). Os outros têm só presença.
+export const RESULTADOS_EVENTO = ['aprovado', 'nao_aprovado'] as const
+export type ResultadoEvento = (typeof RESULTADOS_EVENTO)[number]
+
+export const TIPO_FILA_RESULTADO_EVENTO = 'evento-resultado'
+
+export interface InscritoPresencaDto {
+  inscricaoId: string
+  nome: string
+  situacao: 'confirmado' | 'compareceu' | 'ausente'
+  resultado: ResultadoEvento | null
+  marcadoEm: string | null
+  // O que a aprovação faz com o nível. Nulo em evento sem resultado ou com o bloco de níveis desligado.
+  nivel: {
+    situacao: 'novo' | 'ja_tem' | 'ultimo' | 'indefinido' | 'registrado' | 'sem_registro'
+    nome: string | null
+  } | null
+}
+
+// Lista do dia do evento (EVT.4). Só para o dono.
+export interface PresencaEventoDto {
+  eventoId: string
+  nome: string
+  data: string
+  hora: string | null
+  cancelado: boolean
+  chegouODia: boolean
+  temResultado: boolean
+  // Inscritos ainda sem confirmação: não entram na lista.
+  semConfirmacao: number
+  inscritos: InscritoPresencaDto[]
+}
+
 export interface EventoEspacoDto {
   id: string
   tipo: string
@@ -89,6 +122,8 @@ export interface InscricaoComNomeDto extends InscricaoDto {
 export interface EventoComInscricoesDto extends EventoEspacoDto {
   localNome: string | null
   inscricoesAbertas: boolean
+  // Chegou o dia e o evento não foi cancelado. Só para quem marca presença e resultado: o dono.
+  podeMarcarPresenca?: boolean
   painel: PainelEventoDto
   inscricoes: InscricaoComNomeDto[]
 }

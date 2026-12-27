@@ -179,6 +179,26 @@ export async function listarEventosPorTiposNoBanco(
   }
 }
 
+// Histórico de alguns alvos, só com os tipos pedidos e sem ordem definida (EVT.4).
+export async function listarEventosDoAlvoNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  filtros: { alvoTipo: string; alvoIds: readonly string[]; tipos: readonly string[] },
+): Promise<Pick<Evento, 'alvoId' | 'tipo' | 'dados'>[]> {
+  if (filtros.alvoIds.length === 0) return []
+  return tx
+    .select({ alvoId: eventos.alvoId, tipo: eventos.tipo, dados: eventos.dados })
+    .from(eventos)
+    .where(
+      and(
+        eq(eventos.espacoId, espacoId),
+        inArray(eventos.tipo, [...filtros.tipos]),
+        eq(eventos.alvoTipo, filtros.alvoTipo),
+        inArray(eventos.alvoId, [...filtros.alvoIds]),
+      ),
+    )
+}
+
 export async function obterEventoNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,

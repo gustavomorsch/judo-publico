@@ -5,6 +5,7 @@ import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts
 import { comTransacaoNoBanco, type ContextoSessao, type TransacaoNodePg } from '../../servidor/transacao.ts'
 import { gerarId } from '../nucleo/index.ts'
 import { criarRotasNiveis } from './rotas.ts'
+import { concederNivelDaAvaliacaoNoBanco, corrigirProgressaoNoBanco } from './avaliacao.ts'
 import { desfazerGraduacao, historicoGraduacao, prepararGraduacao, registrarGraduacaoLote } from './graduacao.ts'
 import { nivelAtual, registrarProgressao, type ExecutorTransacaoNiveis } from './servico.ts'
 import { Hono } from 'hono'
@@ -102,6 +103,25 @@ describe('NIV.2 graduação e correção', () => {
     expect((await desfazerGraduacao(executar, DONO, segunda.dados.ids[0]!, new Date('2026-11-30T15:02:00Z'))).ok).toBe(true)
     expect(await nivelAtual(executar, DONO, DEMO_IDS.filhoA1, { agora: AGORA })).toEqual(anterior)
     expect((await preparar()).candidatos[0]?.atual).toEqual(anterior)
+  })
+  it('EVT.4: depois de corrigir a aprovação de quem não tinha nível, o primeiro nível pode ser registrado', async () => {
+    const pessoaId = gerarId()
+    await banco.db.execute(sql`insert into public.pessoas(id, espaco_id, nome) values (${pessoaId}::uuid, ${DONO.espacoId}::uuid, 'Pessoa sintética')`)
+    const primeiro = (await preparar()).niveis[0]!.id
+    const aprovada = await executar(DONO, (tx) => concederNivelDaAvaliacaoNoBanco(tx, DONO, pessoaId, { data: '2026-11-30', dataLista: '2026-11-30' }, AGORA))
+    if (!aprovada.ok || !aprovada.dados) throw new Error('A aprovação deveria registrar o nível.')
+    const { id } = aprovada.dados
+    expect((await nivelAtual(executar, DONO, pessoaId, { agora: AGORA }))?.nivel.id).toBe(primeiro)
+    expect(await executar(DONO, (tx) => corrigirProgressaoNoBanco(tx, DONO, id, new Date('2026-11-30T15:01:00Z')))).not.toBeNull()
+
+    const depois = new Date('2026-11-30T15:02:00Z')
+    expect((await preparar(pessoaId)).candidatos[0]).toMatchObject({ atual: null, proximoNivelId: primeiro })
+    expect(await registrarGraduacaoLote(executar, DONO, await entrada(pessoaId), depois)).toMatchObject({ ok: true })
+    expect((await nivelAtual(executar, DONO, pessoaId, { agora: AGORA }))?.nivel.id).toBe(primeiro)
+    // O nível que já é o vigente continua recusado.
+    const repetida = await entrada(pessoaId)
+    repetida.itens[0]!.nivelId = primeiro
+    expect(await registrarGraduacaoLote(executar, DONO, repetida, depois)).toMatchObject({ ok: false, status: 409, message: 'Escolha um nível diferente do atual.' })
   })
   it('CA4: prazo termina na meia-noite da escola, não na meia-noite UTC', async () => {
     const id = await registrarHoje()
