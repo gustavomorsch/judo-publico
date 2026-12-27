@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
 import { test, expect } from '@playwright/test'
-import { DEMO_EMAILS, semearEspacosDemo } from '../scripts/seed-demo.ts'
+import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../scripts/seed-demo.ts'
 import { authSessions } from '../src/blocos/nucleo/index.ts'
 import { MENSAGEM_ENVIO_CODIGO } from '../src/lib/validacao-auth.ts'
 import { criarApp } from '../src/servidor/app.ts'
@@ -14,6 +14,7 @@ import {
   type TransacaoNodePg,
 } from '../src/servidor/transacao.ts'
 import { prepararBanco, type BancoTeste } from '../tests/banco/preparar.ts'
+import { conferirSoArquivosDoApp, lerBancosLocais } from './estado-local.ts'
 
 const PASTA_WEB = resolve(process.cwd(), 'dist/web')
 const SEGREDO_E2E = 'segredo-e2e-com-mais-de-32-caracteres-para-teste-123456'
@@ -91,7 +92,7 @@ async function subirServidor({ pausarPrecache = false } = {}) {
     },
   })
 
-  // Com a pausa, o precache para depois do quinto arquivo e só continua quando o "Sair" é respondido.
+  // Com a pausa, o precache para depois do quinto arquivo e só continua com `liberarPrecache`.
   let liberarPrecache = () => {}
   const precacheLiberado = new Promise<void>((resolver) => { liberarPrecache = resolver })
   if (!pausarPrecache) liberarPrecache()
@@ -126,7 +127,6 @@ async function subirServidor({ pausarPrecache = false } = {}) {
       res.writeHead(resposta.status)
       const bytes = Buffer.from(await resposta.arrayBuffer())
       res.end(bytes)
-      if (urlPath === '/api/auth/sair') liberarPrecache()
       return
     }
     // Só o service worker busca arquivo estático com destino vazio; a página usa script, style e image.
@@ -147,10 +147,10 @@ async function subirServidor({ pausarPrecache = false } = {}) {
     await banco.fechar()
   }
 
-  return { banco, codigosEnviados, tarefas, baseUrl, fechar }
+  return { banco, codigosEnviados, tarefas, baseUrl, liberarPrecache, fechar }
 }
 
-test('fluxo completo no celular (375 x 812): /entrar, código, /hoje e Sair limpando sessão, IndexedDB e caches', async ({ page }, testInfo) => {
+test('fluxo completo no celular (375 x 812): /entrar, código, /hoje e Sair sem deixar sessão nem dado pessoal no aparelho', async ({ page }, testInfo) => {
   const { banco, codigosEnviados, tarefas, baseUrl, fechar } = await subirServidor()
 
   try {
@@ -200,7 +200,9 @@ test('fluxo completo no celular (375 x 812): /entrar, código, /hoje e Sair limp
     })
     await page.screenshot({ path: 'test-results/hoje-375.png', fullPage: true })
 
-    // 5. Cria dados reais em IndexedDB e Cache Storage antes de sair.
+    // 5. Com o app já instalado para uso sem rede, cria dados em IndexedDB, armazenamento local e caches antes de sair.
+    // Dois caches têm nome parecido com o dos arquivos do app e também precisam sumir.
+    await page.evaluate(async () => { await navigator.serviceWorker.ready })
     await page.evaluate(async () => {
       await new Promise<void>((resolver, rejeitar) => {
         const req = indexedDB.open('banco-demo-sair', 1)
@@ -219,26 +221,22 @@ test('fluxo completo no celular (375 x 812): /entrar, código, /hoje e Sair limp
         }
         req.onerror = () => rejeitar(req.error)
       })
-      const cache = await caches.open('cache-demo-sair')
-      await cache.put('/item-demo', new Response('ok'))
+      localStorage.setItem('demo-sair', 'dado')
+      sessionStorage.setItem('demo-sair', 'dado')
+      for (const nome of ['cache-demo-sair', `workbox-runtime-${location.origin}/`, `workbox-precache-v2-${location.origin}/api/`]) {
+        const cache = await caches.open(nome)
+        await cache.put('/api/item-demo', new Response('dado'))
+      }
     })
 
-    // 6. Clica em Sair: sessão some do banco, IndexedDB e caches ficam vazios, e /hoje volta para /entrar.
+    // 6. Clica em Sair: sessão some do banco, no aparelho só ficam os arquivos do app, e /hoje volta para /entrar.
     await page.getByRole('button', { name: 'Sair' }).click()
     await expect(page).toHaveURL(/\/entrar$/)
     await expect(page.getByRole('heading', { name: 'Entrar', exact: true })).toBeVisible()
 
     expect(await banco.db.select().from(authSessions)).toHaveLength(0)
 
-    const estadoLocal = await page.evaluate(async () => {
-      const bancos = typeof indexedDB.databases === 'function' ? await indexedDB.databases() : []
-      const nomesCaches = await caches.keys()
-      return {
-        bancos: bancos.map((b) => b.name).filter(Boolean),
-        caches: nomesCaches,
-      }
-    })
-    expect(estadoLocal).toEqual({ bancos: [], caches: [] })
+    await conferirSoArquivosDoApp(page, { completo: true })
 
     await page.goto(`${baseUrl}/hoje`)
     await expect(page).toHaveURL(/\/entrar$/)
@@ -247,10 +245,10 @@ test('fluxo completo no celular (375 x 812): /entrar, código, /hoje e Sair limp
   }
 })
 
-test('Sair durante a instalação do service worker não deixa cache, e o app abre sem rede depois de entrar de novo', async ({ page, context }) => {
-  const { codigosEnviados, tarefas, baseUrl, fechar } = await subirServidor({ pausarPrecache: true })
+test('Sair com a instalação do service worker parada termina na hora, e outra conta entra e abre sem rede sem ver nada da anterior', async ({ page, context }) => {
+  const { codigosEnviados, tarefas, baseUrl, liberarPrecache, fechar } = await subirServidor({ pausarPrecache: true })
 
-  async function entrar(email: string) {
+  async function entrar(email: string, nomeEspaco: string) {
     await page.getByLabel('E-mail').fill(email)
     await page.getByRole('button', { name: 'Enviar código' }).click()
     await expect(page.getByText(MENSAGEM_ENVIO_CODIGO)).toBeVisible()
@@ -258,28 +256,40 @@ test('Sair durante a instalação do service worker não deixa cache, e o app ab
     await page.getByLabel('Código de 6 dígitos').fill(codigosEnviados.at(-1)!.codigo)
     await page.getByRole('button', { name: 'Entrar' }).click()
     await expect(page).toHaveURL(/\/hoje$/)
-    await expect(page.getByRole('heading', { name: 'Hoje', exact: true })).toBeVisible()
+    await expect(page.getByTitle(nomeEspaco)).toBeVisible()
   }
+  const estadoInstalacao = () =>
+    page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.installing?.state)
 
   try {
     await page.goto(`${baseUrl}/entrar`)
-    await entrar(DEMO_EMAILS.donoA)
+    await entrar(DEMO_EMAILS.donoA, 'Judô Exemplo')
+    expect(await lerBancosLocais(page)).toContain(DEMO_IDS.espacoA)
 
-    // O service worker está no meio da instalação, com parte do precache gravada.
+    // O download está parado no meio, com parte dos arquivos gravada, e continua parado depois do Sair.
     await page.waitForFunction(async () => (await caches.keys()).length > 0)
-    expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.installing?.state)).toBe('installing')
-
+    expect(await estadoInstalacao()).toBe('installing')
     await page.getByRole('button', { name: 'Sair' }).click()
     await expect(page).toHaveURL(/\/entrar$/)
-    await page.waitForFunction(async () => !(await navigator.serviceWorker.getRegistration())?.installing)
-    expect(await page.evaluate(() => caches.keys())).toEqual([])
+    expect(await estadoInstalacao()).toBe('installing')
+    await conferirSoArquivosDoApp(page, { completo: false })
 
-    // Entra de novo na mesma página: o service worker volta a ser instalado, com o precache inteiro.
-    await entrar(DEMO_EMAILS.equipeA)
+    // A instalação termina depois do Sair: o cache fica inteiro e só com arquivos do app.
+    liberarPrecache()
     await page.evaluate(async () => { await navigator.serviceWorker.ready })
+    await conferirSoArquivosDoApp(page, { completo: true })
+
+    // Outra conta entra na mesma página e abre sem rede, sem nada da conta anterior.
+    await entrar(DEMO_EMAILS.donoB, 'Judô Filial Demo')
     await context.setOffline(true)
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Hoje', exact: true })).toBeVisible()
+    await expect(page.getByTitle('Judô Filial Demo')).toBeVisible()
+    await expect(page.locator('body')).not.toContainText(/Judô Exemplo|Mestre Exemplo/)
+    const bancosLocais = await lerBancosLocais(page)
+    expect(bancosLocais).toContain(DEMO_IDS.espacoB)
+    expect(bancosLocais).not.toContain(DEMO_IDS.espacoA)
+    expect(bancosLocais).not.toContain(DEMO_IDS.donoA)
   } finally {
     await context.setOffline(false)
     await fechar()

@@ -11,7 +11,6 @@ import {
   consultarSessao,
   ErroApiAuth,
   pedirCodigoEmail,
-  precisaRecarregarParaInstalar,
   verificarCodigoEmail,
   verificarSegundoFatorLoginApi,
   type UsuarioSessao,
@@ -57,15 +56,11 @@ export function TelaEntrar() {
 
   async function concluirEntrada(usuario: UsuarioSessao) {
     await limparCacheDeEspacos(queryClient)
+    queryClient.setQueryData(CHAVE_SESSAO, usuario)
     const destino =
       usuario.exigeSegundoFator && !usuario.segundoFatorVerificado
         ? '/seguranca/segundo-fator'
         : '/hoje'
-    if (precisaRecarregarParaInstalar()) {
-      window.location.replace(destino)
-      return
-    }
-    queryClient.setQueryData(CHAVE_SESSAO, usuario)
     void navigate({ to: destino, replace: true })
   }
 

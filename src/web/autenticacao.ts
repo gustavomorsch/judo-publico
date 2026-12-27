@@ -166,11 +166,12 @@ function apagarBancoIndexedDb(nome: string): Promise<void> {
   })
 }
 
-let appLocalRemovido = false
-
-/** Depois do Sair, só uma carga completa da página instala o service worker de novo, com o precache inteiro. */
-export function precisaRecarregarParaInstalar(): boolean {
-  return appLocalRemovido
+/**
+ * Cache em que o Workbox guarda só os arquivos do app listados no build, sem resposta da API. O nome é conferido inteiro:
+ * qualquer outro cache pode ter dado pessoal e é apagado no Sair.
+ */
+function ehCacheDeArquivosDoApp(nome: string): boolean {
+  return nome === `workbox-precache-v2-${location.origin}/`
 }
 
 export async function limparDadosLocais(): Promise<void> {
@@ -191,21 +192,12 @@ export async function limparDadosLocais(): Promise<void> {
     await Promise.all([...nomes].map((nome) => apagarBancoIndexedDb(nome)))
   }
 
-  // Um service worker em instalação gravaria o precache de novo depois da limpeza: `unregister` espera a instalação
-  // terminar. Sem remover o registro, o precache apagado também nunca seria refeito.
-  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-    try {
-      const registro = await navigator.serviceWorker.getRegistration()
-      if (registro) appLocalRemovido = await registro.unregister()
-    } catch {
-      // Ignora falha de service worker em contextos sem suporte.
-    }
-  }
-
   if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
     try {
       const nomesCaches = await caches.keys()
-      await Promise.all(nomesCaches.map((nome) => caches.delete(nome)))
+      await Promise.all(
+        nomesCaches.filter((nome) => !ehCacheDeArquivosDoApp(nome)).map((nome) => caches.delete(nome)),
+      )
     } catch {
       // Ignora falha de Cache Storage em contextos sem suporte.
     }
