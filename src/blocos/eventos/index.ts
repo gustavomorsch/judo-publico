@@ -1,4 +1,4 @@
-export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
+export { dadosDaPessoa, apagarDadosDaPessoa, impedimentoDaExclusao } from './dados-titular.ts'
 export { DESCRITOR_EVENTOS_EVENTOS } from './descrever-eventos.ts'
 export { eventosEspaco, inscricoes, type EventoEspaco, type Inscricao } from './esquema.ts'
 export { TIPOS_EVENTO_EVENTOS } from './eventos.ts'
@@ -7,8 +7,12 @@ export { OUVINTE_COBRANCA_EVENTOS } from './taxa.ts'
 export {
   cancelarInscricao,
   confirmarInscricao,
+  convidarPublico,
   criarEvento,
   inscrever,
+  isentarInscricao,
+  listarEventos,
+  listarOpcoesEvento,
   obterEvento,
   type ExecutorTransacaoEventosEspaco,
   type ResultadoServicoEventos,

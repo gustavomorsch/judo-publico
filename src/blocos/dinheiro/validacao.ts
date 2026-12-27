@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import {
+  DESFECHOS_DEVOLUCAO,
   ehDataIsoValida,
   ehMesIsoValido,
   ehPrimeiroDiaDoMesIso,
@@ -552,6 +553,11 @@ export const esquemaCancelarCobranca = z
   .object({
     motivo: z.enum(MOTIVOS_CANCELAMENTO_COBRANCA, { error: 'Selecione um motivo de cancelamento válido.' }),
   })
+  .strict()
+
+// O desfecho só acompanha o aviso de devolução; os avisos do provedor são conferidos sem corpo.
+export const esquemaConferirPendencia = z
+  .object({ desfecho: z.enum(DESFECHOS_DEVOLUCAO, { error: 'Informe se você devolveu ou ficou com o valor.' }).optional() })
   .strict()
 
 export const esquemaListarCobrancasQuery = z

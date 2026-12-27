@@ -170,7 +170,11 @@ export const encaixePendenciasProvedor: Encaixe = {
           )
       : []
     const descricoes = new Map(itens.map((item) => [item.cobrancaId, `${item.descricao} · `]))
-    const rotuloCobrancas = ctx.t('cobranca', { plural: true })
+    // A devolução se decide no evento, onde está quem cancelou.
+    const acao =
+      devolucoes.length > 0
+        ? { rotulo: `Ver ${ctx.t('evento', { plural: true })}`, destino: '/eventos' }
+        : { rotulo: `Ver ${ctx.t('cobranca', { plural: true })}`, destino: '/cobrancas' }
 
     if (linhas.length === 1) {
       const item = linhas[0]!
@@ -189,10 +193,7 @@ export const encaixePendenciasProvedor: Encaixe = {
             tipo: 'texto',
             mensagem: `${descricoes.get(item.id) ?? ''}${formatarMoedaCentavos(item.valorTotalCentavos)} · vencimento ${formatarDataIsoBr(item.vencimento)} · sem alteração automática`,
           },
-          acao: {
-            rotulo: `Ver ${rotuloCobrancas}`,
-            destino: '/cobrancas',
-          },
+          acao,
         },
       ]
     }
@@ -224,10 +225,7 @@ export const encaixePendenciasProvedor: Encaixe = {
             detalhe: `${descricoes.get(item.id) ?? ''}${formatarMoedaCentavos(item.valorTotalCentavos)} · vencimento ${formatarDataIsoBr(item.vencimento)}`,
           })),
         },
-        acao: {
-          rotulo: `Ver ${rotuloCobrancas}`,
-          destino: '/cobrancas',
-        },
+        acao,
       },
     ]
   },

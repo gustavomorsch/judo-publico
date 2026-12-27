@@ -1,27 +1,48 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm'
 import { criarEsquemaCamposExtras } from '../../lib/campos-extras.ts'
 import { ROTULOS_PENDENCIA_PROVEDOR_COBRANCA } from '../../lib/dinheiro.ts'
 import {
   mensagemInscricoesEncerradas,
   mensagemPendencias,
+  type ConvidadosDto,
   type EventoComInscricoesDto,
+  type EventoCriadoDto,
   type EventoEspacoDto,
   type InscricaoCanceladaDto,
   type InscricaoDto,
+  type ListaEventosDto,
+  type OpcoesEventoDto,
+  type PendenciaInscricao,
   type PublicoEvento,
+  type SituacaoInscricao,
 } from '../../lib/eventos.ts'
 import { obterCamposExtrasInscricaoPacote, obterPacote, obterTiposEventoPacote, type Pacote } from '../../pacotes/index.ts'
 import type { BlocoId } from '../../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
-import { listarGruposVisiveisNoBanco, obterLocalNoBanco } from '../agenda/index.ts'
-import { cobrarReferenciaNoBanco, encerrarCobrancasDaReferenciaNoBanco, obterOferta } from '../dinheiro/index.ts'
-import { listarTermos } from '../documentos/index.ts'
-import { existeListaConfirmadaNoBanco, FILTROS_LISTA_PESSOAS_NIVEIS } from '../niveis/index.ts'
-import { espacos, papelAtendeMinimo, registrarEvento } from '../nucleo/index.ts'
-import { listarNomesPessoasNoBanco, listarSegmentos, pessoaExisteNoBanco } from '../pessoas/index.ts'
+import { listarGrupos, listarGruposVisiveisNoBanco, listarLocais, obterLocalNoBanco } from '../agenda/index.ts'
+import {
+  cancelarCobranca,
+  cobrarReferenciaNoBanco,
+  encerrarCobrancasDaReferenciaNoBanco,
+  listarCobrancasDaReferenciaNoBanco,
+  listarOfertas,
+  listarReferenciasADecidirNoBanco,
+  obterOferta,
+  resumirTaxasNoBanco,
+  travarCobrancasDaReferenciaNoBanco,
+} from '../dinheiro/index.ts'
+import { listarComAceiteVigenteNoBanco, listarTermos } from '../documentos/index.ts'
+import {
+  existeListaConfirmadaNoBanco,
+  FILTROS_LISTA_PESSOAS_NIVEIS,
+  listarIncluidosDaListaNoBanco,
+  listarListasConfirmadasNoBanco,
+} from '../niveis/index.ts'
+import { espacos, gerarId, papelAtendeMinimo, registrarEvento, registrarEventosEmLote } from '../nucleo/index.ts'
+import { listarAtivos, listarNomesPessoasNoBanco, listarSegmentos, membrosDoSegmento, pessoaExisteNoBanco } from '../pessoas/index.ts'
 import { eventosEspaco, inscricoes, type EventoEspaco, type Inscricao } from './esquema.ts'
 import { TIPOS_EVENTO_EVENTOS } from './eventos.ts'
-import { confirmarInscricaoPagaNoBanco, lerPendenciasDoErro, referenciaDaInscricao } from './taxa.ts'
+import { confirmarInscricaoPagaNoBanco, lerRecusaDaConfirmacao, referenciaDaInscricao, TIPO_REFERENCIA_INSCRICAO } from './taxa.ts'
 import {
   esquemaCriarEvento,
   esquemaInscrever,
@@ -44,6 +65,9 @@ export type ResultadoServicoEventos<T> =
       message: string
       details?: Record<string, string[]>
     }
+
+const LIMITE_PROXIMOS = 200
+const LIMITE_PASSADOS = 50
 
 type Falha = Extract<ResultadoServicoEventos<never>, { ok: false }>
 
@@ -174,20 +198,89 @@ async function conferirPublico(
   }
 }
 
+// Quem o público do evento alcança hoje. Uma lista salva pode ter deixado de valer depois de escolhida.
+async function listarPublicoNoBanco(
+  tx: TransacaoNodePg,
+  contexto: ContextoSessao,
+  publico: PublicoEvento,
+  opcoes: { blocosLigados: BlocoId[]; agora: Date },
+): Promise<{ ok: true; ids: string[]; inativos: number } | Falha> {
+  const naTransacao = <T>(_ctx: ContextoSessao, fn: (t: TransacaoNodePg) => Promise<T>) => fn(tx)
+  const agora = () => opcoes.agora
+  switch (publico.tipo) {
+    case 'segmento': {
+      const lista = await membrosDoSegmento(naTransacao, contexto, publico.segmentoId, {
+        filtrosExternos: FILTROS_LISTA_PESSOAS_NIVEIS,
+        blocosLigados: opcoes.blocosLigados,
+        agora,
+      })
+      if (!lista.ok) return conflito('A lista salva deste evento não está mais disponível.')
+      return { ok: true, ids: lista.dados.membros.map((membro) => membro.id), inativos: 0 }
+    }
+    case 'grupo': {
+      const ativos = await listarAtivos(naTransacao, contexto, { grupoId: publico.grupoId, agora })
+      if (!ativos.ok) throw new Error('Grupo do evento inválido.')
+      return { ok: true, ids: ativos.dados.map((pessoa) => pessoa.pessoaId), inativos: 0 }
+    }
+    case 'lista_avaliacao': {
+      const incluidos = await listarIncluidosDaListaNoBanco(tx, contexto.espacoId, publico.dataAvaliacao)
+      // A lista guarda quem foi marcado naquele dia: quem saiu depois não é convidado.
+      const ativos = await listarAtivos(naTransacao, contexto, { agora })
+      if (!ativos.ok) throw new Error('Pessoas ativas indisponíveis.')
+      const idsAtivos = new Set(ativos.dados.map((pessoa) => pessoa.pessoaId))
+      const ids = incluidos.filter((id) => idsAtivos.has(id))
+      return { ok: true, ids, inativos: incluidos.length - ids.length }
+    }
+  }
+}
+
+// Registra o convite de quem ainda não está no evento e devolve quantos foram. Quem cancelou não é convidado de novo.
+// Só grava: o envio do convite depende do COM.8.
+async function registrarConvidadosNoBanco(
+  tx: TransacaoNodePg,
+  contexto: ContextoSessao,
+  eventoId: string,
+  pessoasIds: readonly string[],
+): Promise<number> {
+  if (pessoasIds.length === 0) return 0
+  // Um parâmetro só para todas as linhas, como na lista da avaliação: com um por coluna, gravar custa mais CPU.
+  const linhas = JSON.stringify(pessoasIds.map((pessoaId) => ({ id: gerarId(), pessoa_id: pessoaId })))
+  const novas = await tx.execute<{ id: string; pessoa_id: string }>(sql`
+    insert into public.inscricoes (id, espaco_id, evento_id, pessoa_id, situacao)
+    select i.id, ${contexto.espacoId}::uuid, ${eventoId}::uuid, i.pessoa_id, 'convidado'
+    from jsonb_to_recordset(${linhas}::jsonb) as i(id uuid, pessoa_id uuid)
+    on conflict do nothing
+    returning id::text as id, pessoa_id::text as pessoa_id
+  `)
+  await registrarEventosEmLote(
+    tx,
+    contexto,
+    novas.rows.map((linha) => ({
+      tipo: TIPOS_EVENTO_EVENTOS.convidado,
+      pessoaId: linha.pessoa_id,
+      alvoTipo: 'inscricao',
+      alvoId: linha.id,
+      dados: { eventoId },
+    })),
+  )
+  return novas.rows.length
+}
+
+// Cria o evento e já registra como convidado quem o público alcança, na mesma transação.
 export async function criarEvento(
   executar: ExecutorTransacaoEventosEspaco,
   contexto: ContextoSessao,
   entrada: EntradaCriarEvento,
   agora = new Date(),
-): Promise<ResultadoServicoEventos<EventoEspacoDto>> {
+): Promise<ResultadoServicoEventos<EventoCriadoDto>> {
   if (!papelAtendeMinimo(contexto.papel, 'dono')) return SEM_PERMISSAO
   const validado = esquemaCriarEvento.safeParse(entrada)
   if (!validado.success) return validacao(validado.error.issues)
   const dados = validado.data
 
-  return executar(contexto, async (tx): Promise<ResultadoServicoEventos<EventoEspacoDto>> => {
+  return devolverFalha(executar(contexto, async (tx): Promise<ResultadoServicoEventos<EventoCriadoDto>> => {
     const naTransacao = <T>(_ctx: ContextoSessao, fn: (t: TransacaoNodePg) => Promise<T>) => fn(tx)
-    const { pacote, blocosLigados } = await lerPacoteEHoje(tx, contexto.espacoId, agora)
+    const { pacote, blocosLigados, hoje } = await lerPacoteEHoje(tx, contexto.espacoId, agora)
     if (!obterTiposEventoPacote(pacote).some((tipo) => tipo.chave === dados.tipo)) {
       return campoInvalido('tipo', 'Escolha um tipo de evento da lista.')
     }
@@ -227,33 +320,209 @@ export async function criarEvento(
       alvoTipo: 'evento_espaco',
       alvoId: evento!.id,
     })
-    return { ok: true, dados: paraEventoDto(evento!, contexto) }
+    let convidados: number | null = null
+    let inativos = 0
+    if (dados.publico && hoje <= evento!.prazoInscricao) {
+      const publico = await listarPublicoNoBanco(tx, contexto, dados.publico, { blocosLigados, agora })
+      if (!publico.ok) throw new FalhaComDesfazer(publico)
+      convidados = await registrarConvidadosNoBanco(tx, contexto, evento!.id, publico.ids)
+      inativos = publico.inativos
+    }
+    return { ok: true, dados: { ...paraEventoDto(evento!, contexto), convidados, inativos } }
+  }))
+}
+
+// Convida quem entrou no público depois que o evento foi criado. Repetir não duplica ninguém.
+export async function convidarPublico(
+  executar: ExecutorTransacaoEventosEspaco,
+  contexto: ContextoSessao,
+  idBruto: string,
+  agora = new Date(),
+): Promise<ResultadoServicoEventos<ConvidadosDto>> {
+  if (!papelAtendeMinimo(contexto.papel, 'dono')) return SEM_PERMISSAO
+  const param = esquemaParametroIdEvento.safeParse({ id: idBruto })
+  if (!param.success) return EVENTO_NAO_ENCONTRADO
+  return executar(contexto, async (tx): Promise<ResultadoServicoEventos<ConvidadosDto>> => {
+    const evento = await obterEventoNoBanco(tx, contexto.espacoId, param.data.id)
+    if (!evento) return EVENTO_NAO_ENCONTRADO
+    if (evento.situacao !== 'aberto') return conflito('Este evento não aceita mais inscrições.')
+    if (!evento.publico) return conflito('Este evento não tem um público para convidar.')
+    const { blocosLigados, hoje } = await lerPacoteEHoje(tx, contexto.espacoId, agora)
+    if (hoje > evento.prazoInscricao) return conflito(mensagemInscricoesEncerradas(evento.prazoInscricao))
+    const publico = await listarPublicoNoBanco(tx, contexto, evento.publico, { blocosLigados, agora })
+    if (!publico.ok) return publico
+    const convidados = await registrarConvidadosNoBanco(tx, contexto, evento.id, publico.ids)
+    return { ok: true, dados: { convidados, inativos: publico.inativos } }
   })
 }
 
-// Evento com os inscritos. A RLS limita a equipe a quem é dos grupos dela.
+// O que o formulário de criação oferece, numa leitura só.
+export async function listarOpcoesEvento(
+  executar: ExecutorTransacaoEventosEspaco,
+  contexto: ContextoSessao,
+  agora = new Date(),
+): Promise<ResultadoServicoEventos<OpcoesEventoDto>> {
+  if (!papelAtendeMinimo(contexto.papel, 'dono')) return SEM_PERMISSAO
+  return executar(contexto, async (tx): Promise<ResultadoServicoEventos<OpcoesEventoDto>> => {
+    const naTransacao = <T>(_ctx: ContextoSessao, fn: (t: TransacaoNodePg) => Promise<T>) => fn(tx)
+    const { pacote, blocosLigados, hoje } = await lerPacoteEHoje(tx, contexto.espacoId, agora)
+    const locais = await listarLocais(naTransacao, contexto, { agora })
+    const grupos = await listarGrupos(naTransacao, contexto, { agora })
+    const segmentos = await listarSegmentos(naTransacao, contexto, {
+      filtrosExternos: FILTROS_LISTA_PESSOAS_NIVEIS,
+      blocosLigados,
+      agora: () => agora,
+    })
+    const ofertas = await listarOfertas(naTransacao, contexto, { agora })
+    const termos = await listarTermos(naTransacao, contexto)
+    if (!ofertas.ok || !termos.ok) throw new Error('Opções do evento indisponíveis.')
+    return {
+      ok: true,
+      dados: {
+        hoje,
+        tipos: obterTiposEventoPacote(pacote).map(({ chave, rotulo }) => ({ chave, rotulo })),
+        locais: locais.map(({ id, nome }) => ({ id, nome })),
+        grupos: grupos.map(({ id, nome }) => ({ id, nome })),
+        segmentos: segmentos.filter((lista) => lista.problemas.length === 0).map(({ id, nome }) => ({ id, nome })),
+        listasAvaliacao: await listarListasConfirmadasNoBanco(tx, contexto.espacoId, hoje),
+        taxas: ofertas.dados
+          .filter((oferta) => oferta.tipo === 'avulsa' && oferta.ativa)
+          .map(({ id, nome, precoVigente }) => ({ id, nome, precoCentavos: precoVigente?.valorCentavos ?? null })),
+        termos: termos.dados.filter((termo) => termo.tipo !== 'mensagens').map(({ id, titulo }) => ({ id, titulo })),
+      },
+    }
+  })
+}
+
+// Funil: quem confirmou ou compareceu também foi inscrito e convidado. Cancelado fica fora.
+function contarFunil(linhas: readonly { situacao: SituacaoInscricao; total: number }[]) {
+  const somar = (situacoes: readonly SituacaoInscricao[]) =>
+    linhas.filter((linha) => situacoes.includes(linha.situacao)).reduce((soma, linha) => soma + linha.total, 0)
+  const confirmados = somar(['confirmado', 'compareceu', 'ausente'])
+  const inscritos = confirmados + somar(['inscrito'])
+  return { convidados: inscritos + somar(['convidado']), inscritos, confirmados }
+}
+
+// Próximos (do mais perto para o mais longe) e passados (do mais recente). A RLS limita as contagens da equipe a quem é
+// dos grupos dela.
+export async function listarEventos(
+  executar: ExecutorTransacaoEventosEspaco,
+  contexto: ContextoSessao,
+  agora = new Date(),
+): Promise<ResultadoServicoEventos<ListaEventosDto>> {
+  const ehDono = papelAtendeMinimo(contexto.papel, 'dono')
+  return executar(contexto, async (tx): Promise<ResultadoServicoEventos<ListaEventosDto>> => {
+    const { hoje } = await lerPacoteEHoje(tx, contexto.espacoId, agora)
+    const doEspaco = eq(eventosEspaco.espacoId, contexto.espacoId)
+    const proximos = await tx
+      .select()
+      .from(eventosEspaco)
+      .where(and(doEspaco, gte(eventosEspaco.data, hoje)))
+      .orderBy(asc(eventosEspaco.data), asc(eventosEspaco.hora), asc(eventosEspaco.id))
+      .limit(LIMITE_PROXIMOS)
+    const passados = await tx
+      .select()
+      .from(eventosEspaco)
+      .where(and(doEspaco, lt(eventosEspaco.data, hoje)))
+      .orderBy(desc(eventosEspaco.data), desc(eventosEspaco.id))
+      .limit(LIMITE_PASSADOS + 1)
+    const ids = [...proximos, ...passados].map((evento) => evento.id)
+    const contagens = ids.length
+      ? await tx
+          .select({ eventoId: inscricoes.eventoId, situacao: inscricoes.situacao, total: count() })
+          .from(inscricoes)
+          .where(and(eq(inscricoes.espacoId, contexto.espacoId), inArray(inscricoes.eventoId, ids)))
+          .groupBy(inscricoes.eventoId, inscricoes.situacao)
+      : []
+    const aDecidir = ehDono ? await listarReferenciasADecidirNoBanco(tx, contexto.espacoId, TIPO_REFERENCIA_INSCRICAO) : []
+    const devolucoes = aDecidir.length
+      ? await tx
+          .select({ eventoId: inscricoes.eventoId, total: count() })
+          .from(inscricoes)
+          .where(and(eq(inscricoes.espacoId, contexto.espacoId), inArray(inscricoes.id, aDecidir)))
+          .groupBy(inscricoes.eventoId)
+      : []
+    const resumir = (evento: EventoEspaco) => ({
+      ...paraEventoDto(evento, contexto),
+      painel: contarFunil(contagens.filter((linha) => linha.eventoId === evento.id)),
+      ...(ehDono ? { devolucoes: devolucoes.find((linha) => linha.eventoId === evento.id)?.total ?? 0 } : {}),
+    })
+    return {
+      ok: true,
+      dados: {
+        proximos: proximos.map(resumir),
+        passados: passados.slice(0, LIMITE_PASSADOS).map(resumir),
+        haMaisPassados: passados.length > LIMITE_PASSADOS,
+      },
+    }
+  })
+}
+
+// Evento com o painel e os inscritos. A RLS limita a equipe a quem é dos grupos dela, e nada de dinheiro vai para ela:
+// nem a taxa, nem a falta de pagamento, nem o total recebido.
 export async function obterEvento(
   executar: ExecutorTransacaoEventosEspaco,
   contexto: ContextoSessao,
   idBruto: string,
+  agora = new Date(),
 ): Promise<ResultadoServicoEventos<EventoComInscricoesDto>> {
   const param = esquemaParametroIdEvento.safeParse({ id: idBruto })
   if (!param.success) return EVENTO_NAO_ENCONTRADO
   return executar(contexto, async (tx): Promise<ResultadoServicoEventos<EventoComInscricoesDto>> => {
-    const evento = await obterEventoNoBanco(tx, contexto.espacoId, param.data.id)
+    const { espacoId } = contexto
+    const evento = await obterEventoNoBanco(tx, espacoId, param.data.id)
     if (!evento) return EVENTO_NAO_ENCONTRADO
+    const { hoje } = await lerPacoteEHoje(tx, espacoId, agora)
     const linhas = await tx
       .select()
       .from(inscricoes)
-      .where(and(eq(inscricoes.espacoId, contexto.espacoId), eq(inscricoes.eventoId, evento.id)))
-    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, linhas.map((linha) => linha.pessoaId))
+      .where(and(eq(inscricoes.espacoId, espacoId), eq(inscricoes.eventoId, evento.id)))
+    const pessoasIds = linhas.map((linha) => linha.pessoaId)
+    const nomes = await listarNomesPessoasNoBanco(tx, espacoId, pessoasIds)
+    const local = evento.localId ? await obterLocalNoBanco(tx, espacoId, evento.localId) : null
+    const autorizados = evento.termoExigidoId
+      ? await listarComAceiteVigenteNoBanco(tx, espacoId, evento.termoExigidoId, pessoasIds)
+      : null
+    const taxas =
+      evento.ofertaTaxaId && papelAtendeMinimo(contexto.papel, 'dono')
+        ? await resumirTaxasNoBanco(tx, espacoId, TIPO_REFERENCIA_INSCRICAO, linhas.map((linha) => linha.id))
+        : null
+
+    const itens = linhas
+      .map((linha) => {
+        const pendencias: PendenciaInscricao[] = []
+        if (linha.situacao === 'inscrito') {
+          if (autorizados && !autorizados.has(linha.pessoaId)) pendencias.push('autorizacao')
+          if (taxas && !taxas.get(linha.id)?.emDia) pendencias.push('pagamento')
+        }
+        const taxa = taxas?.get(linha.id)
+        return {
+          ...paraInscricaoDto(linha),
+          nome: nomes.get(linha.pessoaId) ?? '',
+          pendencias,
+          ...(taxa?.devolucao ? { devolucao: taxa.devolucao } : {}),
+          ...(taxa?.podeIsentar && linha.situacao === 'inscrito' ? { podeIsentar: true } : {}),
+        }
+      })
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+    const semA = (pendencia: PendenciaInscricao) => itens.filter((item) => item.pendencias.includes(pendencia)).length
     return {
       ok: true,
       dados: {
         ...paraEventoDto(evento, contexto),
-        inscricoes: linhas
-          .map((linha) => ({ ...paraInscricaoDto(linha), nome: nomes.get(linha.pessoaId) ?? '' }))
-          .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+        localNome: local?.nome ?? evento.localTexto,
+        inscricoesAbertas: evento.situacao === 'aberto' && hoje <= evento.prazoInscricao,
+        painel: {
+          ...contarFunil(itens.map((item) => ({ situacao: item.situacao, total: 1 }))),
+          semAutorizacao: autorizados ? semA('autorizacao') : null,
+          ...(taxas
+            ? {
+                semPagamento: semA('pagamento'),
+                recebidoCentavos: [...taxas.values()].reduce((soma, taxa) => soma + taxa.recebidoCentavos, 0),
+              }
+            : {}),
+        },
+        inscricoes: itens,
       },
     }
   })
@@ -394,7 +663,35 @@ export async function cancelarInscricao(
   }))
 }
 
-// Confirma quem está inscrito. A regra (autorização aceita e taxa paga) é do banco, para valer em qualquer caminho.
+// Cancela a taxa em aberto como "Isenção ou cortesia", que conta como paga. Não confirma: quem confirma é o dono.
+export async function isentarInscricao(
+  executar: ExecutorTransacaoEventosEspaco,
+  contexto: ContextoSessao,
+  idBruto: string,
+  agora = new Date(),
+): Promise<ResultadoServicoEventos<InscricaoDto>> {
+  if (!papelAtendeMinimo(contexto.papel, 'dono')) return SEM_PERMISSAO
+  const param = esquemaParametroIdEvento.safeParse({ id: idBruto })
+  if (!param.success) return INSCRICAO_NAO_ENCONTRADA
+
+  return executar(contexto, async (tx): Promise<ResultadoServicoEventos<InscricaoDto>> => {
+    const [inscricao] = await tx
+      .select()
+      .from(inscricoes)
+      .where(and(eq(inscricoes.espacoId, contexto.espacoId), eq(inscricoes.id, param.data.id)))
+    if (!inscricao) return INSCRICAO_NAO_ENCONTRADA
+    const taxas = await listarCobrancasDaReferenciaNoBanco(tx, contexto.espacoId, referenciaDaInscricao(inscricao.id))
+    const emAberto = taxas.find((taxa) => taxa.situacao === 'aberta' || taxa.situacao === 'parcial')
+    if (inscricao.situacao !== 'inscrito' || !emAberto) return conflito('Não há taxa em aberto para isentar nesta inscrição.')
+    // Trava a cobrança e confere de novo: um pagamento ao mesmo tempo, ou uma parte já paga, impede a isenção.
+    const cancelada = await cancelarCobranca((_ctx, fn) => fn(tx), contexto, emAberto.id, { motivo: 'isencao' }, { agora })
+    return cancelada.ok ? { ok: true, dados: paraInscricaoDto(inscricao) } : conflito(cancelada.message)
+  })
+}
+
+// Confirma quem está inscrito. A regra (autorização aceita, taxa em dia e evento não cancelado) é do banco, para valer em
+// qualquer caminho. Trava a cobrança antes da inscrição, na mesma ordem do pagamento: assim um recebimento que está sendo
+// desfeito termina antes, e a confirmação é recusada, ou espera, e desfaz a confirmação.
 export async function confirmarInscricao(
   executar: ExecutorTransacaoEventosEspaco,
   contexto: ContextoSessao,
@@ -406,6 +703,7 @@ export async function confirmarInscricao(
   const daInscricao = and(eq(inscricoes.espacoId, contexto.espacoId), eq(inscricoes.id, param.data.id))
   try {
     return await executar(contexto, async (tx): Promise<ResultadoServicoEventos<InscricaoDto>> => {
+      await travarCobrancasDaReferenciaNoBanco(tx, contexto.espacoId, referenciaDaInscricao(param.data.id))
       const [confirmada] = await tx
         .update(inscricoes)
         .set({ situacao: 'confirmado' })
@@ -425,8 +723,9 @@ export async function confirmarInscricao(
       return { ok: true, dados: paraInscricaoDto(confirmada) }
     })
   } catch (erro) {
-    const pendencias = lerPendenciasDoErro(erro)
-    if (!pendencias) throw erro
-    return conflito(mensagemPendencias(pendencias), { pendencias })
+    const recusa = lerRecusaDaConfirmacao(erro)
+    if (!recusa) throw erro
+    if (recusa === 'evento_cancelado') return conflito('Este evento foi cancelado.')
+    return conflito(mensagemPendencias(recusa), { pendencias: recusa })
   }
 }

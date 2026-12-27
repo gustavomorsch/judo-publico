@@ -782,3 +782,25 @@ export async function criarTermo(
       versaoAtual: { id: versaoId, versao: 1, texto: validado.data.texto, publicadaEm: v!.publicadaEm.toISOString() } } }
   })
 }
+
+// Entre estas pessoas, quem já tem o aceite da versão vigente do termo, dado por qualquer responsável em nome dela.
+export async function listarComAceiteVigenteNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  termoId: string,
+  pessoasIds: readonly string[],
+): Promise<Set<string>> {
+  if (pessoasIds.length === 0) return new Set()
+  const res = await tx.execute<{ id: string }>(sql`
+    select distinct a.em_nome_de::text as id
+    from public.aceites a
+    where a.espaco_id = ${espacoId}::uuid
+      and a.em_nome_de = any(${`{${pessoasIds.join(',')}}`}::uuid[])
+      and a.termo_versao_id = (
+        select v.id from public.termo_versoes v
+        where v.espaco_id = ${espacoId}::uuid and v.termo_id = ${termoId}::uuid
+        order by v.versao desc limit 1
+      )
+  `)
+  return new Set(res.rows.map((linha) => linha.id))
+}

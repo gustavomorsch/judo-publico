@@ -82,6 +82,8 @@ const COLUNAS_COBRANCA = {
   pendenciaProvedor: cobrancas.pendenciaProvedor,
   pendenciaProvedorEm: cobrancas.pendenciaProvedorEm,
   motivoCancelamento: cobrancas.motivoCancelamento,
+  desfechoDevolucao: cobrancas.desfechoDevolucao,
+  saldoDispensadoCentavos: cobrancas.saldoDispensadoCentavos,
   criadoEm: cobrancas.criadoEm,
   atualizadoEm: cobrancas.atualizadoEm,
 } as const

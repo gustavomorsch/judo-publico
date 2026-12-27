@@ -110,6 +110,10 @@ export const ROTULOS_PENDENCIA_PROVEDOR_COBRANCA: Readonly<Record<PendenciaProve
   devolucao: 'Taxa paga: decidir devolução',
 }
 
+// O que o dono fez com a taxa paga de quem cancelou (EVT.2). Só "devolvida" tira o valor da conta.
+export const DESFECHOS_DEVOLUCAO = ['devolvida', 'mantida'] as const
+export type DesfechoDevolucao = (typeof DESFECHOS_DEVOLUCAO)[number]
+
 const ORDEM_ESTADO_PROVEDOR: Readonly<Record<EstadoProvedorCobranca, number>> = {
   criada: 1,
   confirmada: 2,

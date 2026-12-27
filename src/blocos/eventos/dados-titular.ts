@@ -1,9 +1,9 @@
-import { and, eq, getTableColumns, sql } from 'drizzle-orm'
+import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
 import type { ColecoesTitular } from '../../lib/dados-titular.ts'
-import { listarCobrancasDaReferenciaNoBanco } from '../dinheiro/index.ts'
+import { listarCobrancasDaReferenciaNoBanco, listarReferenciasADecidirNoBanco } from '../dinheiro/index.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { eventosEspaco, inscricoes } from './esquema.ts'
-import { referenciaDaInscricao } from './taxa.ts'
+import { referenciaDaInscricao, TIPO_REFERENCIA_INSCRICAO } from './taxa.ts'
 
 export async function dadosDaPessoa(tx: TransacaoNodePg, contexto: ContextoSessao, pessoaId: string): Promise<ColecoesTitular> {
   // Com o nome e a data do evento: só o identificador não diria nada a quem pediu os dados.
@@ -22,6 +22,18 @@ export async function dadosDaPessoa(tx: TransacaoNodePg, contexto: ContextoSessa
     })
   }
   return { inscricoes: comTaxa }
+}
+
+// Sem a inscrição, nenhuma tela encerraria o aviso "Taxa paga: decidir devolução" e a família ficaria sem resposta.
+export async function impedimentoDaExclusao(tx: TransacaoNodePg, contexto: ContextoSessao, pessoaId: string): Promise<string | null> {
+  const aDecidir = await listarReferenciasADecidirNoBanco(tx, contexto.espacoId, TIPO_REFERENCIA_INSCRICAO)
+  if (aDecidir.length === 0) return null
+  const [pendente] = await tx
+    .select({ id: inscricoes.id })
+    .from(inscricoes)
+    .where(and(eq(inscricoes.espacoId, contexto.espacoId), eq(inscricoes.pessoaId, pessoaId), inArray(inscricoes.id, aDecidir)))
+    .limit(1)
+  return pendente ? 'Primeiro decida a devolução da taxa do evento' : null
 }
 
 export async function apagarDadosDaPessoa(tx: TransacaoNodePg, pessoaId: string, pedidoId: string): Promise<void> {

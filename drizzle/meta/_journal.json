@@ -1072,6 +1072,20 @@
       "when": 1798342772071,
       "tag": "0152_rls_atendimento_atd1",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1798357090682,
+      "tag": "0153_evento_isencao_e_devolucao_evt2",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1798357093587,
+      "tag": "0154_rls_evento_isencao_e_devolucao_evt2",
+      "breakpoints": true
     }
   ]
 }
