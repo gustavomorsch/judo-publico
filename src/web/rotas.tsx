@@ -66,6 +66,8 @@ const ControleBlocosPreguicoso = lazy(() => import('./prova-blocos'))
 const TelaLocaisPreguicosa = lazy(() => import('./locais'))
 const TelaGraduacaoPreguicosa = lazy(() => import('./graduacao'))
 const TelaMontarExamePreguicosa = lazy(() => import('./montar-exame'))
+const TelaEventosPreguicosa = lazy(() => import('./eventos'))
+const TelaEventoPreguicosa = lazy(() => import('./evento'))
 const TelaNiveisPreguicosa = lazy(() => import('./niveis'))
 const TelaImportacaoPreguicosa = lazy(() => import('./importacao'))
 const TelaTermosPreguicosa = lazy(() => import('./termos'))
@@ -113,6 +115,7 @@ const TelaSuporteEspacoRahzPreguicosa = lazy(() =>
 const TelaConexoesRahzPreguicosa = lazy(() => import('./rahz-conexoes'))
 const TelaRotinasRahzPreguicosa = lazy(() => import('./rahz-rotinas'))
 const TelaConfiguracoesAutomacoesPreguicosa = lazy(() => import('./configuracoes-automacoes'))
+const TelaAprovarPreguicosa = lazy(() => import('./aprovar'))
 const TelaRegistroAutomacoesPreguicosa = lazy(() => import('./registro-automacoes'))
 const TelaAcessosRahzPreguicosa = lazy(() => import('./acessos-rahz'))
 const TelaImplantacaoPreguicosa = lazy(() => import('./implantacao'))
@@ -165,6 +168,7 @@ export const NOMES_TELAS_FIXAS: Readonly<Record<string, DefinicaoNomeTela>> = {
   '/clientes/$id': { termoLabel: 'cliente' },
   '/cobrancas/atrasos': { label: 'Atrasos e acordos' },
   '/instalar': { label: 'Instalar o app' },
+  '/eventos/$id': { termoLabel: 'evento' },
 }
 
 export const NOMES_TELAS_POR_ROTA: Readonly<Record<string, DefinicaoNomeTela>> = {
@@ -915,6 +919,15 @@ function PaginaGraduacao() {
 
 function PaginaMontarExame() {
   return <RotaAutenticada><ConteudoComEspaco papelMinimo="equipe">{({ espaco }) => <GuardaBloco espaco={espaco} bloco="niveis"><Suspense fallback={<p aria-busy="true">Carregando...</p>}><TelaMontarExamePreguicosa key={espaco.id} espaco={espaco} /></Suspense></GuardaBloco>}</ConteudoComEspaco></RotaAutenticada>
+}
+
+function PaginaEventos() {
+  return <RotaAutenticada><ConteudoComEspaco papelMinimo="equipe">{({ espaco }) => <Suspense fallback={<p aria-busy="true">Carregando...</p>}><TelaEventosPreguicosa key={espaco.id} espaco={espaco} /></Suspense>}</ConteudoComEspaco></RotaAutenticada>
+}
+
+function PaginaEvento() {
+  const { id } = eventoRota.useParams()
+  return <RotaAutenticada><ConteudoComEspaco papelMinimo="equipe">{({ espaco }) => <Suspense fallback={<p aria-busy="true">Carregando...</p>}><TelaEventoPreguicosa key={`${espaco.id}-${id}`} espaco={espaco} id={id} /></Suspense>}</ConteudoComEspaco></RotaAutenticada>
 }
 
 function PaginaNiveis() {
@@ -1991,6 +2004,14 @@ function PaginaConfiguracoesAutomacoes() {
   )
 }
 
+function PaginaAprovar() {
+  return <RotaAutenticada><ConteudoComEspaco papelMinimo="dono">
+    {({ espaco }) => <Suspense fallback={<Card aria-busy="true" aria-label="Carregando aprovações"><CardContent className="pt-6"><div className="h-32 animate-pulse rounded bg-muted" /></CardContent></Card>}>
+      <TelaAprovarPreguicosa key={espaco.id} espaco={espaco} />
+    </Suspense>}
+  </ConteudoComEspaco></RotaAutenticada>
+}
+
 function PaginaRegistroAutomacoes() {
   return <RotaAutenticada><ConteudoComEspaco papelMinimo="dono">
     {({ espaco }) => <Suspense fallback={<Card aria-busy="true" aria-label="Carregando registro"><CardContent className="pt-6"><div className="h-32 animate-pulse rounded bg-muted" /></CardContent></Card>}>
@@ -2150,6 +2171,7 @@ const componentesBlocos = {
   'configuracoes-seguranca': PaginaConfiguracoesSeguranca,
   'configuracoes-automacoes': PaginaConfiguracoesAutomacoes,
   'registro-automacoes': PaginaRegistroAutomacoes,
+  'aprovar': PaginaAprovar,
   'acessos-rahz': PaginaAcessosRahz,
   implantacao: PaginaImplantacao,
   'demo-operacao': PaginaDemoOperacao,
@@ -2177,6 +2199,7 @@ const componentesBlocos = {
   'painel-clientes': PaginaPainelClientes,
   metas: PaginaMetas,
   'campanha-avaliacoes': PaginaCampanhaAvaliacoes,
+  eventos: PaginaEventos,
   interessados: PaginaInteressados,
   cobrancas: PaginaCobrancas,
   'cobrancas-lembretes': PaginaCobrancasLembretes,
@@ -2260,6 +2283,12 @@ const fichaRota = createRoute({
   component: PaginaFicha,
 })
 
+const eventoRota = createRoute({
+  getParentRoute: () => raiz,
+  path: '/eventos/$id',
+  component: PaginaEvento,
+})
+
 const cobrancasAtrasosRota = createRoute({
   getParentRoute: () => raiz,
   path: '/cobrancas/atrasos',
@@ -2326,6 +2355,7 @@ const arvore = raiz.addChildren([
   instalarRota,
   clienteNovoRota,
   fichaRota,
+  eventoRota,
   cobrancasAtrasosRota,
   entrar,
   linkPublicoRaiz.addChildren([linkPublicoSemToken, linkPublicoComToken]),

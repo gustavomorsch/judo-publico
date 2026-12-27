@@ -26,7 +26,7 @@ export { compromissos, grupos, locais } from '../blocos/agenda/index.ts'
 export { criteriosNivel, listasElegibilidade, listasElegibilidadeItens, niveis, progressoes } from '../blocos/niveis/index.ts'
 export { alocacoes, contratosEquipe } from '../blocos/equipe/index.ts'
 export { termos, termoVersoes } from '../blocos/documentos/index.ts'
-export { modelosMensagem } from '../blocos/comunicacao/index.ts'
+export { janelasWhatsapp, modelosMensagem } from '../blocos/comunicacao/index.ts'
 export { categorias, lancamentos, descontos, ofertas, precosOferta, regrasPeriodo } from '../blocos/dinheiro/index.ts'
 
 export const eventos = criarTabelaEventos(pessoas)
@@ -61,4 +61,5 @@ import { criarTabelaAvaliacoes, criarTabelaPedidosAvaliacao } from '../blocos/re
 export const pedidosAvaliacao = criarTabelaPedidosAvaliacao(linksAcesso)
 export const avaliacoes = criarTabelaAvaliacoes(pedidosAvaliacao)
 export { eventosEspaco, inscricoes } from '../blocos/eventos/index.ts'
+export { contatosRecebidos } from '../blocos/atendimento/index.ts'
 export { oportunidades } from '../blocos/vendas/index.ts'

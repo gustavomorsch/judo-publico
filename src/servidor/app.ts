@@ -29,19 +29,22 @@ import {
   type EspacoDoUsuario,
 } from '../blocos/nucleo/index.ts'
 import { criarRotasAgenda, criarRotasCalendario, criarRotasCompromissos, criarRotasGrupos, criarRotasSemanaAgenda } from '../blocos/agenda/index.ts'
+import { criarRotasAtendimento } from '../blocos/atendimento/index.ts'
 import {
   criarRotasAutomacoes,
   criarRotasReceitas,
+  criarRotasAprovacoes,
   criarRotasRegistroAutomacoes,
   criarRotasDemoAutomacoes,
   criarRotasRahzRotinas,
   type ExecutorResumoFalhasRotinasComEnv,
 } from '../blocos/automacoes/index.ts'
 import { receitaTeste } from '../receitas/teste.ts'
-import { criarRotasComunicacao, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
+import { criarRotasComunicacao, criarRotasDemoEnvioApi, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
 import { criarRotasGestao, criarRotasMetas, criarRotasPainel } from '../blocos/gestao/index.ts'
 import {
+  abrirEnvioWhatsappNoBanco,
   criarRotasConexoesRahz,
   criarRotasRahzTesteIntegracoes,
   type BuscarGraph,
@@ -163,7 +166,7 @@ import {
 } from './autorizacao.ts'
 import { limitarLinkPublico } from './limitar-link.ts'
 import { limitarSaude } from './limitar-saude.ts'
-import { resolverIpLogin, verificarLimitesPedirCodigo } from './limites-login.ts'
+import { resolverIpLogin, verificarLimiteEnvioDemo, verificarLimitesPedirCodigo } from './limites-login.ts'
 import { capturarErroWorker, type ContextoErroWorker } from './sentry-worker.ts'
 import { executarResumoFalhasRotinas } from './resumo-falhas-rotinas.ts'
 import {
@@ -2238,6 +2241,24 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/documentos', criarRotasDocumentos({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/comunicacao', criarRotasComunicacao({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/demo/mensagens', criarRotasDemoMensagens({ executarTransacao, agora }))
+  app.route(
+    '/api/demo/mensagens',
+    criarRotasDemoEnvioApi({
+      executarTransacaoSistema,
+      processarTarefaAgora: dependencias.processarTarefaAgora ?? processarTarefaAgora,
+      abrirEnvio: (env) => (tx, espacoId) =>
+        abrirEnvioWhatsappNoBanco(tx, espacoId, {
+          chaveCifra: env?.CONEXOES_CHAVE_CIFRA,
+          buscar: dependencias.buscarGraph,
+        }),
+      consumirLimite: async (env, usuarioId, momento) => {
+        const segredo = env?.BETTER_AUTH_SECRET
+        if (!segredo) throw new Error('BETTER_AUTH_SECRET ausente')
+        return executarBancoAuth(env, (tx) => verificarLimiteEnvioDemo(tx, { segredo, usuarioId, agora: momento }))
+      },
+      agora,
+    }),
+  )
   app.route('/api/demo/automacoes', criarRotasDemoAutomacoes({ executarTransacao, chaveReceita: receitaTeste.chave }))
   app.route('/api/equipe', criarRotasEquipe({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/ofertas', criarRotasDinheiro({ executarTransacao, executarTransacaoLeitura, agora }))
@@ -2280,6 +2301,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     criarRotasReputacao({ executarTransacao, executarTransacaoLeitura, agora }),
   )
   app.route('/api/eventos', criarRotasEventos({ executarTransacao, agora }))
+  app.route('/api/atendimento', criarRotasAtendimento({ executarTransacaoLeitura, agora }))
   app.route('/api/interessados', criarRotasVendas({ executarTransacao, agora }))
   app.route('/api/demo/eventos', criarRotasDemoEventos({ executarTransacao, agora }))
   app.route(
@@ -2315,6 +2337,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       agora,
     }),
   )
+  app.route('/api/automacoes', criarRotasAprovacoes({ executarTransacao, executarTransacaoLeitura }))
   app.route('/api/automacoes', criarRotasReceitas({ executarTransacao }))
   app.route('/api/automacoes', criarRotasRegistroAutomacoes({ executarTransacao: executarTransacaoLeitura, agora }))
   app.route(

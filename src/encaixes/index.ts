@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm'
+import { ENCAIXES_AUTOMACOES } from '../blocos/automacoes/index.ts'
 import { ENCAIXES_AGENDA } from '../blocos/agenda/index.ts'
 import { ENCAIXES_DINHEIRO } from '../blocos/dinheiro/index.ts'
 import { ENCAIXES_DOCUMENTOS } from '../blocos/documentos/index.ts'
@@ -41,6 +42,7 @@ export { DESCRITORES_EVENTOS_PRODUCAO, FRASE_EVENTO_GENERICA, montarFicha } from
 export const ENCAIXES_PRODUCAO: readonly Encaixe[] = [
   criarEncaixeImplantacao(),
   ...ENCAIXES_NUCLEO,
+  ...ENCAIXES_AUTOMACOES,
   ...ENCAIXES_AGENDA,
   ...ENCAIXES_DINHEIRO,
   ...ENCAIXES_DOCUMENTOS,

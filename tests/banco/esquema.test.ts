@@ -9,8 +9,23 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0149_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0156_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
+  expect(atual.tables['public.contatos_recebidos']).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.uniqueConstraints.contatos_recebidos_espaco_id_id_unique).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.foreignKeys.contatos_recebidos_espaco_id_espacos_id_fk).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.foreignKeys.contatos_recebidos_espaco_pessoa_fk).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.indexes.contatos_recebidos_espaco_telefone_ultima_idx).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.indexes.contatos_recebidos_espaco_ultima_idx).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.indexes.contatos_recebidos_espaco_situacao_idx).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.indexes.contatos_recebidos_espaco_pessoa_idx).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_canal_valido).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_telefone_valido).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_tipo_valido).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_pessoa_coerente).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_mensagens_ordem).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_situacao_valida).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_situacao_coerente).toBeDefined()
   expect(atual.tables['public.espacos']?.columns.apelido).toBeDefined()
   expect(atual.tables['public.espacos']?.columns.url_avaliacao_google).toBeDefined()
   expect(atual.tables['public.espacos']?.uniqueConstraints.espacos_apelido_unique).toBeDefined()
@@ -117,6 +132,12 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_situacao_valida).toBeDefined()
   expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_enviada_em_consistente).toBeDefined()
   expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_chave_idempotencia_valida).toBeDefined()
+  expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_canal_coerente).toBeDefined()
+  expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_tentativa_em_consistente).toBeDefined()
+  expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_falha_codigo_valido).toBeDefined()
+  expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_resumo_externo_valido).toBeDefined()
+  expect(atual.tables['public.janelas_whatsapp']?.uniqueConstraints.janelas_whatsapp_espaco_telefone_unique).toBeDefined()
+  expect(atual.tables['public.janelas_whatsapp']?.foreignKeys.janelas_whatsapp_espaco_id_espacos_id_fk).toBeDefined()
   expect(atual.tables['public.modelos_mensagem']).toBeDefined()
   expect(atual.tables['public.modelos_mensagem']?.uniqueConstraints.modelos_mensagem_espaco_id_id_unique).toBeDefined()
   expect(atual.tables['public.modelos_mensagem']?.uniqueConstraints.modelos_mensagem_espaco_chave_unique).toBeDefined()
@@ -301,4 +322,29 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
       expect(atual.tables['public.eventos']?.columns[col]).toEqual(def)
     }
   }
+})
+
+it('mantém a 0150 de aprovação posterior à 0149 no relógio usado pelo migrador', () => {
+  const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
+    entries: Array<{ idx: number; when: number; tag: string }>
+  }
+  const anterior = journal.entries.find((entrada) => entrada.idx === 149)
+  const atual = journal.entries.find((entrada) => entrada.idx === 150)
+  expect(anterior).toBeDefined()
+  expect(atual?.tag).toBe('0150_aprovacao_receitas')
+  expect(atual!.when).toBeGreaterThan(anterior!.when)
+})
+
+it('mantém 0151 e 0152 do ATD.1 estritamente posteriores à 0150 no relógio usado pelo migrador', () => {
+  const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
+    entries: Array<{ idx: number; when: number; tag: string }>
+  }
+  const m150 = journal.entries.find((entrada) => entrada.idx === 150)
+  const m151 = journal.entries.find((entrada) => entrada.idx === 151)
+  const m152 = journal.entries.find((entrada) => entrada.idx === 152)
+  expect(m150?.tag).toBe('0150_aprovacao_receitas')
+  expect(m151?.tag).toBe('0151_contatos_recebidos')
+  expect(m152?.tag).toBe('0152_rls_atendimento_atd1')
+  expect(m151!.when).toBeGreaterThan(m150!.when)
+  expect(m152!.when).toBeGreaterThan(m151!.when)
 })

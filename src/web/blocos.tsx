@@ -32,6 +32,7 @@ type RotaBloco = {
     | 'configuracoes-seguranca'
     | 'configuracoes-automacoes'
     | 'registro-automacoes'
+    | 'aprovar'
     | 'acessos-rahz'
     | 'implantacao'
     | 'niveis'
@@ -54,6 +55,7 @@ type RotaBloco = {
     | 'painel-clientes'
     | 'metas'
     | 'campanha-avaliacoes'
+    | 'eventos'
     | 'interessados'
   demo?: boolean
   disponibilidade?: 'papeis'
@@ -67,6 +69,7 @@ export const REGISTRO_BLOCOS = {
   nucleo: { rotas: [
     { caminho: '/implantacao', label: 'Implantação', papelMinimo: 'dono', tela: 'implantacao' },
     { caminho: '/metas', label: 'Metas', papelMinimo: 'dono', tela: 'metas' },
+    { caminho: '/eventos', termoLabel: 'evento', termoPlural: true, papelMinimo: 'equipe', tela: 'eventos' },
     { caminho: '/avaliacoes/campanha', label: 'Campanha de avaliações', papelMinimo: 'dono', tela: 'campanha-avaliacoes' },
     { caminho: '/mensagens', label: 'Mensagens a enviar', papelMinimo: 'dono', tela: 'mensagens-enviar' },
     { caminho: '/membros', label: 'Membros', papelMinimo: 'equipe', tela: 'membros' },
@@ -74,6 +77,7 @@ export const REGISTRO_BLOCOS = {
     { caminho: '/configuracoes/mensagens', label: 'Configurações > Mensagens', papelMinimo: 'dono', tela: 'configuracoes-mensagens' },
     { caminho: '/configuracoes/seguranca', label: 'Configurações > Segurança', papelMinimo: 'dono', tela: 'configuracoes-seguranca' },
     { caminho: '/configuracoes/automacoes', label: 'Configurações > Automações', papelMinimo: 'dono', tela: 'configuracoes-automacoes' },
+    { caminho: '/aprovar', label: 'Aprovar', papelMinimo: 'dono', tela: 'aprovar' },
     { caminho: '/configuracoes/automacoes/registro', label: 'Configurações > Automações > Registro', papelMinimo: 'dono', tela: 'registro-automacoes' },
     { caminho: '/configuracoes/acessos-rahz', label: 'Configurações > Acessos da Rahz', papelMinimo: 'dono', tela: 'acessos-rahz' },
     { caminho: '/nucleo/blocos', label: 'Blocos do espaço', papelMinimo: 'rahz', tela: 'controle-blocos' },

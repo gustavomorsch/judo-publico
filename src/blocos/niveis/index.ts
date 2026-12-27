@@ -3,7 +3,13 @@ export { DESCRITOR_EVENTOS_NIVEIS } from './descrever-eventos.ts'
 export { aoCriarEspacoNiveis, lerConfiguracaoNiveisPacote, montarNiveisDoPacote } from './config.ts'
 export { INDICADORES_NIVEIS } from './indicadores.ts'
 export { listarCriterios, salvarCriterio } from './criterios.ts'
-export { confirmarElegibilidade, existeListaConfirmadaNoBanco, montarElegibilidade } from './elegibilidade.ts'
+export {
+  confirmarElegibilidade,
+  existeListaConfirmadaNoBanco,
+  listarIncluidosDaListaNoBanco,
+  listarListasConfirmadasNoBanco,
+  montarElegibilidade,
+} from './elegibilidade.ts'
 export { FILTROS_LISTA_PESSOAS_NIVEIS, filtroNivelListaPessoas } from './filtros.ts'
 export {
   criteriosNivel,

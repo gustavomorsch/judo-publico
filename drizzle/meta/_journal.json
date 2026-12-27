@@ -1041,15 +1041,64 @@
     {
       "idx": 148,
       "version": "7",
-      "when": 1798339388462,
-      "tag": "0148_interessados_vnd1",
+      "when": 1798337506519,
+      "tag": "0148_envio_pela_api",
       "breakpoints": true
     },
     {
       "idx": 149,
       "version": "7",
-      "when": 1798339457615,
-      "tag": "0149_rls_interessados_vnd1",
+      "when": 1798337507542,
+      "tag": "0149_rls_envio_pela_api_com4",
+      "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1798338385147,
+      "tag": "0150_aprovacao_receitas",
+      "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1798342769202,
+      "tag": "0151_contatos_recebidos",
+      "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1798342772071,
+      "tag": "0152_rls_atendimento_atd1",
+      "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1798357090682,
+      "tag": "0153_evento_isencao_e_devolucao_evt2",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1798357093587,
+      "tag": "0154_rls_evento_isencao_e_devolucao_evt2",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1798357932749,
+      "tag": "0155_interessados_vnd1",
+      "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1798357935377,
+      "tag": "0156_rls_interessados_vnd1",
       "breakpoints": true
     }
   ]

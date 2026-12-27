@@ -193,6 +193,7 @@ describe('helpers puros de automações (AUT.1)', () => {
     const tPadrao = criarTradutorDoEspaco({ pacoteId: 'artes-marciais' })
     expect(resolverNomeRotina(TIPO_TAREFA_GERAR_COBRANCAS, tPadrao)).toBe('Gerar mensalidades')
     expect(resolverNomeRotina('agenda.gerar_compromissos', tPadrao)).toBe('Gerar aulas')
+    expect(resolverNomeRotina('automacoes.expirar_aprovacao', tPadrao)).toBe('Cancelar aprovações vencidas')
 
     const tCustom = criarTradutorDoEspaco({
       pacoteId: 'artes-marciais',

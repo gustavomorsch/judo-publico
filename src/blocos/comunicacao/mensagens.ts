@@ -6,6 +6,7 @@ import {
   montarVariaveisModelo,
   renderizarTextoModelo,
   renderizarTextoModeloComLinkOpcional,
+  SITUACOES_MENSAGEM,
   TOLERANCIA_REDE_DESFAZER_MS,
   type MensagemDto,
   type RespostaListaMensagensDto,
@@ -71,6 +72,8 @@ export interface ResultadoPrepararDemoMensagens {
 export interface OpcoesServicoMensagens {
   agora?: () => Date
   modo?: 'usuario' | 'sistema'
+  // Guarda interna das automações. Nunca vem do corpo da rota de preparação.
+  previaEsperada?: { pessoaId: string; telefone: string; textoFinal: string }
 }
 
 interface LinhaMensagemBanco {
@@ -85,6 +88,7 @@ interface LinhaMensagemBanco {
   situacao: SituacaoMensagem
   preparadaEm: Date
   enviadaEm: Date | null
+  falhaCodigo: string | null
 }
 
 const COLUNAS_MENSAGEM = {
@@ -99,7 +103,11 @@ const COLUNAS_MENSAGEM = {
   situacao: mensagens.situacao,
   preparadaEm: mensagens.preparadaEm,
   enviadaEm: mensagens.enviadaEm,
+  falhaCodigo: mensagens.falhaCodigo,
 } as const
+
+// Tudo o que já saiu da fila assistida, inclusive as mensagens da API em qualquer situação (COM.4).
+const SITUACOES_HISTORICO: readonly SituacaoMensagem[] = SITUACOES_MENSAGEM.filter((item) => item !== 'preparada' && item !== 'descartada')
 
 function formatarErrosZod(
   problemas: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>,
@@ -129,6 +137,7 @@ function montarMensagemDto(linha: LinhaMensagemBanco, destinatarioNome: string):
     situacao: linha.situacao,
     preparadaEm: linha.preparadaEm.toISOString(),
     enviadaEm: linha.enviadaEm ? linha.enviadaEm.toISOString() : null,
+    falhaCodigo: linha.falhaCodigo,
     linkWhatsApp,
   }
 }
@@ -214,6 +223,10 @@ export async function prepararMensagemNoBanco(
   const textoFinal = linkEhOpcional
     ? renderizarTextoModeloComLinkOpcional(textoModelo, variaveisFinais)
     : renderizarTextoModelo(textoModelo, variaveisFinais).trim()
+  const esperada = opcoes?.previaEsperada
+  if (esperada && (esperada.pessoaId !== pessoa.id || normalizarTelefoneE164(esperada.telefone) !== telefoneNormalizado || esperada.textoFinal !== textoFinal)) {
+    return { ok: false, status: 409, code: 'PREVIA_ALTERADA', message: 'Os dados mudaram. Confira a prévia novamente.' }
+  }
   if (textoFinal.length < 1 || textoFinal.length > LIMITE_TEXTO_MENSAGEM) {
     return {
       ok: false,
@@ -354,20 +367,27 @@ export async function listarMensagens(
     let enviadas = 0
     for (const item of totais) {
       if (item.situacao === 'preparada') preparadas = item.total
-      if (item.situacao === 'enviada') enviadas = item.total
+      if (SITUACOES_HISTORICO.includes(item.situacao)) enviadas += item.total
     }
 
     const condicoesLista = [...condicoesContagem]
-    if (situacao !== 'todas') {
-      condicoesLista.push(eq(mensagens.situacao, situacao))
+    if (situacao === 'preparada') {
+      condicoesLista.push(eq(mensagens.situacao, 'preparada'))
     } else {
-      condicoesLista.push(inArray(mensagens.situacao, ['preparada', 'enviada']))
+      condicoesLista.push(
+        inArray(mensagens.situacao, situacao === 'todas' ? ['preparada', ...SITUACOES_HISTORICO] : SITUACOES_HISTORICO),
+      )
     }
 
     const ordenacao =
       situacao === 'preparada'
         ? [asc(mensagens.preparadaEm), asc(mensagens.id)]
-        : [desc(mensagens.enviadaEm), desc(mensagens.preparadaEm), desc(mensagens.id)]
+        : [
+            // Mensagem da API que não saiu não tem enviada_em: entra pelo momento em que foi pedida.
+            sql`case when ${mensagens.canal} = 'api' then coalesce(${mensagens.enviadaEm}, ${mensagens.preparadaEm}) else ${mensagens.enviadaEm} end desc`,
+            desc(mensagens.preparadaEm),
+            desc(mensagens.id),
+          ]
 
     const linhas = await tx
       .select(COLUNAS_MENSAGEM)

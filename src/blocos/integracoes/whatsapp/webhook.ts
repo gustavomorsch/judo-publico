@@ -25,14 +25,18 @@ const esquemaValor = z.object({
   messages: z.array(z.unknown()).optional(),
   statuses: z.array(z.unknown()).optional(),
 })
+const esquemaValorEco = z.object({
+  metadata: z.object({ phone_number_id: z.string().regex(/^[0-9]{5,30}$/) }),
+  message_echoes: z.array(z.unknown()).optional(),
+})
 
-// O sistema guarda que houve contato, de quem e quando, nunca o texto da conversa. Estes dois esquemas são a
+// O sistema guarda que houve contato, de quem e quando, nunca o texto da conversa. Estes esquemas são a
 // lista do que entra no banco: campo que não está aqui é descartado, e o formato barra frase num campo permitido
 // e caractere que o Postgres recusaria. Não trocar por looseObject.
 const identificador = z.string().regex(/^[\x21-\x7e]{1,500}$/)
 const palavra = z.string().regex(/^[a-z_]{1,40}$/)
 const algarismos = z.string().regex(/^[0-9]{1,20}$/)
-// Identificador da pessoa para esta empresa, que a Meta manda mesmo quando omite o telefone (from): país, ponto e
+// Identificador da pessoa para esta empresa, que a Meta manda mesmo quando omite o telefone (from/to): país, ponto e
 // até 128 letras ou algarismos. A variante US.ENT.x vem em outro campo, que não é guardado.
 const identificadorPessoa = z.string().regex(/^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/)
 const esquemaMensagem = z.object({
@@ -42,9 +46,19 @@ const esquemaMensagem = z.object({
   timestamp: algarismos.optional().catch(undefined),
   type: palavra.optional().catch(undefined),
 })
+// Eco de mensagem enviada pelo app do celular (Coexistence, smb_message_echoes): "to" é o telefone do cliente.
+const esquemaEcoMensagem = z.object({
+  id: identificador,
+  to: algarismos.optional().catch(undefined),
+  to_user_id: identificadorPessoa.optional().catch(undefined),
+  timestamp: algarismos.optional().catch(undefined),
+  type: palavra.optional().catch(undefined),
+})
 const esquemaSituacao = z.object({
   id: identificador,
   status: palavra,
+  // ID interno que o envio do sistema mandou (COM.4). Qualquer outro valor é descartado.
+  biz_opaque_callback_data: z.uuid().optional().catch(undefined),
   errors: z.array(z.object({ code: z.number().int().nonnegative() })).optional(),
 })
 
@@ -73,8 +87,40 @@ export async function separarAvisosWhatsapp(
     }
     for (const mudancaBruta of entrada.data.changes) {
       const mudanca = esquemaMudanca.safeParse(mudancaBruta)
-      if (mudanca.success && mudanca.data.field !== 'messages') continue
-      const valor = esquemaValor.safeParse(mudanca.data?.value)
+      if (!mudanca.success) {
+        descartados += 1
+        continue
+      }
+      const campo = mudanca.data.field
+      if (campo !== 'messages' && campo !== 'smb_message_echoes') continue
+
+      if (campo === 'smb_message_echoes') {
+        const valorEco = esquemaValorEco.safeParse(mudanca.data.value)
+        if (!valorEco.success) {
+          descartados += 1
+          continue
+        }
+        const { metadata, message_echoes: ecos = [] } = valorEco.data
+        const numeroExternoId = metadata.phone_number_id
+        for (const bruta of ecos) {
+          const eco = esquemaEcoMensagem.safeParse(bruta)
+          if (!eco.success) {
+            descartados += 1
+            continue
+          }
+          avisos.push({
+            idExterno: await resumirIdentificadorMeta(numeroExternoId, 'eco', eco.data.id),
+            numeroExternoId,
+            corpo: {
+              object: validado.data.object,
+              entry: [{ changes: [{ field: 'smb_message_echoes', value: { metadata, message_echoes: [eco.data] } }] }],
+            },
+          })
+        }
+        continue
+      }
+
+      const valor = esquemaValor.safeParse(mudanca.data.value)
       if (!valor.success) {
         descartados += 1
         continue
@@ -137,19 +183,110 @@ const AVANCOS: Readonly<Record<string, { nova: SituacaoTesteWhatsapp; de: Situac
   failed: { nova: 'falhou', de: ['aceita', 'enviada'] },
 }
 
+const esquemaMudancaSeparada = z.discriminatedUnion('field', [
+  z.object({ field: z.literal('messages'), value: esquemaValor }),
+  z.object({ field: z.literal('smb_message_echoes'), value: esquemaValorEco }),
+])
+
 const esquemaCorpoSeparado = z.object({
-  entry: z.array(z.object({ changes: z.array(z.object({ value: esquemaValor })).length(1) })).length(1),
+  entry: z.array(z.object({ changes: z.array(esquemaMudancaSeparada).length(1) })).length(1),
 })
 
-// Só acompanha a mensagem de teste. O envio do sistema é do COM.4 e os contatos recebidos são do ATD.1.
-async function processarAvisoWhatsapp({ tx, espacoId, aviso }: ContextoProcessamentoWebhook): Promise<void> {
+export interface MensagemRecebidaWhatsapp {
+  tx: TransacaoNodePg
+  espacoId: string
+  telefone: string
+  // Nulo quando o aviso da Meta veio sem timestamp ou com valor fora de faixa.
+  enviadaEm: Date | null
+  recebidaEm: Date
+  tipo?: string
+}
+
+export interface EcoMensagemWhatsapp {
+  tx: TransacaoNodePg
+  espacoId: string
+  telefone: string
+  enviadaEm: Date
+  recebidaEm: Date
+  tipo?: string
+}
+
+export interface SituacaoEnvioWhatsapp {
+  tx: TransacaoNodePg
+  espacoId: string
+  status: string
+  resumoExterno: string
+  referencia: string | null
+  codigo: string | null
+}
+
+// O que outro bloco faz com os avisos entra por aqui, para integracoes não depender de quem o usa (COM.4, ATD.1).
+export interface OuvintesAvisoWhatsapp {
+  aoReceberMensagem?: (dados: MensagemRecebidaWhatsapp) => Promise<void>
+  aoReceberEco?: (dados: EcoMensagemWhatsapp) => Promise<void>
+  aoMudarSituacao?: (dados: SituacaoEnvioWhatsapp) => Promise<void>
+}
+
+const TIPOS_ECO_IGNORADOS = new Set(['system', 'revoke', 'edit', 'reaction'])
+
+function interpretarTimestampMeta(timestamp: string | undefined): Date | null {
+  if (!timestamp) return null
+  const data = new Date(Number(timestamp) * 1000)
+  return Number.isNaN(data.getTime()) ? null : data
+}
+
+// Acompanha a mensagem de teste e repassa mensagens, ecos e situações aos ouvintes.
+async function processarAvisoWhatsapp(
+  { tx, espacoId, aviso }: ContextoProcessamentoWebhook,
+  ouvintes: OuvintesAvisoWhatsapp,
+): Promise<void> {
   const corpo = esquemaCorpoSeparado.safeParse(aviso.corpo)
   if (!corpo.success) throw new ErroTarefaCodigo('AVISO_CORPO_INVALIDO')
 
-  const situacao = esquemaSituacao.safeParse(corpo.data.entry[0]!.changes[0]!.value.statuses?.[0])
+  const mudanca = corpo.data.entry[0]!.changes[0]!
+  if (mudanca.field === 'smb_message_echoes') {
+    const eco = esquemaEcoMensagem.safeParse(mudanca.value.message_echoes?.[0])
+    const enviadaEm = eco.success ? interpretarTimestampMeta(eco.data.timestamp) : null
+    // Eco não abre janela de 24h; system, revoke, edit e reaction não contam como resposta humana; hora zero/inválida é ignorada.
+    if (
+      eco.success &&
+      eco.data.to &&
+      enviadaEm !== null &&
+      enviadaEm.getTime() > 0 &&
+      (!eco.data.type || !TIPOS_ECO_IGNORADOS.has(eco.data.type))
+    ) {
+      await ouvintes.aoReceberEco?.({
+        tx,
+        espacoId,
+        telefone: eco.data.to,
+        enviadaEm,
+        recebidaEm: aviso.recebidoEm,
+        tipo: eco.data.type,
+      })
+    }
+    return
+  }
+
+  const valor = mudanca.value
+
+  const mensagem = esquemaMensagem.safeParse(valor.messages?.[0])
+  // "system" é aviso da própria Meta (troca de número, por exemplo), não mensagem da pessoa.
+  if (mensagem.success && mensagem.data.from && mensagem.data.type !== 'system') {
+    await ouvintes.aoReceberMensagem?.({
+      tx,
+      espacoId,
+      telefone: mensagem.data.from,
+      enviadaEm: interpretarTimestampMeta(mensagem.data.timestamp),
+      recebidaEm: aviso.recebidoEm,
+      tipo: mensagem.data.type,
+    })
+  }
+
+  const situacao = esquemaSituacao.safeParse(valor.statuses?.[0])
   if (!situacao.success || !Object.hasOwn(AVANCOS, situacao.data.status)) return
   const { nova, de } = AVANCOS[situacao.data.status]!
   const codigo = situacao.data.errors?.[0]?.code
+  const resumoExterno = await resumirIdentificadorMeta(situacao.data.id)
 
   await tx
     .update(conexoes)
@@ -157,13 +294,22 @@ async function processarAvisoWhatsapp({ tx, espacoId, aviso }: ContextoProcessam
     .where(
       and(
         eq(conexoes.espacoId, espacoId),
-        eq(conexoes.testeResumo, await resumirIdentificadorMeta(situacao.data.id)),
+        eq(conexoes.testeResumo, resumoExterno),
         inArray(conexoes.testeSituacao, de),
       ),
     )
+
+  await ouvintes.aoMudarSituacao?.({
+    tx,
+    espacoId,
+    status: situacao.data.status,
+    resumoExterno,
+    referencia: situacao.data.biz_opaque_callback_data ?? null,
+    codigo: codigo === undefined ? null : String(codigo),
+  })
 }
 
-export function criarOrigemWebhookWhatsapp(): DefinicaoOrigemWebhook {
+export function criarOrigemWebhookWhatsapp(ouvintes: OuvintesAvisoWhatsapp = {}): DefinicaoOrigemWebhook {
   return {
     nome: NOME_ORIGEM_WEBHOOK_WHATSAPP,
     // Um segredo por aplicativo da Meta, que atende todos os espaços: a assinatura é conferida antes de
@@ -174,6 +320,6 @@ export function criarOrigemWebhookWhatsapp(): DefinicaoOrigemWebhook {
       conferirAssinaturaHmacSha256(segredo, corpoBruto, headers.get(CABECALHO_ASSINATURA_META)),
     separarAvisos: separarAvisosWhatsapp,
     resolverEspacos: resolverEspacosPorNumero,
-    processar: processarAvisoWhatsapp,
+    processar: (contexto) => processarAvisoWhatsapp(contexto, ouvintes),
   }
 }

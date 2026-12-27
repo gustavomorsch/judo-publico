@@ -24,7 +24,7 @@ export const oportunidades = pgTable(
     origem: text('origem').notNull(),
     proximaAcao: text('proxima_acao').$type<ProximaAcaoOportunidade>(),
     proximaAcaoEm: date('proxima_acao_em', { mode: 'string' }),
-    // Aula da experimental. Se a aula sai da agenda, volta a ficar vazio (ON DELETE SET NULL só desta coluna, na 0149).
+    // Aula da experimental. Se a aula sai da agenda, volta a ficar vazio (ON DELETE SET NULL só desta coluna, na 0156).
     compromissoId: uuid('compromisso_id'),
     pessoaId: uuid('pessoa_id'),
     responsavelId: uuid('responsavel_id'),

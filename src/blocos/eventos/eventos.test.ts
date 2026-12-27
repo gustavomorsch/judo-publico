@@ -458,11 +458,17 @@ describe('eventos: rotas (EVT.1)', () => {
     const consulta = await equipe(`/api/eventos/${id}`)
     expect(consulta.status).toBe(200)
     expect(await consulta.text()).not.toContain('ofertaTaxaId')
+    expect((await equipe('/api/eventos')).status).toBe(200)
+    expect((await equipe('/api/eventos/opcoes')).status).toBe(403)
+    expect((await dono('/api/eventos/opcoes')).status).toBe(200)
+    expect((await dono(`/api/eventos/${id}/convidar`, {})).status).toBe(409)
     for (const [caminho, corpo] of [
       ['/api/eventos', EXAME],
+      [`/api/eventos/${id}/convidar`, {}],
       [`/api/eventos/${id}/inscricoes`, { pessoaId: DEMO_IDS.filhoA2 }],
       [`/api/eventos/inscricoes/${DEMO_IDS.inscricaoA2}/confirmar`, {}],
       [`/api/eventos/inscricoes/${DEMO_IDS.inscricaoA2}/cancelar`, {}],
+      [`/api/eventos/inscricoes/${DEMO_IDS.inscricaoA2}/isentar`, {}],
       ['/api/demo/eventos', { pessoaId: DEMO_IDS.filhoA2 }],
     ] as const) {
       expect((await equipe(caminho, corpo)).status, caminho).toBe(403)

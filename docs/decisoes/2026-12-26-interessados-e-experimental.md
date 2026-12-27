@@ -2,8 +2,8 @@
 
 - **Data:** 2026-12-26
 - **Card:** VND.1 (`t_5b9a446b`), bloco novo `vendas`
-- **Status:** Implementado sobre `c31854a9a51927ac1f69d6ea0ac34761ff3a2874`. Aguarda revisão independente
-- **Superfície sensível:** nome e telefone de quem ainda não é cadastro, nome de criança, RLS, funções `SECURITY DEFINER`, LGPD, fila sem sinal e migrations (`0148` e `0149`)
+- **Status:** Implementado sobre `c31854a9a51927ac1f69d6ea0ac34761ff3a2874` e integrado com `b8b5e8ca05944305f04a979e886112dfb70e41c4` (EVT.2). Aguarda a conferência da revisão
+- **Superfície sensível:** nome e telefone de quem ainda não é cadastro, nome de criança, RLS, funções `SECURITY DEFINER`, LGPD, fila sem sinal e migrations (`0155` e `0156`)
 - **Relacionadas:** PRE.2, PRE.3 e PRE.4 (chamada, sem sinal e visitantes), PES.4 (cadastro rápido), ATD.2, VND.2, VND.5 e VND.6 (cards futuros)
 
 ## 1. O que faz
@@ -75,15 +75,22 @@ Limites conhecidos, sem correção neste card:
 - **Nome por identificador:** quem é da equipe e tiver o identificador de um interessado de outra turma consegue ler o nome da criança, gravando uma marcação com ele. O identificador só chega à equipe pelas aulas das turmas dela, então é improvável. A correção ficou para depois, porque a fila de celulares com a lista antiga depende de a marcação ser aceita.
 - **Aula que fica sem marcação nenhuma:** se todas as marcações da aula eram do interessado apagado, ela volta a contar como aula sem marcação, com ausência de todos. A exclusão de uma pessoa cadastrada já tem o mesmo efeito.
 
-## 6. Renumerar as migrations
+## 6. Migrations
 
-A `0148` foi gerada pelo Drizzle e a `0149` é a custom de RLS. O COM.4 (PR 31) usa os mesmos números e entra antes: a renumeração é certa, e o número final vem do revisor. Para renumerar, gere de novo, nunca só renomeie: o Drizzle pula, sem erro, uma migration com data anterior à última aplicada.
+A `0155` foi gerada pelo Drizzle e a `0156` é a custom de RLS. Nasceram como `0148` e `0149` e foram geradas de novo em 27/12, depois do COM.4 (`0148` e `0149`), do AUT.4 (`0150`), do ATD.1 (`0151` e `0152`) e do EVT.2 (`0153` e `0154`).
 
-1. guarde o SQL da `0149` fora da pasta e apague `0148`, `0149`, os dois snapshots e as duas entradas do `_journal.json`;
-2. atualize a branch com a `main` nova e rode `pnpm exec drizzle-kit generate --name=interessados_vnd1`;
-3. rode `pnpm exec drizzle-kit generate --custom --name=rls_interessados_vnd1` e cole o SQL guardado;
-4. **refaça a partir da versão mais recente da `main`** o que a `0149` substitui: `fixar_pedido_titular` (aqui, da `0142`), `previa_titular` e `apagar_dados_titular_bloco` (da `0147`), `conferir_presenca` (da `0052`), `marcacoes_retencao_sistema` (da `0122`) e a visão `presenca_atual`. Acrescente só os trechos com `oportunidades`, `oportunidade_id` e o ramo `vendas`. Colar a versão antiga apagaria, sem erro, o que outro card incluiu. **Atenção ao COM.4:** depois dele, as três funções da LGPD partem da `0149` dele, não das versões citadas acima. Partir da base deste card apagaria, sem erro, o trecho de `janelas_whatsapp`. Confira com um `diff` entre a versão da `main` e a nova: só podem aparecer acréscimos deste card;
-5. ajuste o número do snapshot em `tests/banco/esquema.test.ts` e as contagens de tabelas em `tests/banco/checar-tabelas.test.ts` e `tests/isolamento/isolamento.test.ts`.
+A `0156` substitui objetos de outros cards. Cada um parte da versão mais nova que existia na integração, só com os acréscimos deste card:
+
+| Objeto | Parte de | O que a `0156` acrescenta |
+| --- | --- | --- |
+| `fixar_pedido_titular` | `0152` | a chave `oportunidades` |
+| `previa_titular` | `0152` | a contagem de `oportunidades` |
+| `apagar_dados_titular_bloco` | `0152` | o ramo `vendas` |
+| `conferir_presenca` | `0052` | marcação de interessado não exige vínculo |
+| `marcacoes_retencao_sistema` | `0122` | a "não veio" de interessado, como experimental |
+| `presenca_atual` (visão) | `0078` | `oportunidade_id`, na chave e na saída, e o filtro da "não veio" |
+
+Se for preciso renumerar outra vez: gere de novo, nunca só renomeie, porque o Drizzle pula, sem erro, uma migration com data anterior à última aplicada. Refaça a tabela acima a partir da versão mais nova de cada objeto, já que colar a antiga apagaria, sem erro, o que outro card incluiu, e confira com um `diff`. Ajuste também o número do snapshot em `tests/banco/esquema.test.ts` e as contagens de `tests/banco/checar-tabelas.test.ts`.
 
 ## 7. O que os próximos cards encontram
 

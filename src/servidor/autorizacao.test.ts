@@ -333,6 +333,13 @@ it('EVT.1 e DIN.18: criar, inscrever, confirmar e cancelar exigem dono; a equipe
   })
 })
 
+it('ATD.1: consulta de contatos recebidos exige bloco nucleo e papel mínimo dono', () => {
+  expect(CLASSIFICACAO_ROTAS['GET /api/atendimento/contatos']).toEqual({
+    bloco: 'nucleo',
+    papelMinimo: 'dono',
+  })
+})
+
 it('VND.1: todas as rotas de interessados exigem dono e acompanham o bloco pessoas', () => {
   const rotas = Object.entries(CLASSIFICACAO_ROTAS).filter(([rota]) => rota.includes('/api/interessados'))
   expect(rotas).toHaveLength(10)

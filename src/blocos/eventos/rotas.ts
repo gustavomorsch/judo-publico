@@ -9,7 +9,18 @@ import { listarOfertas } from '../dinheiro/index.ts'
 import { listarTermos } from '../documentos/index.ts'
 import { exigirPapel, type EspacoDoUsuario } from '../nucleo/index.ts'
 import { diaNoFuso } from '../pessoas/index.ts'
-import { cancelarInscricao, confirmarInscricao, criarEvento, inscrever, obterEvento, type ResultadoServicoEventos } from './servico.ts'
+import {
+  cancelarInscricao,
+  confirmarInscricao,
+  convidarPublico,
+  criarEvento,
+  inscrever,
+  isentarInscricao,
+  listarEventos,
+  listarOpcoesEvento,
+  obterEvento,
+  type ResultadoServicoEventos,
+} from './servico.ts'
 import { esquemaCriarEvento, esquemaDemoEvento, esquemaInscrever } from './validacao.ts'
 
 type AmbienteRotasEventos = {
@@ -81,6 +92,12 @@ async function responder<T>(
 export function criarRotasEventos(dependencias: DependenciasRotasEventos) {
   const rotas = new Hono<AmbienteRotasEventos>()
 
+  // Papel mínimo: equipe. Conta só quem é dos próprios grupos e não recebe a taxa nem as devoluções.
+  rotas.get('/', exigirPapel('equipe'), (c) => responder(c, '/api/eventos', dependencias, 200, listarEventos))
+
+  // Papel mínimo: dono (dono e rahz). Antes de '/:id', que também casaria com este caminho.
+  rotas.get('/opcoes', exigirPapel('dono'), (c) => responder(c, '/api/eventos/opcoes', dependencias, 200, listarOpcoesEvento))
+
   // Papel mínimo: dono (dono e rahz).
   rotas.post('/', exigirPapel('dono'), zValidator('json', esquemaCriarEvento, respostaValidacao), (c) =>
     responder(c, '/api/eventos', dependencias, 201, (executar, contexto, agora) =>
@@ -88,10 +105,17 @@ export function criarRotasEventos(dependencias: DependenciasRotasEventos) {
     ),
   )
 
-  // Papel mínimo: equipe. Vê os inscritos dos próprios grupos e não recebe a taxa.
+  // Papel mínimo: equipe. Vê os inscritos dos próprios grupos, sem nenhum valor.
   rotas.get('/:id', exigirPapel('equipe'), (c) =>
-    responder(c, '/api/eventos/:id', dependencias, 200, (executar, contexto) =>
-      obterEvento(executar, contexto, c.req.param('id')),
+    responder(c, '/api/eventos/:id', dependencias, 200, (executar, contexto, agora) =>
+      obterEvento(executar, contexto, c.req.param('id'), agora),
+    ),
+  )
+
+  // Papel mínimo: dono (dono e rahz). Só registra os convidados: não envia nada.
+  rotas.post('/:id/convidar', exigirPapel('dono'), (c) =>
+    responder(c, '/api/eventos/:id/convidar', dependencias, 200, (executar, contexto, agora) =>
+      convidarPublico(executar, contexto, c.req.param('id'), agora),
     ),
   )
 
@@ -106,6 +130,13 @@ export function criarRotasEventos(dependencias: DependenciasRotasEventos) {
   rotas.post('/inscricoes/:id/confirmar', exigirPapel('dono'), (c) =>
     responder(c, '/api/eventos/inscricoes/:id/confirmar', dependencias, 200, (executar, contexto) =>
       confirmarInscricao(executar, contexto, c.req.param('id')),
+    ),
+  )
+
+  // Papel mínimo: dono (dono e rahz).
+  rotas.post('/inscricoes/:id/isentar', exigirPapel('dono'), (c) =>
+    responder(c, '/api/eventos/inscricoes/:id/isentar', dependencias, 200, (executar, contexto, agora) =>
+      isentarInscricao(executar, contexto, c.req.param('id'), agora),
     ),
   )
 

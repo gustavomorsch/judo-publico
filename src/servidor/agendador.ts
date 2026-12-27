@@ -5,6 +5,7 @@ import {
   ErroTarefaCodigo,
   sanitizarCodigoErroTarefa,
   tarefas,
+  type AcaoAposCommit,
   type ContextoMomentoLocal,
   type DefinicaoTarefaNova,
   type ExecutorTarefa,
@@ -12,7 +13,8 @@ import {
   type Tarefa,
 } from '../blocos/nucleo/index.ts'
 import { criarExecutoresReceitas } from '../blocos/automacoes/index.ts'
-import { criarExecutoresWhatsapp } from '../blocos/integracoes/index.ts'
+import { criarExecutoresEnvioApi } from '../blocos/comunicacao/index.ts'
+import { abrirEnvioWhatsappNoBanco, criarExecutoresWhatsapp } from '../blocos/integracoes/index.ts'
 import { receitasDoAmbiente } from '../receitas/index.ts'
 import { EXECUTORES_PRODUCAO, ROTINAS_PRODUCAO } from '../rotinas/index.ts'
 import { comBanco, type AmbienteBanco, type FabricaClienteBanco } from './banco.ts'
@@ -207,6 +209,39 @@ function registrarErroAgendador(
 
 const CODIGOS_ERRO_ESPERADOS_AGENDADOR = new Set(['FUSO_INVALIDO'])
 
+async function marcarTarefaFeita(tx: TransacaoNodePg, tarefa: Tarefa, agora: Date): Promise<void> {
+  await tx
+    .update(tarefas)
+    .set({
+      situacao: 'feita',
+      iniciadaEm: null,
+      ultimoErro: null,
+      concluidaEm: agora,
+    })
+    .where(and(eq(tarefas.espacoId, tarefa.espacoId), eq(tarefas.id, tarefa.id), eq(tarefas.situacao, 'rodando')))
+}
+
+interface TarefaAguardandoChamada {
+  tarefa: Tarefa
+  chamar: AcaoAposCommit
+}
+
+// Fora de qualquer transação aberta. Uma falha aqui deixa a tarefa rodando: a recuperação a devolve ao executor,
+// que já encontra a tentativa gravada.
+async function concluirAposChamada<Tx extends ExecutorSql>(
+  db: BancoTransacionavel<Tx>,
+  { tarefa, chamar }: TarefaAguardandoChamada,
+  agora: Date,
+): Promise<'feita'> {
+  const gravarResultado = await chamar()
+  await comTransacaoSistemaNoBanco(db, tarefa.espacoId, async (tx) => {
+    const txPg = tx as unknown as TransacaoNodePg
+    await gravarResultado(txPg)
+    await marcarTarefaFeita(txPg, tarefa, agora)
+  })
+  return 'feita'
+}
+
 async function executarTarefaNaTransacao(
   tx: TransacaoNodePg,
   tarefa: Tarefa,
@@ -215,25 +250,18 @@ async function executarTarefaNaTransacao(
   reportarErro?: ReportarErroAgendador,
   gatilho?: GatilhoAgendador,
   origemUrl?: string,
-): Promise<'feita' | 'falhou' | 'desistiu'> {
+): Promise<'feita' | 'falhou' | 'desistiu' | TarefaAguardandoChamada> {
   const executor = executores[tarefa.tipo]
   await tx.execute(sql`savepoint execucao_tarefa`)
   try {
     if (!executor) {
       throw new ErroTarefaCodigo('EXECUTOR_NAO_ENCONTRADO')
     }
-    await executor({ tx, tarefa, agora, origemUrl })
+    const chamar = await executor({ tx, tarefa, agora, origemUrl })
     await tx.execute(sql`release savepoint execucao_tarefa`)
+    if (chamar) return { tarefa, chamar }
 
-    await tx
-      .update(tarefas)
-      .set({
-        situacao: 'feita',
-        iniciadaEm: null,
-        ultimoErro: null,
-        concluidaEm: agora,
-      })
-      .where(and(eq(tarefas.espacoId, tarefa.espacoId), eq(tarefas.id, tarefa.id)))
+    await marcarTarefaFeita(tx, tarefa, agora)
 
     return 'feita'
   } catch (erro) {
@@ -296,6 +324,10 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
     ...criarExecutoresReceitas(receitasDoAmbiente(opcoes.env?.AMBIENTE)),
     // Precisam da chave de cifra do ambiente, por isso não entram em EXECUTORES_PADRAO (COM.3).
     ...criarExecutoresWhatsapp({ chaveCifra: opcoes.env?.CONEXOES_CHAVE_CIFRA }),
+    ...criarExecutoresEnvioApi({
+      abrirEnvio: (tx, espacoId) =>
+        abrirEnvioWhatsappNoBanco(tx, espacoId, { chaveCifra: opcoes.env?.CONEXOES_CHAVE_CIFRA }),
+    }),
   }
 
   const resumo: ResumoRodadaAgendador = {
@@ -435,7 +467,7 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
   // 4. Processa cada tarefa reservada na sua própria transação sob RLS do espaço dela.
   for await (const item of reservarDaRodada()) {
     try {
-      const desfecho = await comTransacaoSistemaNoBanco(db, item.espaco_id, async (tx) => {
+      const execucao = await comTransacaoSistemaNoBanco(db, item.espaco_id, async (tx) => {
         const txPg = tx as unknown as TransacaoNodePg
         const encontradas = await txPg
           .select()
@@ -463,7 +495,8 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
         )
       })
 
-      if (!desfecho) continue
+      if (!execucao) continue
+      const desfecho = typeof execucao === 'string' ? execucao : await concluirAposChamada(db, execucao, agora)
       resumo.tarefasProcessadas += 1
       if (desfecho === 'feita') resumo.feitas += 1
       else if (desfecho === 'falhou') resumo.falharam += 1
@@ -521,7 +554,7 @@ export async function processarTarefaAgoraNoBanco<Tx extends ExecutorSql>(
   const agora = opcoes?.agora ?? new Date()
   const executores = opcoes?.executores ?? EXECUTORES_PADRAO
 
-  return comTransacaoSistemaNoBanco(db, alvo.espacoId, async (tx) => {
+  const execucao = await comTransacaoSistemaNoBanco(db, alvo.espacoId, async (tx) => {
     const txPg = tx as unknown as TransacaoNodePg
     const reservadas = await txPg
       .update(tarefas)
@@ -540,11 +573,9 @@ export async function processarTarefaAgoraNoBanco<Tx extends ExecutorSql>(
       .returning()
 
     const tarefa = reservadas[0]
-    if (!tarefa) {
-      return { processada: false }
-    }
+    if (!tarefa) return null
 
-    const situacao = await executarTarefaNaTransacao(
+    return executarTarefaNaTransacao(
       txPg,
       tarefa,
       agora,
@@ -553,8 +584,11 @@ export async function processarTarefaAgoraNoBanco<Tx extends ExecutorSql>(
       undefined,
       opcoes?.origemUrl,
     )
-    return { processada: true, situacao }
   })
+
+  if (!execucao) return { processada: false }
+  const situacao = typeof execucao === 'string' ? execucao : await concluirAposChamada(db, execucao, agora)
+  return { processada: true, situacao }
 }
 
 export async function processarTarefaAgora(

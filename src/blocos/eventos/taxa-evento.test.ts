@@ -299,9 +299,9 @@ describe('taxa do evento: pagar confirma (DIN.18)', () => {
     expect(await tiposNoHistorico(id)).toContain('eventos.confirmacao_desfeita')
   })
 
-  it('cobrança cancelada à mão deixa a inscrição sem confirmar; cancelar e inscrever de novo cobra outra vez', async () => {
+  it('cobrança cancelada por outro motivo deixa a inscrição sem confirmar; cancelar e inscrever de novo cobra outra vez', async () => {
     const { id, eventoId } = await novaInscricao()
-    dadosDe(await cancelarCobranca(executar, donoA, (await taxaDe(id)).id, { motivo: 'isencao' }, { agora: AGORA }))
+    dadosDe(await cancelarCobranca(executar, donoA, (await taxaDe(id)).id, { motivo: 'erro_lancamento' }, { agora: AGORA }))
     expect(await confirmarInscricao(executar, donoA, id)).toMatchObject({ ok: false, details: { pendencias: ['pagamento'] } })
     expect(dadosDe(await cancelar(id)).avisoTaxa).toBeNull()
     dadosDe(await pedir(eventoId))
@@ -338,7 +338,9 @@ describe('taxa do evento: cancelar a inscrição (DIN.18)', () => {
     const taxa = await taxaDe(id)
     await pagar(taxa.id)
     dadosDe(await cancelar(id))
-    dadosDe(await conferirPendenciaProvedor(executar, donoA, taxa.id, { agora: AGORA }))
+    expect(await conferirPendenciaProvedor(executar, donoA, taxa.id, { agora: AGORA })).toMatchObject({ ok: false, status: 400 })
+    expect((await taxaDe(id)).pendencia).toBe('devolucao')
+    dadosDe(await conferirPendenciaProvedor(executar, donoA, taxa.id, { agora: AGORA, desfecho: 'mantida' }))
     expect(await taxaDe(id)).toMatchObject({ situacao: 'paga', pendencia: null })
   })
 
@@ -347,7 +349,7 @@ describe('taxa do evento: cancelar a inscrição (DIN.18)', () => {
     const taxa = await taxaDe(id)
     const { recebimento } = await pagar(taxa.id, 3_000)
     expect(dadosDe(await cancelar(id)).avisoTaxa).toBe(AVISO)
-    expect(await taxaDe(id)).toMatchObject({ situacao: 'parcial', pendencia: 'devolucao' })
+    expect(await taxaDe(id)).toMatchObject({ situacao: 'paga', total: 3_000, pendencia: 'devolucao' })
     const desfeito = dadosDe(await desfazer(taxa.id, recebimento.id))
     expect(desfeito.cobranca.situacao).toBe('cancelada')
     expect(await taxaDe(id)).toMatchObject({ situacao: 'cancelada', pendencia: null })
@@ -468,6 +470,8 @@ describe('taxa do evento: papéis, espaços e titular (DIN.18)', () => {
     expect(exportado.blocos.eventos!.inscricoes).toContainEqual(
       expect.objectContaining({ id, taxa: [{ situacao: 'paga', valorTotalCentavos: 9_000, vencimento: '2026-12-05' }] }),
     )
+    // Com a taxa paga e a inscrição cancelada, a devolução precisa ser decidida antes (EVT.2).
+    dadosDe(await conferirPendenciaProvedor(executar, donoA, taxa.id, { agora: AGORA, desfecho: 'mantida' }))
     await executar(donoA, (tx) => apagarTitular(tx, donoA, DEMO_IDS.bentoA, previa.nome))
     const [item] = await banco.db.select().from(cobrancaItens).where(eq(cobrancaItens.cobrancaId, taxa.id))
     expect(item).toMatchObject({ descricao: 'Dados removidos a pedido do titular', referenciaTipo: null, referenciaId: null, valorCentavos: 9_000 })
@@ -567,13 +571,17 @@ describe('taxa do evento: pelo app (DIN.18)', () => {
     const cancelada = await chamar(dono, `/api/eventos/inscricoes/${automatica}/cancelar`, {})
     expect(cancelada.status).toBe(200)
     expect((await cancelada.json()) as InscricaoCanceladaDto).toMatchObject({ situacao: 'cancelado', avisoTaxa: AVISO })
-    type Hoje = { cartoes: { id: string; titulo: string; conteudo: { mensagem?: string; itens?: { titulo: string; detalhe: string }[] } }[] }
+    type Hoje = { cartoes: { id: string; titulo: string; conteudo: { mensagem?: string; itens?: { titulo: string; detalhe: string }[] }; acao?: { rotulo: string; destino: string } }[] }
     const cartao = async (cookie: string) => {
       const resposta = await chamar(cookie, '/api/hoje')
       expect(resposta.status).toBe(200)
       return ((await resposta.json()) as Hoje).cartoes.find((item) => item.id === ID_ENCAIXE_PENDENCIAS_PROVEDOR)
     }
-    expect(await cartao(dono)).toMatchObject({ titulo: AVISO, conteudo: { mensagem: expect.stringContaining('Taxa de exame: Ana · R$ 90,00') } })
+    expect(await cartao(dono)).toMatchObject({
+      titulo: AVISO,
+      conteudo: { mensagem: expect.stringContaining('Taxa de exame: Ana · R$ 90,00') },
+      acao: { rotulo: 'Ver eventos', destino: '/eventos' },
+    })
     expect(await cartao(equipe)).toBeUndefined()
 
     // Duas devoluções viram lista, cada uma dizendo de quem é.
@@ -582,13 +590,13 @@ describe('taxa do evento: pelo app (DIN.18)', () => {
       titulo: 'Taxas pagas: decidir devolução (2)',
       conteudo: { itens: [{ titulo: AVISO, detalhe: expect.stringContaining('Ana') }, { titulo: AVISO }] },
     })
-    expect((await chamar(dono, `/api/cobrancas/${taxaManual.id}/conferir-pendencia`, {})).status).toBe(200)
+    expect((await chamar(dono, `/api/cobrancas/${taxaManual.id}/conferir-pendencia`, { desfecho: 'devolvida' })).status).toBe(200)
     expect(await cartao(dono)).toMatchObject({ titulo: AVISO })
 
     // Com desconto, o cartão continua dizendo de quem é a taxa, e não o nome do ajuste.
     const comDesconto = await inscreverPelaRota()
     const taxaComDesconto = await taxaDe(comDesconto)
-    expect((await chamar(dono, `/api/cobrancas/${taxaAutomatica.id}/conferir-pendencia`, {})).status).toBe(200)
+    expect((await chamar(dono, `/api/cobrancas/${taxaAutomatica.id}/conferir-pendencia`, { desfecho: 'devolvida' })).status).toBe(200)
     expect((await chamar(dono, `/api/cobrancas/${taxaComDesconto.id}/recebimentos`, { valorCentavos: 5_000, forma: 'dinheiro' })).status).toBe(201)
     const desconto = await chamar(dono, `/api/cobrancas/${taxaComDesconto.id}/acordos`, { tipo: 'desconto', valorCentavos: 4_000, motivo: 'outro' })
     expect(desconto.status).toBe(201)

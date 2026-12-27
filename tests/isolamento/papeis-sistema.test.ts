@@ -103,7 +103,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
           and c.relkind in ('r', 'p')
-          and c.relname not in ('conexoes', 'contas_pagar', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos', 'regras_periodo', 'pausas', 'mensagens', 'modelos_mensagem', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
+          and c.relname not in ('conexoes', 'contas_pagar', 'contatos_recebidos', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos', 'regras_periodo', 'pausas', 'janelas_whatsapp', 'mensagens', 'modelos_mensagem', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
       `,
     )
     expect(permissoesOutrasPublic.rows.map((r) => r.tabela).sort()).toEqual([
@@ -171,7 +171,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         from pg_catalog.pg_class c
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
-          and c.relname in ('conexoes', 'contas_pagar', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
+          and c.relname in ('conexoes', 'contas_pagar', 'contatos_recebidos', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'janelas_whatsapp', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
         order by c.relname
       `,
     )
@@ -183,6 +183,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       { tabela: 'compromissos', sel: true, ins: true, upd: true, del: false, trunc: false },
       { tabela: 'conexoes', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'contas_pagar', sel: true, ins: true, upd: false, del: false, trunc: false },
+      { tabela: 'contatos_recebidos', sel: true, ins: true, upd: true, del: false, trunc: false },
       { tabela: 'espacos', sel: true, ins: false, upd: false, del: false, trunc: false },
       // Calendário (AGD.9): só leitura, para a rotina não criar compromisso em dia fechado.
       { tabela: 'excecoes_local', sel: true, ins: false, upd: false, del: false, trunc: false },
@@ -191,6 +192,9 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       { tabela: 'feriados', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'feriados_ignorados', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'grupos', sel: true, ins: false, upd: false, del: false, trunc: false },
+      // Janela de 24 horas do WhatsApp (COM.4): vencida, sai da tabela.
+      { tabela: 'janelas_whatsapp', sel: true, ins: true, upd: true, del: true, trunc: false },
+      // UPDATE só do andamento das mensagens da API (COM.4): conferido abaixo.
       { tabela: 'mensagens', sel: true, ins: true, upd: false, del: false, trunc: false },
       { tabela: 'modelos_mensagem', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'ofertas', sel: true, ins: false, upd: false, del: false, trunc: false },
@@ -972,13 +976,24 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       '42501',
     )
 
-    await esperarErroPg(
-      () =>
-        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
-          tx.update(mensagens).set({ situacao: 'enviada' }).where(eq(mensagens.id, DEMO_IDS.mensagemPreparadaA1)),
-        ),
-      '42501',
+    // COM.4: a mensagem do envio assistido continua fora do alcance dele, e nenhuma coluna além do andamento muda.
+    const assistidas = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx
+        .update(mensagens)
+        .set({ situacao: 'enviada', enviadaEm: new Date() })
+        .where(eq(mensagens.id, DEMO_IDS.mensagemPreparadaA1))
+        .returning({ id: mensagens.id }),
     )
+    expect(assistidas).toEqual([])
+    for (const proibido of [{ textoFinal: 'Outro texto' }, { telefone: '+5521900000001' }, { canal: 'api' as const }]) {
+      await esperarErroPg(
+        () =>
+          comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+            tx.update(mensagens).set(proibido).where(eq(mensagens.id, DEMO_IDS.mensagemPreparadaA1)),
+          ),
+        '42501',
+      )
+    }
     await esperarErroPg(
       () =>
         comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
@@ -1432,5 +1447,118 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       ),
     )
     expect(visiveisB.rows.map((r) => r.destinatario_id)).toEqual([exB, DEMO_IDS.exAlunoB])
+  })
+
+  it('ATD.1: restringe privado.reconhecer_pessoas_por_telefone_sistema a app_sistema e isola contatos_recebidos por espaço e papel', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db)
+
+    const meta = await banco.db.execute<{
+      nome: string
+      secdef: boolean
+      proconfig: string[] | null
+      exec_usuario: boolean
+      exec_auth: boolean
+      exec_sistema: boolean
+      exec_publico: boolean
+    }>(sql`
+      select
+        p.proname as nome,
+        p.prosecdef as secdef,
+        p.proconfig,
+        pg_catalog.has_function_privilege('app_usuario', p.oid, 'EXECUTE') as exec_usuario,
+        pg_catalog.has_function_privilege('app_auth', p.oid, 'EXECUTE') as exec_auth,
+        pg_catalog.has_function_privilege('app_sistema', p.oid, 'EXECUTE') as exec_sistema,
+        pg_catalog.has_function_privilege('app_publico', p.oid, 'EXECUTE') as exec_publico
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'privado'
+        and p.proname = 'reconhecer_pessoas_por_telefone_sistema'
+    `)
+    expect(meta.rows).toHaveLength(1)
+    expect(meta.rows[0]).toMatchObject({
+      nome: 'reconhecer_pessoas_por_telefone_sistema',
+      secdef: true,
+      exec_usuario: false,
+      exec_auth: false,
+      exec_sistema: true,
+      exec_publico: false,
+    })
+    expect(meta.rows[0]?.proconfig).toContain('search_path=""')
+
+    const momento = '2026-12-26T15:00:00.000Z'
+    for (const contexto of [
+      CENARIO_DEMO.donoA,
+      CENARIO_DEMO.equipeA,
+      CENARIO_DEMO.donoB,
+      CENARIO_DEMO.membroAmbosAtivoA,
+    ]) {
+      await esperarErroPg(
+        () =>
+          comTransacaoNoBanco(banco!.db, contexto, (tx) =>
+            tx.execute(sql`select * from privado.reconhecer_pessoas_por_telefone_sistema('+5521999990020', ${momento}::timestamptz)`),
+          ),
+        '42501',
+      )
+    }
+
+    // Sem espaço ativo, app_sistema recebe zero linhas.
+    const semEspaco = await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
+      tx.execute(sql`select * from privado.reconhecer_pessoas_por_telefone_sistema('+5521999990020', ${momento}::timestamptz)`),
+    )
+    expect(semEspaco.rows).toEqual([])
+
+    // No espaço A reconhece Clara (+5521999990010); no espaço B, o mesmo telefone devolve zero linhas.
+    const emA = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx.execute<{ pessoa_id: string }>(
+        sql`select pessoa_id::text as pessoa_id from privado.reconhecer_pessoas_por_telefone_sistema('+5521999990010', ${momento}::timestamptz)`,
+      ),
+    )
+    expect(emA.rows).toEqual([{ pessoa_id: DEMO_IDS.maeA }])
+
+    const emB = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoB, (tx) =>
+      tx.execute(sql`select * from privado.reconhecer_pessoas_por_telefone_sistema('+5521999990010', ${momento}::timestamptz)`),
+    )
+    expect(emB.rows).toEqual([])
+
+    // app_usuario (dono, equipe, rahz) nunca pode gravar nem apagar contatos_recebidos.
+    for (const contexto of [CENARIO_DEMO.donoA, CENARIO_DEMO.equipeA, CENARIO_DEMO.membroAmbosAtivoA]) {
+      await esperarErroPg(
+        () =>
+          comTransacaoNoBanco(banco!.db, contexto, (tx) =>
+            tx.execute(sql`
+              insert into public.contatos_recebidos (
+                id, espaco_id, canal, telefone, pessoa_id, tipo_reconhecido, recebido_em, ultima_mensagem_em, situacao
+              ) values (
+                ${gerarId()}::uuid, ${DEMO_IDS.espacoA}::uuid, 'whatsapp', '+5521999990999', null, 'desconhecido', now(), now(), 'pendente'
+              )
+            `),
+          ),
+        '42501',
+      )
+      await esperarErroPg(
+        () =>
+          comTransacaoNoBanco(banco!.db, contexto, (tx) =>
+            tx.execute(sql`delete from public.contatos_recebidos where id = ${DEMO_IDS.contatoRecebidoDesconhecidoA}::uuid`),
+          ),
+        '42501',
+      )
+    }
+
+    // app_sistema não pode DELETE nem TRUNCATE em contatos_recebidos.
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.execute(sql`delete from public.contatos_recebidos where id = ${DEMO_IDS.contatoRecebidoDesconhecidoA}::uuid`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+          tx.execute(sql`truncate table public.contatos_recebidos`),
+        ),
+      '42501',
+    )
   })
 })

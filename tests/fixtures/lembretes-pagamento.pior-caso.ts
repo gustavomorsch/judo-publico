@@ -18,6 +18,7 @@ function criarLembrete(parcial: Partial<MensagemDto> & { id: string }): Mensagem
     situacao: 'preparada',
     preparadaEm: '2026-12-17T09:00:00.000Z',
     enviadaEm: null,
+    falhaCodigo: null,
     linkWhatsApp: gerarLinkWhatsApp(telefone, textoFinal) ?? '',
     ...parcial,
   }

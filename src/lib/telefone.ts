@@ -1,5 +1,12 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js/min'
 
+// O WhatsApp entrega celular brasileiro com ou sem o nono dígito. Serve só para comparar: os dois lados passam por
+// aqui. Telefone fixo começa em 2 a 5 e não ganha dígito. A mesma regra existe no banco em privado.telefone_whatsapp.
+export function telefoneWhatsappCanonico(telefone: string): string {
+  const digitos = telefone.replace(/\D/g, '')
+  return `+${digitos.replace(/^55(\d{2})([6-9]\d{7})$/, (_tudo, ddd: string, numero: string) => `55${ddd}9${numero}`)}`
+}
+
 export function normalizarTelefoneE164(entrada: string): string | null {
   const limpo = entrada.trim()
   if (!limpo) return null

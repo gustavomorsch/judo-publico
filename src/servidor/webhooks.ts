@@ -12,6 +12,11 @@ import {
   type Tarefa,
 } from '../blocos/nucleo/index.ts'
 import {
+  registrarEcoRespostaWhatsapp,
+  registrarMensagemRecebidaWhatsapp,
+} from '../blocos/atendimento/index.ts'
+import { abrirJanelaWhatsapp, registrarSituacaoEnvioApi } from '../blocos/comunicacao/index.ts'
+import {
   criarOrigemWebhookPagamentoFalso,
   criarOrigemWebhookWhatsapp,
   NOME_ORIGEM_WEBHOOK_PAGAMENTO_FALSO,
@@ -163,7 +168,21 @@ export function criarOrigemWebhookTeste(
 export const ORIGENS_WEBHOOK_PADRAO: ReadonlyMap<string, DefinicaoOrigemWebhook> = new Map([
   ['teste', criarOrigemWebhookTeste()],
   [NOME_ORIGEM_WEBHOOK_PAGAMENTO_FALSO, criarOrigemWebhookPagamentoFalso()],
-  [NOME_ORIGEM_WEBHOOK_WHATSAPP, criarOrigemWebhookWhatsapp()],
+  [
+    NOME_ORIGEM_WEBHOOK_WHATSAPP,
+    criarOrigemWebhookWhatsapp({
+      aoReceberMensagem: async (dados) => {
+        if (dados.enviadaEm !== null) {
+          await abrirJanelaWhatsapp({ ...dados, enviadaEm: dados.enviadaEm })
+        }
+        await registrarMensagemRecebidaWhatsapp(dados)
+      },
+      aoReceberEco: async (dados) => {
+        await registrarEcoRespostaWhatsapp(dados)
+      },
+      aoMudarSituacao: registrarSituacaoEnvioApi,
+    }),
+  ],
 ])
 
 export function criarExecutoresWebhooks(

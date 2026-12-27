@@ -85,6 +85,8 @@ export const TIPOS_EVENTO_COBRANCA = {
   pendenciaProvedorConferida: 'dinheiro.pendencia_provedor_conferida',
   recebimentoDesfeito: 'dinheiro.recebimento_desfeito',
   cancelada: 'dinheiro.cobranca_cancelada',
+  saldoDispensado: 'dinheiro.saldo_dispensado',
+  saldoRetomado: 'dinheiro.saldo_retomado',
 } as const
 
 export const CHAVE_TRAVA_GERACAO_COBRANCAS = 'dinheiro.gerar_cobrancas'
@@ -118,6 +120,8 @@ export const COLUNAS_COBRANCA = {
   pendenciaProvedor: cobrancas.pendenciaProvedor,
   pendenciaProvedorEm: cobrancas.pendenciaProvedorEm,
   motivoCancelamento: cobrancas.motivoCancelamento,
+  desfechoDevolucao: cobrancas.desfechoDevolucao,
+  saldoDispensadoCentavos: cobrancas.saldoDispensadoCentavos,
   criadoEm: cobrancas.criadoEm,
   atualizadoEm: cobrancas.atualizadoEm,
 } as const
@@ -1172,6 +1176,14 @@ export async function desfazerRecebimentoNoBanco(
       status: 409,
       code: 'CONFLICT',
       message: 'Não é possível desfazer recebimento de uma cobrança cancelada.',
+    }
+  }
+  if (atual.desfechoDevolucao === 'devolvida') {
+    return {
+      ok: false,
+      status: 409,
+      code: 'CONFLICT',
+      message: 'Este valor já foi registrado como devolvido.',
     }
   }
 

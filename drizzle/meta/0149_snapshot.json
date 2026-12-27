@@ -1,6 +1,6 @@
 {
-  "id": "8321f599-a537-4aa1-bd25-16a4f624b2b8",
-  "prevId": "b4b4ba8c-7bfb-4119-ba3d-9c4a774eac01",
+  "id": "f07d9788-d2c7-4404-b1cb-32b64aec6c23",
+  "prevId": "4e3c65f9-b00e-400d-8ff4-566754b9a82c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6184,6 +6184,93 @@
       },
       "isRLSEnabled": false
     },
+    "public.janelas_whatsapp": {
+      "name": "janelas_whatsapp",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "espaco_id": {
+          "name": "espaco_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "telefone": {
+          "name": "telefone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "aberta_ate": {
+          "name": "aberta_ate",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "atualizado_em": {
+          "name": "atualizado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "janelas_whatsapp_espaco_id_espacos_id_fk": {
+          "name": "janelas_whatsapp_espaco_id_espacos_id_fk",
+          "tableFrom": "janelas_whatsapp",
+          "columnsFrom": [
+            "espaco_id"
+          ],
+          "tableTo": "espacos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "janelas_whatsapp_espaco_id_id_unique": {
+          "name": "janelas_whatsapp_espaco_id_id_unique",
+          "columns": [
+            "espaco_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        },
+        "janelas_whatsapp_espaco_telefone_unique": {
+          "name": "janelas_whatsapp_espaco_telefone_unique",
+          "columns": [
+            "espaco_id",
+            "telefone"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "janelas_whatsapp_telefone_valido": {
+          "name": "janelas_whatsapp_telefone_valido",
+          "value": "\"janelas_whatsapp\".\"telefone\" ~ '^\\+[0-9]{8,20}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.lancamentos": {
       "name": "lancamentos",
       "schema": "",
@@ -7386,6 +7473,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "tentativa_em": {
+          "name": "tentativa_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "falha_codigo": {
+          "name": "falha_codigo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resumo_externo": {
+          "name": "resumo_externo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "criado_em": {
           "name": "criado_em",
           "type": "timestamp with time zone",
@@ -7494,6 +7599,28 @@
           "with": {},
           "method": "btree",
           "concurrently": false
+        },
+        "mensagens_espaco_resumo_externo_idx": {
+          "name": "mensagens_espaco_resumo_externo_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "resumo_externo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"mensagens\".\"resumo_externo\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
@@ -7565,15 +7692,31 @@
         },
         "mensagens_canal_valido": {
           "name": "mensagens_canal_valido",
-          "value": "\"mensagens\".\"canal\" is not null and \"mensagens\".\"canal\" in ('whatsapp_assistido')"
+          "value": "\"mensagens\".\"canal\" is not null and \"mensagens\".\"canal\" in ('whatsapp_assistido', 'api')"
         },
         "mensagens_situacao_valida": {
           "name": "mensagens_situacao_valida",
-          "value": "\"mensagens\".\"situacao\" is not null and \"mensagens\".\"situacao\" in ('preparada', 'enviada', 'descartada')"
+          "value": "\"mensagens\".\"situacao\" is not null and \"mensagens\".\"situacao\" in ('preparada', 'enviada', 'descartada', 'na_fila', 'enviando', 'entregue', 'lida', 'falhou', 'sem_confirmacao')"
+        },
+        "mensagens_canal_coerente": {
+          "name": "mensagens_canal_coerente",
+          "value": "(\"mensagens\".\"canal\" = 'whatsapp_assistido' and \"mensagens\".\"situacao\" in ('preparada', 'enviada', 'descartada') and \"mensagens\".\"tentativa_em\" is null and \"mensagens\".\"falha_codigo\" is null and \"mensagens\".\"resumo_externo\" is null) or (\"mensagens\".\"canal\" = 'api' and \"mensagens\".\"situacao\" not in ('preparada', 'descartada'))"
+        },
+        "mensagens_tentativa_em_consistente": {
+          "name": "mensagens_tentativa_em_consistente",
+          "value": "\"mensagens\".\"canal\" <> 'api' or \"mensagens\".\"situacao\" = 'falhou' or (\"mensagens\".\"situacao\" = 'na_fila') = (\"mensagens\".\"tentativa_em\" is null)"
+        },
+        "mensagens_falha_codigo_valido": {
+          "name": "mensagens_falha_codigo_valido",
+          "value": "\"mensagens\".\"falha_codigo\" is null or (\"mensagens\".\"situacao\" in ('falhou', 'sem_confirmacao') and \"mensagens\".\"falha_codigo\" ~ '^[A-Z0-9_]{1,60}$')"
+        },
+        "mensagens_resumo_externo_valido": {
+          "name": "mensagens_resumo_externo_valido",
+          "value": "\"mensagens\".\"resumo_externo\" is null or \"mensagens\".\"resumo_externo\" ~ '^[0-9a-f]{64}$'"
         },
         "mensagens_enviada_em_consistente": {
           "name": "mensagens_enviada_em_consistente",
-          "value": "(\"mensagens\".\"situacao\" in ('preparada', 'descartada') and \"mensagens\".\"enviada_em\" is null) or (\"mensagens\".\"situacao\" = 'enviada' and \"mensagens\".\"enviada_em\" is not null)"
+          "value": "\"mensagens\".\"situacao\" = 'falhou' or (\"mensagens\".\"situacao\" in ('enviada', 'entregue', 'lida')) = (\"mensagens\".\"enviada_em\" is not null)"
         },
         "mensagens_chave_idempotencia_valida": {
           "name": "mensagens_chave_idempotencia_valida",
@@ -8433,350 +8576,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.oportunidades": {
-      "name": "oportunidades",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "espaco_id": {
-          "name": "espaco_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "etapa": {
-          "name": "etapa",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'novo'"
-        },
-        "responsavel_nome": {
-          "name": "responsavel_nome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "telefone": {
-          "name": "telefone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tipo_relacao": {
-          "name": "tipo_relacao",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "crianca_nome": {
-          "name": "crianca_nome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "crianca_idade": {
-          "name": "crianca_idade",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "origem": {
-          "name": "origem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "proxima_acao": {
-          "name": "proxima_acao",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "proxima_acao_em": {
-          "name": "proxima_acao_em",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "compromisso_id": {
-          "name": "compromisso_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pessoa_id": {
-          "name": "pessoa_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "responsavel_id": {
-          "name": "responsavel_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "criado_em": {
-          "name": "criado_em",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "atualizado_em": {
-          "name": "atualizado_em",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "oportunidades_aberta_unica_uidx": {
-          "name": "oportunidades_aberta_unica_uidx",
-          "columns": [
-            {
-              "expression": "espaco_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "telefone",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(coalesce(\"crianca_nome\", ''))",
-              "isExpression": true,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "where": "\"oportunidades\".\"etapa\" not in ('matriculado', 'perdido')",
-          "concurrently": false
-        },
-        "oportunidades_espaco_compromisso_idx": {
-          "name": "oportunidades_espaco_compromisso_idx",
-          "columns": [
-            {
-              "expression": "espaco_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "compromisso_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "oportunidades_espaco_pessoa_idx": {
-          "name": "oportunidades_espaco_pessoa_idx",
-          "columns": [
-            {
-              "expression": "espaco_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "pessoa_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "oportunidades_espaco_responsavel_idx": {
-          "name": "oportunidades_espaco_responsavel_idx",
-          "columns": [
-            {
-              "expression": "espaco_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "responsavel_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "oportunidades_espaco_etapa_criado_idx": {
-          "name": "oportunidades_espaco_etapa_criado_idx",
-          "columns": [
-            {
-              "expression": "espaco_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "etapa",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "criado_em",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "oportunidades_espaco_id_espacos_id_fk": {
-          "name": "oportunidades_espaco_id_espacos_id_fk",
-          "tableFrom": "oportunidades",
-          "columnsFrom": [
-            "espaco_id"
-          ],
-          "tableTo": "espacos",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        },
-        "oportunidades_espaco_compromisso_fk": {
-          "name": "oportunidades_espaco_compromisso_fk",
-          "tableFrom": "oportunidades",
-          "columnsFrom": [
-            "espaco_id",
-            "compromisso_id"
-          ],
-          "tableTo": "compromissos",
-          "columnsTo": [
-            "espaco_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
-        },
-        "oportunidades_espaco_pessoa_fk": {
-          "name": "oportunidades_espaco_pessoa_fk",
-          "tableFrom": "oportunidades",
-          "columnsFrom": [
-            "espaco_id",
-            "pessoa_id"
-          ],
-          "tableTo": "pessoas",
-          "columnsTo": [
-            "espaco_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        },
-        "oportunidades_espaco_responsavel_fk": {
-          "name": "oportunidades_espaco_responsavel_fk",
-          "tableFrom": "oportunidades",
-          "columnsFrom": [
-            "espaco_id",
-            "responsavel_id"
-          ],
-          "tableTo": "pessoas",
-          "columnsTo": [
-            "espaco_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "oportunidades_espaco_id_id_unique": {
-          "name": "oportunidades_espaco_id_id_unique",
-          "columns": [
-            "espaco_id",
-            "id"
-          ],
-          "nullsNotDistinct": false
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "oportunidades_etapa_valida": {
-          "name": "oportunidades_etapa_valida",
-          "value": "\"oportunidades\".\"etapa\" in ('novo', 'experimental_marcada', 'compareceu', 'nao_compareceu', 'matriculado', 'perdido')"
-        },
-        "oportunidades_responsavel_nome_valido": {
-          "name": "oportunidades_responsavel_nome_valido",
-          "value": "\"oportunidades\".\"responsavel_nome\" is null or (btrim(\"oportunidades\".\"responsavel_nome\") = \"oportunidades\".\"responsavel_nome\" and char_length(\"oportunidades\".\"responsavel_nome\") between 1 and 200)"
-        },
-        "oportunidades_crianca_nome_valido": {
-          "name": "oportunidades_crianca_nome_valido",
-          "value": "\"oportunidades\".\"crianca_nome\" is null or (btrim(\"oportunidades\".\"crianca_nome\") = \"oportunidades\".\"crianca_nome\" and char_length(\"oportunidades\".\"crianca_nome\") between 1 and 120)"
-        },
-        "oportunidades_telefone_e164": {
-          "name": "oportunidades_telefone_e164",
-          "value": "\"oportunidades\".\"telefone\" ~ '^\\+[1-9][0-9]{7,14}$'"
-        },
-        "oportunidades_tipo_relacao_valido": {
-          "name": "oportunidades_tipo_relacao_valido",
-          "value": "\"oportunidades\".\"tipo_relacao\" is null or \"oportunidades\".\"tipo_relacao\" in ('mae', 'pai', 'responsavel_legal', 'avo_f', 'avo_m', 'outro')"
-        },
-        "oportunidades_idade_valida": {
-          "name": "oportunidades_idade_valida",
-          "value": "\"oportunidades\".\"crianca_idade\" is null or \"oportunidades\".\"crianca_idade\" between 0 and 120"
-        },
-        "oportunidades_origem_valida": {
-          "name": "oportunidades_origem_valida",
-          "value": "btrim(\"oportunidades\".\"origem\") = \"oportunidades\".\"origem\" and char_length(\"oportunidades\".\"origem\") between 1 and 80"
-        },
-        "oportunidades_proxima_acao_valida": {
-          "name": "oportunidades_proxima_acao_valida",
-          "value": "\"oportunidades\".\"proxima_acao\" is null or \"oportunidades\".\"proxima_acao\" in ('marcar_experimental', 'perguntar_como_foi', 'remarcar')"
-        },
-        "oportunidades_proxima_acao_com_dia": {
-          "name": "oportunidades_proxima_acao_com_dia",
-          "value": "(\"oportunidades\".\"proxima_acao\" is null) = (\"oportunidades\".\"proxima_acao_em\" is null)"
-        },
-        "oportunidades_experimental_com_nome": {
-          "name": "oportunidades_experimental_com_nome",
-          "value": "\"oportunidades\".\"etapa\" not in ('experimental_marcada', 'compareceu', 'nao_compareceu') or \"oportunidades\".\"crianca_nome\" is not null"
-        },
-        "oportunidades_pessoas_so_no_fim": {
-          "name": "oportunidades_pessoas_so_no_fim",
-          "value": "(\"oportunidades\".\"etapa\" = 'matriculado') = (\"oportunidades\".\"pessoa_id\" is not null) and (\"oportunidades\".\"responsavel_id\" is null or \"oportunidades\".\"pessoa_id\" is not null)"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.organizacoes": {
@@ -9938,12 +9737,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "oportunidade_id": {
-          "name": "oportunidade_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "situacao": {
           "name": "situacao",
           "type": "text",
@@ -10030,28 +9823,6 @@
           "with": {},
           "method": "btree",
           "concurrently": false
-        },
-        "presencas_espaco_oportunidade_idx": {
-          "name": "presencas_espaco_oportunidade_idx",
-          "columns": [
-            {
-              "expression": "espaco_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "oportunidade_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "where": "\"presencas\".\"oportunidade_id\" is not null",
-          "concurrently": false
         }
       },
       "foreignKeys": {
@@ -10098,21 +9869,6 @@
           "onUpdate": "no action",
           "onDelete": "restrict"
         },
-        "presencas_espaco_oportunidade_fk": {
-          "name": "presencas_espaco_oportunidade_fk",
-          "tableFrom": "presencas",
-          "columnsFrom": [
-            "espaco_id",
-            "oportunidade_id"
-          ],
-          "tableTo": "oportunidades",
-          "columnsTo": [
-            "espaco_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
-        },
         "presencas_espaco_marcado_por_fk": {
           "name": "presencas_espaco_marcado_por_fk",
           "tableFrom": "presencas",
@@ -10152,11 +9908,7 @@
         },
         "presencas_visitante_ou_pessoa": {
           "name": "presencas_visitante_ou_pessoa",
-          "value": "((\"presencas\".\"situacao\" in ('visitante', 'experimental') or (\"presencas\".\"situacao\" = 'falta' and \"presencas\".\"oportunidade_id\" is not null)) and \"presencas\".\"pessoa_id\" is null and \"presencas\".\"nome_visitante\" is not null and btrim(\"presencas\".\"nome_visitante\") = \"presencas\".\"nome_visitante\" and char_length(\"presencas\".\"nome_visitante\") between 1 and 120) or (\"presencas\".\"situacao\" <> 'visitante' and \"presencas\".\"pessoa_id\" is not null and \"presencas\".\"nome_visitante\" is null)"
-        },
-        "presencas_oportunidade_valida": {
-          "name": "presencas_oportunidade_valida",
-          "value": "\"presencas\".\"oportunidade_id\" is null or (\"presencas\".\"situacao\" in ('experimental', 'falta') and \"presencas\".\"pessoa_id\" is null)"
+          "value": "(\"presencas\".\"situacao\" in ('visitante', 'experimental') and \"presencas\".\"pessoa_id\" is null and \"presencas\".\"nome_visitante\" is not null and btrim(\"presencas\".\"nome_visitante\") = \"presencas\".\"nome_visitante\" and char_length(\"presencas\".\"nome_visitante\") between 1 and 120) or (\"presencas\".\"situacao\" <> 'visitante' and \"presencas\".\"pessoa_id\" is not null and \"presencas\".\"nome_visitante\" is null)"
         }
       },
       "isRLSEnabled": false
