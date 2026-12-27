@@ -3,7 +3,7 @@
 - **Data:** 2026-12-26 (revisado em 2026-12-27)
 - **Card:** ATD.1 (`t_0f6b965c`), bloco `atendimento`
 - **Status:** Implementado localmente com correções da revisão independente e integrado ao AUT.4, aguardando nova revisão independente local. **Reserva no Hermes pendente** (sem acesso ao Hermes neste ambiente). **Conferência no celular real pendente.**
-- **Superfície sensível:** webhook (`messages` e `smb_message_echoes`), dados pessoais (telefone), migrations, RLS, função `SECURITY DEFINER` e LGPD
+- **Superfície sensível:** webhook (`messages` e `smb_message_echoes`), dados pessoais (telefone), migrations (`0151` e `0152`), RLS, função `SECURITY DEFINER` e LGPD
 - **Relacionadas:** COM.3 (conexão e webhook WhatsApp), COM.4 (envio pela API e janela de 24 horas), AUT.4, PES.2 (pessoas e relações), FUN.9 (webhooks), NUC.12 (LGPD). Fora deste card: lista de pendentes (ATD.4), resposta automática (ATD.3), funil (ATD.2), ligações (ATD.7) e guardar conversa.
 
 ## 1. Objetivo
@@ -71,7 +71,7 @@ A resposta lista os contatos ordenados da última mensagem mais recente para a m
 
 ## 6. Como refazer as migrations se outra entrar antes
 
-As migrations deste card foram geradas como `0151_contatos_recebidos.sql` e `0152_rls_atendimento_atd1.sql` após a integração com o AUT.4 (`0150`). Se outra migration entrar antes deste PR, repetir o procedimento. **Sempre gerar de novo, nunca só renomear:** o campo `when` no `drizzle/meta/_journal.json` precisa ser estritamente maior que o da última migration já integrada, senão o Drizzle pula a migration em bancos já existentes sem acusar erro.
+As migrations deste card foram geradas como `0151_contatos_recebidos.sql` (`when: 1798342769202`) e `0152_rls_atendimento_atd1.sql` (`when: 1798342772071`) após a integração com o AUT.4 (`0150_aprovacao_receitas.sql`, `when: 1798338385147`, SHA `bd722cc27148b2921f841d8104ab1eaa6f53a2d3`). Se outra migration entrar antes deste PR, repetir o procedimento. **Sempre gerar de novo, nunca só renomear:** o campo `when` no `drizzle/meta/_journal.json` precisa ser estritamente maior que o da última migration já integrada, senão o Drizzle pula a migration em bancos já existentes sem acusar erro.
 
 Com `SHA` igual ao commit desta branch e `BASE` igual ao commit que entrou antes:
 

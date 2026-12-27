@@ -58,3 +58,6 @@ export { criarRotasReceitas } from './rotas-receitas.ts'
 export { ajustarReceitaPacoteNoBanco, listarReceitasPacoteNoBanco } from './receitas-pacote.ts'
 export { criarRotasRegistroAutomacoes } from './rotas-registro.ts'
 export { listarRegistroNoBanco, resumoDoPeriodo, resumoDoPeriodoNoBanco } from './registro.ts'
+
+export { criarRotasAprovacoes } from './rotas-aprovacoes.ts'
+export { ENCAIXES_AUTOMACOES } from './encaixes.ts'

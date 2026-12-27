@@ -1,5 +1,5 @@
 {
-  "id": "4821c06e-5600-4c07-a260-093c0073c384",
+  "id": "32cd7d39-bd2b-4835-a45d-af77869154ca",
   "prevId": "f07d9788-d2c7-4404-b1cb-32b64aec6c23",
   "version": "7",
   "dialect": "postgresql",
@@ -3963,290 +3963,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.contatos_recebidos": {
-      "name": "contatos_recebidos",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "espaco_id": {
-          "name": "espaco_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "canal": {
-          "name": "canal",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'whatsapp'"
-        },
-        "telefone": {
-          "name": "telefone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pessoa_id": {
-          "name": "pessoa_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tipo_reconhecido": {
-          "name": "tipo_reconhecido",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recebido_em": {
-          "name": "recebido_em",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ultima_mensagem_em": {
-          "name": "ultima_mensagem_em",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "respondido_auto_em": {
-          "name": "respondido_auto_em",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "respondido_humano_em": {
-          "name": "respondido_humano_em",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "situacao": {
-          "name": "situacao",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pendente'"
-        },
-        "criado_em": {
-          "name": "criado_em",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "atualizado_em": {
-          "name": "atualizado_em",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "contatos_recebidos_espaco_telefone_ultima_idx": {
-          "name": "contatos_recebidos_espaco_telefone_ultima_idx",
-          "columns": [
-            {
-              "expression": "espaco_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "canal",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "telefone",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ultima_mensagem_em",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "first"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "first"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "contatos_recebidos_espaco_ultima_idx": {
-          "name": "contatos_recebidos_espaco_ultima_idx",
-          "columns": [
-            {
-              "expression": "espaco_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ultima_mensagem_em",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "first"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "first"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "contatos_recebidos_espaco_situacao_idx": {
-          "name": "contatos_recebidos_espaco_situacao_idx",
-          "columns": [
-            {
-              "expression": "espaco_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "situacao",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ultima_mensagem_em",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "first"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "first"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "contatos_recebidos_espaco_pessoa_idx": {
-          "name": "contatos_recebidos_espaco_pessoa_idx",
-          "columns": [
-            {
-              "expression": "espaco_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "pessoa_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"contatos_recebidos\".\"pessoa_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "contatos_recebidos_espaco_id_espacos_id_fk": {
-          "name": "contatos_recebidos_espaco_id_espacos_id_fk",
-          "tableFrom": "contatos_recebidos",
-          "tableTo": "espacos",
-          "columnsFrom": [
-            "espaco_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "contatos_recebidos_espaco_pessoa_fk": {
-          "name": "contatos_recebidos_espaco_pessoa_fk",
-          "tableFrom": "contatos_recebidos",
-          "tableTo": "pessoas",
-          "columnsFrom": [
-            "espaco_id",
-            "pessoa_id"
-          ],
-          "columnsTo": [
-            "espaco_id",
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "contatos_recebidos_espaco_id_id_unique": {
-          "name": "contatos_recebidos_espaco_id_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "espaco_id",
-            "id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "contatos_recebidos_canal_valido": {
-          "name": "contatos_recebidos_canal_valido",
-          "value": "\"contatos_recebidos\".\"canal\" is not null and \"contatos_recebidos\".\"canal\" in ('whatsapp')"
-        },
-        "contatos_recebidos_telefone_valido": {
-          "name": "contatos_recebidos_telefone_valido",
-          "value": "\"contatos_recebidos\".\"telefone\" ~ '^\\+[0-9]{8,20}$'"
-        },
-        "contatos_recebidos_tipo_valido": {
-          "name": "contatos_recebidos_tipo_valido",
-          "value": "\"contatos_recebidos\".\"tipo_reconhecido\" is not null and \"contatos_recebidos\".\"tipo_reconhecido\" in ('cliente', 'contato_relacionado', 'ex_cliente', 'cadastro', 'desconhecido')"
-        },
-        "contatos_recebidos_pessoa_coerente": {
-          "name": "contatos_recebidos_pessoa_coerente",
-          "value": "(\"contatos_recebidos\".\"tipo_reconhecido\" = 'desconhecido') = (\"contatos_recebidos\".\"pessoa_id\" is null)"
-        },
-        "contatos_recebidos_mensagens_ordem": {
-          "name": "contatos_recebidos_mensagens_ordem",
-          "value": "\"contatos_recebidos\".\"ultima_mensagem_em\" >= \"contatos_recebidos\".\"recebido_em\""
-        },
-        "contatos_recebidos_situacao_valida": {
-          "name": "contatos_recebidos_situacao_valida",
-          "value": "\"contatos_recebidos\".\"situacao\" is not null and \"contatos_recebidos\".\"situacao\" in ('pendente', 'respondido')"
-        },
-        "contatos_recebidos_situacao_coerente": {
-          "name": "contatos_recebidos_situacao_coerente",
-          "value": "(\"contatos_recebidos\".\"situacao\" = 'respondido' and \"contatos_recebidos\".\"respondido_humano_em\" is not null and \"contatos_recebidos\".\"respondido_humano_em\" >= \"contatos_recebidos\".\"ultima_mensagem_em\") or (\"contatos_recebidos\".\"situacao\" = 'pendente' and (\"contatos_recebidos\".\"respondido_humano_em\" is null or \"contatos_recebidos\".\"respondido_humano_em\" < \"contatos_recebidos\".\"ultima_mensagem_em\"))"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.contratos_equipe": {
       "name": "contratos_equipe",
       "schema": "",
@@ -5677,6 +5393,24 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
+        "aguardando_desde": {
+          "name": "aguardando_desde",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "aprovacao_id": {
+          "name": "aprovacao_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previa_aprovada": {
+          "name": "previa_aprovada",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "concluida_em": {
           "name": "concluida_em",
           "type": "timestamp with time zone",
@@ -5746,6 +5480,34 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "execucoes_aprovacao_idx": {
+          "name": "execucoes_aprovacao_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "aguardando_desde",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"execucoes\".\"situacao\" = 'aguardando_aprovacao'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -5787,6 +5549,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "execucoes_previa_aprovada_valida": {
+          "name": "execucoes_previa_aprovada_valida",
+          "value": "\"execucoes\".\"previa_aprovada\" is null or \"execucoes\".\"previa_aprovada\" ~ '^[0-9a-f]{64}$'"
+        },
         "execucoes_gatilho_tipo_valido": {
           "name": "execucoes_gatilho_tipo_valido",
           "value": "char_length(\"execucoes\".\"gatilho_tipo\") <= 120 and \"execucoes\".\"gatilho_tipo\" ~ '^[a-z][a-z0-9_.]*$'"

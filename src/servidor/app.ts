@@ -33,6 +33,7 @@ import { criarRotasAtendimento } from '../blocos/atendimento/index.ts'
 import {
   criarRotasAutomacoes,
   criarRotasReceitas,
+  criarRotasAprovacoes,
   criarRotasRegistroAutomacoes,
   criarRotasDemoAutomacoes,
   criarRotasRahzRotinas,
@@ -2333,6 +2334,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       agora,
     }),
   )
+  app.route('/api/automacoes', criarRotasAprovacoes({ executarTransacao, executarTransacaoLeitura }))
   app.route('/api/automacoes', criarRotasReceitas({ executarTransacao }))
   app.route('/api/automacoes', criarRotasRegistroAutomacoes({ executarTransacao: executarTransacaoLeitura, agora }))
   app.route(
