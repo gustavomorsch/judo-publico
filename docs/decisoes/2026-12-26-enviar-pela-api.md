@@ -3,7 +3,7 @@
 - **Data:** 2026-12-26
 - **Card:** COM.4 (`t_d45cb140`), bloco `comunicacao`
 - **Status:** Implementado localmente, aguardando revisão independente local. **Conferência no celular pendente.**
-- **Superfície sensível:** chamada externa, webhook, RLS, LGPD, agendador e migrations `0145` e `0146`
+- **Superfície sensível:** chamada externa, webhook, RLS, LGPD, agendador e migrations `0148` e `0149`
 - **Relacionadas:** COM.2 (mensagens), COM.3 (conexão), FUN.8 (tarefas), FUN.9 (webhooks). Fora deste card: COM.5 (modelos), COM.6 (automações pela API), COM.7, ATD.1 (conversas), imagem e documento.
 
 ## 1. Objetivo
@@ -35,7 +35,7 @@ Para isso o agendador ganhou um recurso: o executor de uma tarefa pode devolver 
 
 Contam como incerteza: sem resposta, HTTP 408, todo HTTP 5xx (com qualquer código no corpo), resposta sem identificador e os códigos 1, 2, 131000 e 131016. Os outros códigos são recusa.
 
-Ao gravar a tentativa, o executor zera o contador de falhas da própria tarefa, na mesma transação. Sem isso, uma queda na quarta tentativa faria a tarefa desistir direto no banco, e a mensagem ficaria presa em `enviando`. O caminho comum do agendador não mudou.
+Ao gravar a tentativa, o executor zera o contador de falhas da própria tarefa, na mesma transação. Sem isso, uma queda na quarta tentativa faria a tarefa desistir direto no banco, e a mensagem ficaria presa em `enviando`. O caminho comum do agendador não mudou. Com este card, duas áreas alteram `tarefas` direto: `integracoes`, no envio de teste do COM.3, e `comunicacao`, aqui. Uma função do núcleo para isso pode vir em outro card.
 
 ## 4. Decisões técnicas
 
@@ -50,7 +50,7 @@ Ao gravar a tentativa, o executor zera o contador de falhas da própria tarefa, 
 - **Texto livre usa `texto_livre` em `modelo_chave`.** A coluna continua obrigatória, e o tipo usado por AUT.4 e REP.4 não muda.
 - **RLS:** `app_usuario` só grava mensagem do envio assistido, então nem o dono forja uma mensagem da API ou muda a situação dela. `app_sistema` altera cinco colunas de andamento, e só nas mensagens da API. `janelas_whatsapp` é gravada só por `app_sistema` e lida por dono e Rahz.
 - **`comunicacao` e `integracoes` não se importam**, porque isso fecharia um ciclo por `dinheiro`. Quem liga os dois é `src/servidor`: entrega a `comunicacao` a função que abre o envio e liga os avisos aos ouvintes dela. O token não sai de `integracoes`. O contrato comum está em `src/lib/whatsapp.ts`.
-- **LGPD:** as três funções foram copiadas da `0142`, a versão mais recente, com `janelas_whatsapp` na prévia, no resumo e na exclusão. A exportação traz a janela e o código da falha.
+- **LGPD:** as três funções partem da versão mais recente de cada uma (`fixar_pedido_titular` da `0142`, `previa_titular` e `apagar_dados_titular_bloco` da `0147`, do DIN.18), com `janelas_whatsapp` na prévia, no resumo e na exclusão. A exportação traz a janela e o código da falha.
 
 ## 5. Critérios de aceite
 
@@ -71,7 +71,7 @@ Ao gravar a tentativa, o executor zera o contador de falhas da própria tarefa, 
 - **A rodada do agendador é sequencial.** Com a Meta parada, 50 mensagens esperando 10 segundos cada seguram as outras tarefas por até 8 min 20 s. COM.6 e COM.7 precisam rever o ritmo antes de enviar em volume.
 - `privado.avisos_recebidos` continua fora da exportação e da exclusão do titular (decisão 11 do COM.3).
 - Baixar uma cobrança descarta o lembrete assistido ainda não enviado, mas não uma mensagem da API na fila. Hoje nenhum fluxo gera essa situação: o COM.6 precisa tratar.
-- Depois de uma queda no meio do envio, a mensagem só continuaria em "Enviando" se a gravação de "Sem confirmação" falhasse quatro vezes seguidas.
+- Depois de uma queda no meio do envio, a mensagem só continuaria em "Enviando" se a gravação de "Sem confirmação" falhasse três vezes seguidas.
 - Se a própria tarefa desistir por erro do banco antes da tentativa, a mensagem fica como "Na fila". Aparece no resumo diário de falhas.
 
 ## 7. Como testar na versão de teste
@@ -94,17 +94,17 @@ A mensagem sai de verdade para o telefone do cadastro.
 
 ## 8. Como renumerar as migrations se a `main` andar
 
-**A renumeração deste card é certa.** Ordem combinada com o revisor: DIN.18 (`0146` e `0147`), AUT.4 (`0148`) e COM.4 (`0149` e `0150`).
+Já foi feito uma vez: elas nasceram `0145` e `0146` e passaram a `0148` e `0149`, para entrar depois do REP.4 (`0145`) e do DIN.18 (`0146` e `0147`). O AUT.4 vem depois deste card. Se outra migration entrar antes, repetir.
 
-**Risco de perda silenciosa na LGPD.** A `0146` deste card substitui inteiras três funções: `fixar_pedido_titular`, `previa_titular` e `apagar_dados_titular_bloco`. A migration de RLS do DIN.18 refaz as duas últimas, com os trechos de `inscricao_evento`. Se as funções deste card forem copiadas como estão, esses trechos somem sem erro nenhum na migration.
+**Risco de perda silenciosa na LGPD.** A `0149` substitui inteiras três funções: `fixar_pedido_titular`, `previa_titular` e `apagar_dados_titular_bloco`. Se outro card mexer nelas antes, copiar daqui apaga o que ele incluiu, sem erro nenhum na migration. O mesmo vale para o AUT.4 ou qualquer card seguinte: partir da `0149`, não de uma versão anterior.
 
-Na hora de renumerar, com `SHA` igual ao commit desta branch:
+Com `SHA` igual ao commit desta branch e `BASE` igual ao commit que entrou antes:
 
-1. Trazer a `main` nova. **Os snapshots deste card (`0145_snapshot.json` e `0146_snapshot.json`) têm o mesmo nome dos da `main`: não apagar esses arquivos.** Trocar a pasta inteira pela versão da `main`, com `git checkout origin/main -- drizzle/meta`, o que repõe o journal e todos os snapshots dela. Depois apagar só `drizzle/0145_envio_pela_api.sql` e `drizzle/0146_rls_envio_pela_api_com4.sql`. Ao fim, `git diff origin/main -- drizzle` não pode mostrar nada.
+1. Trazer `BASE`. **Os snapshots deste card podem ter o mesmo nome dos dela: não apagar por nome.** Trocar a pasta inteira, com `git checkout BASE -- drizzle/meta`, o que repõe o journal e todos os snapshots. Se sobrar snapshot deste card com número que `BASE` não tem, apagar só esse. Depois apagar `drizzle/0148_envio_pela_api.sql` e `drizzle/0149_rls_envio_pela_api_com4.sql`. Ao fim, `git diff BASE -- drizzle` não pode mostrar nada.
 2. `pnpm db:gerar --name envio_pela_api` recria a primeira a partir dos `esquema.ts`. **Sempre gerar de novo, nunca só renomear:** a data (`when`) das duas migrations no journal precisa ser maior que a da última já integrada. Num banco que já existe, o Drizzle pula sem erro a migration com data anterior, e os testes não pegam isso porque partem do zero. Conferir as datas no journal depois do passo 3.
-3. `pnpm exec drizzle-kit generate --custom --name rls_envio_pela_api_com4` e copiar de `git show SHA:drizzle/0146_rls_envio_pela_api_com4.sql` **tudo, menos as três funções de LGPD**.
-4. Refazer as três funções a partir da versão mais recente de cada uma na `main` daquele momento, já com o DIN.18, e acrescentar só os trechos deste card: `'janelas_whatsapp'` na lista de `fixar_pedido_titular`, a contagem em `previa_titular` e o `DELETE` em `apagar_dados_titular_bloco`. Conferir com um diff contra a versão da `main`: só esses três acréscimos podem aparecer.
-5. Atualizar o número do snapshot em `tests/banco/esquema.test.ts` e o total em `tests/banco/checar-tabelas.test.ts`.
+3. `pnpm exec drizzle-kit generate --custom --name rls_envio_pela_api_com4` e copiar de `git show SHA:drizzle/0149_rls_envio_pela_api_com4.sql` **tudo, menos as três funções de LGPD**.
+4. Refazer as três funções a partir da versão mais recente de cada uma e acrescentar só os trechos deste card: `'janelas_whatsapp'` na lista de `fixar_pedido_titular`, a contagem em `previa_titular` e o `DELETE` em `apagar_dados_titular_bloco`. Conferir com um diff: só esses três acréscimos podem aparecer.
+5. Atualizar o número do snapshot em `tests/banco/esquema.test.ts` e, se `BASE` criou tabela, o total em `tests/banco/checar-tabelas.test.ts`.
 6. Rodar `envio-api.test.ts`, `src/servidor/dados-titular.test.ts` e os testes de LGPD do DIN.18.
 
 ## 9. Verificação
@@ -129,4 +129,4 @@ Depois das correções da revisão:
 | Testes dirigidos: comunicação, integrações, agendador, webhooks, Worker, login, autorização, LGPD e ciclos | 174 de 174 |
 | `pnpm test:isolamento --maxWorkers=3` | 126 de 126. Com o paralelismo padrão, dois testes passaram dos 15 segundos nas duas vezes; sozinhos, passam com folga |
 
-A suíte completa, o build e o e2e rodam de novo uma vez só, depois da integração.
+Depois da integração com o REP.4 e o DIN.18, a bateria completa roda no commit final. O resultado fica no repasse ao revisor, ligado ao SHA.
