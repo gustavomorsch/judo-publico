@@ -688,7 +688,7 @@ describe('checklist de implantação (NUC.7)', () => {
         encaixes: ENCAIXES_PRODUCAO,
       })
     })
-    expect(consultasSelectDono).toBe(3) // Inclui a leitura de compromissos do dia, vazia nesta fixture.
+    expect(consultasSelectDono).toBe(4) // Inclui as leituras de compromissos do dia e de interessados a perguntar (VND.1), vazias nesta fixture.
 
     // 2. Medição no Hoje para equipe: 0 execuções do checklist, 1 consulta do cartão instalar_app.
     let consultasHojeEquipe = 0
@@ -779,7 +779,7 @@ describe('checklist de implantação (NUC.7)', () => {
       })
       expect(resposta.cartoes.map((c) => c.id)).toEqual(['nucleo.implantacao'])
     })
-    expect(consultasHojeRahz).toBe(2) // Inclui a leitura de compromissos do dia.
+    expect(consultasHojeRahz).toBe(3) // Inclui as leituras de compromissos do dia e de interessados a perguntar (VND.1).
 
     // 3. Medição direta de avaliarImplantacao (tela /implantacao): exatamente 1 SQL SELECT.
     let consultasTela = 0

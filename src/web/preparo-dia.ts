@@ -2,6 +2,7 @@ import type { PreparoDia } from '@/lib/preparo-dia'
 import { AVISO_BAIXAR_DIA } from '@/lib/preparo-dia'
 import {
   ehSituacaoVisitantePresenca,
+  type ExperimentalListaPresencaDto,
   type ListaPresencaCompromissoDto,
   type VisitanteListaPresencaDto,
 } from '@/lib/presencas'
@@ -28,11 +29,25 @@ export async function listaLocal(espacoId: string, compromissoId: string): Promi
   const visitantes = new Map<string, VisitanteListaPresencaDto>(
     (lista.visitantes ?? []).map((v) => [v.id, { ...v, pessoaId: null }]),
   )
+  const experimentais = new Map<string, ExperimentalListaPresencaDto>(
+    (lista.experimentais ?? []).map((e) => [e.oportunidadeId, e]),
+  )
   // Reabrir offline mantém as escolhas e visitantes enfileirados, inclusive após fechar o app.
   for (const item of itens) {
     if (item.espacoId !== espacoId || item.tipo !== 'presenca' || item.dados.compromissoId !== compromissoId || item.situacao !== 'pendente') continue
     const d = item.dados
-    if (typeof d.pessoaId === 'string' && typeof d.marcadoEm === 'string') {
+    if (typeof d.oportunidadeId === 'string') {
+      // Experimental marcada (VND.1): a marcação da fila vale sobre a baixada, sem virar outro visitante.
+      const anterior = experimentais.get(d.oportunidadeId)
+      if (typeof d.marcadoEm === 'string' && (!anterior?.marcadoEm || d.marcadoEm > anterior.marcadoEm)) {
+        experimentais.set(d.oportunidadeId, {
+          oportunidadeId: d.oportunidadeId,
+          nome: anterior?.nome ?? String(d.nomeVisitante),
+          veio: d.situacao === 'experimental',
+          marcadoEm: d.marcadoEm,
+        })
+      }
+    } else if (typeof d.pessoaId === 'string' && typeof d.marcadoEm === 'string') {
       const anterior = registros.get(d.pessoaId)
       if (!anterior || d.marcadoEm > anterior.marcadoEm) registros.set(d.pessoaId, { pessoaId: d.pessoaId, situacao: d.situacao as 'presente' | 'falta' | 'falta_justificada', marcadoEm: d.marcadoEm })
     } else if (
@@ -52,10 +67,13 @@ export async function listaLocal(espacoId: string, compromissoId: string): Promi
   }
   return {
     compromisso: lista.compromisso, hojeLocal: dia.dia, aulaFutura: false, prazoEquipeEncerrado: false,
-    jaRegistrada: registros.size > 0 || visitantes.size > 0, padraoSituacao: lista.padraoSituacao,
+    jaRegistrada:
+      registros.size > 0 || visitantes.size > 0 || [...experimentais.values()].some((e) => e.marcadoEm !== null),
+    padraoSituacao: lista.padraoSituacao,
     pessoas: lista.pessoas.map(p => ({ ...p, situacaoAtual: registros.get(p.pessoaId)?.situacao ?? null, marcadoEm: registros.get(p.pessoaId)?.marcadoEm ?? null })),
     visitantes: [...visitantes.values()].sort(
       (a, b) => a.marcadoEm.localeCompare(b.marcadoEm) || a.id.localeCompare(b.id),
     ),
+    experimentais: [...experimentais.values()],
   }
 }

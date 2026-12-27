@@ -57,6 +57,10 @@ export async function prepararDia(executar: ExecutorTransacaoPresenca, contexto:
             order by pa.marcado_em, pa.id)
             from public.presenca_atual pa where pa.espaco_id = c.espaco_id and pa.compromisso_id = c.id
               and pa.nome_visitante is not null
+              and not exists (
+                select 1 from privado.experimentais_dos_compromissos(array[c.id]) ex
+                where ex.oportunidade_id = pa.oportunidade_id
+              )
               and (
                 pa.pessoa_id is null
                 or not exists (
@@ -67,7 +71,16 @@ export async function prepararDia(executar: ExecutorTransacaoPresenca, contexto:
                     and v.inicio_em <= c.dia
                     and (v.fim_em is null or v.fim_em > c.dia)
                 )
-              )), '[]'::jsonb)
+              )), '[]'::jsonb),
+          'experimentais', coalesce((
+            select jsonb_agg(jsonb_build_object(
+              'oportunidadeId', ex.oportunidade_id::text,
+              'nome', ex.nome,
+              'veio', ex.situacao = 'experimental',
+              'marcadoEm', to_char(ex.marcado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+            ) order by lower(ex.nome), ex.oportunidade_id)
+            from privado.experimentais_dos_compromissos(array[c.id]) ex
+          ), '[]'::jsonb)
         ) order by c.hora_inicio, c.id) from compromissos_dia c), '[]'::jsonb) as listas
       from espaco e
     `)

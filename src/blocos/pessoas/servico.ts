@@ -64,11 +64,20 @@ export type FuncaoVincularPresencaCadastro = (
     }
 >
 
+// Interessado que virou cadastro (VND.1). Com `pessoas` nulo, só trava e confere, antes de criar qualquer pessoa.
+export type FuncaoLigarOportunidadeCadastro = (
+  tx: TransacaoNodePg,
+  contexto: ContextoSessao,
+  oportunidadeId: string,
+  pessoas: { pessoaId: string; responsavelId: string } | null,
+) => ReturnType<FuncaoVincularPresencaCadastro>
+
 export interface OpcoesServicoPessoas {
   pacoteId?: string
   fuso?: string
   agora?: () => Date
   aoVincularPresenca?: FuncaoVincularPresencaCadastro
+  aoLigarOportunidade?: FuncaoLigarOportunidadeCadastro
 }
 
 export type ResultadoServicoPessoas<T> =

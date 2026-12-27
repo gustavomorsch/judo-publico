@@ -71,6 +71,15 @@ export async function cadastrarCliente(
 
   try {
     return await executar(contexto, async (tx): Promise<ResultadoServicoPessoas<CadastroRapidoDto>> => {
+      // Quando veio de um interessado (VND.1), trava e confere antes: um pedido repetido para aqui, sem criar ninguém.
+      const ligarOportunidade = async (pessoas: { pessoaId: string; responsavelId: string } | null) => {
+        if (!dados.oportunidadeId) return
+        if (!opcoes.aoLigarOportunidade) throw new Error('LIGACAO_OPORTUNIDADE_AUSENTE')
+        const ligacao = await opcoes.aoLigarOportunidade(tx, contexto, dados.oportunidadeId, pessoas)
+        if (!ligacao.ok) recusar(ligacao)
+      }
+      await ligarOportunidade(null)
+
       // 1. Responsável: já cadastrado (pelo id) ou novo (recusa telefone que já existe no espaço).
       let responsavelId: string
       let responsavelNome: string
@@ -187,6 +196,7 @@ export async function cadastrarCliente(
         )
         if (!ligacao.ok) recusar(ligacao)
       }
+      await ligarOportunidade({ pessoaId: crianca.dados.id, responsavelId })
 
       return {
         ok: true,
@@ -196,6 +206,7 @@ export async function cadastrarCliente(
           vinculo: abertura.dados.vinculo,
           avisoCapacidade: abertura.dados.avisoCapacidade,
           ...(dados.presencaId ? { presencaLigadaId: dados.presencaId } : {}),
+          ...(dados.oportunidadeId ? { oportunidadeId: dados.oportunidadeId } : {}),
         },
       }
     })

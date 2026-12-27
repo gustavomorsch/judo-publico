@@ -479,6 +479,7 @@ export const esquemaCadastroRapido = z
     veioDe: esquemaVeioDeOpcional,
     camposExtras: esquemaCamposExtrasBrutoOpcional,
     presencaId: z.string().trim().regex(PADRAO_UUID, 'Identificador de presença inválido.').optional(),
+    oportunidadeId: z.string().trim().regex(PADRAO_UUID, 'Identificador de interessado inválido.').optional(),
     responsavel: z.union([
       z
         .object({

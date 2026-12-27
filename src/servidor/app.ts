@@ -78,6 +78,7 @@ import {
   registrarAvaliacaoPorApelido,
   registrarCliqueGooglePorToken,
 } from '../blocos/reputacao/index.ts'
+import { criarRotasVendas, ligarOportunidadeAoCadastroNaTransacao } from '../blocos/vendas/index.ts'
 import { criarRotasDemoEventos, criarRotasEventos, OUVINTE_COBRANCA_EVENTOS } from '../blocos/eventos/index.ts'
 import { criarRotasNiveis, FILTROS_LISTA_PESSOAS_NIVEIS } from '../blocos/niveis/index.ts'
 import {
@@ -2226,6 +2227,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       executarTransacaoLeitura,
       filtrosExternos: FILTROS_LISTA_PESSOAS_NIVEIS,
       aoVincularPresenca: ligarPresencaVisitanteNaTransacao,
+      aoLigarOportunidade: ligarOportunidadeAoCadastroNaTransacao,
       agora,
     }),
   )
@@ -2300,6 +2302,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   )
   app.route('/api/eventos', criarRotasEventos({ executarTransacao, agora }))
   app.route('/api/atendimento', criarRotasAtendimento({ executarTransacaoLeitura, agora }))
+  app.route('/api/interessados', criarRotasVendas({ executarTransacao, agora }))
   app.route('/api/demo/eventos', criarRotasDemoEventos({ executarTransacao, agora }))
   app.route(
     '/api/indicadores',

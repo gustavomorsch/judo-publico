@@ -565,4 +565,22 @@ describe('TelaChamada (/compromissos/:id/chamada, PRE.2)', () => {
     const itensRestantes = await obterArmazenamentoFila().listarTodosItens()
     expect(JSON.stringify(itensRestantes)).not.toContain('Texto que será recusado e limpo.')
   })
+
+  it('VND.1: a experimental marcada aparece na lista; tocar marca que veio e o envio leva o interessado', async () => {
+    const lucas = { oportunidadeId: '019a0000-0000-7000-8000-000000002901', nome: 'Lucas', veio: null, marcadoEm: null }
+    const bia = { oportunidadeId: '019a0000-0000-7000-8000-000000002902', nome: 'Bia', veio: null, marcadoEm: null }
+    const { lotesEnviados } = montarApp({
+      responderLista: () => new Response(JSON.stringify(listaBase({ pessoas: [], experimentais: [bia, lucas] })), { status: 200 }),
+    })
+    const linha = await screen.findByRole('button', { name: /^Lucas, Experimental: não veio/ })
+    expect(linha).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(linha)
+    expect(screen.getByRole('button', { name: /^Lucas, Experimental: veio/ })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar chamada' }))
+    await waitFor(() => expect(lotesEnviados).toHaveLength(1))
+    expect(lotesEnviados[0]!.itens.map((i) => i.dados)).toEqual([
+      expect.objectContaining({ oportunidadeId: bia.oportunidadeId, pessoaId: null, situacao: 'falta' }),
+      expect.objectContaining({ oportunidadeId: lucas.oportunidadeId, pessoaId: null, situacao: 'experimental' }),
+    ])
+  })
 })

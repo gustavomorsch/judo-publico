@@ -47,6 +47,6 @@ export const ROTULOS_CONTAGENS_TITULAR: Record<string, string> = {
   riscos: 'Sinais de afastamento', riscos_financeiros: 'Sinais de atraso de pagamento',
   respostas_saida: 'Respostas de pesquisa de saída',
   pedidos_avaliacao: 'Pedidos de avaliação', avaliacoes: 'Avaliações',
-  inscricoes: 'Inscrições em eventos',
+  inscricoes: 'Inscrições em eventos', oportunidades: 'Registros de interessado',
   eventos: 'Eventos a anonimizar', links: 'Links pessoais', linhas_importacao: 'Linhas em prévias de importação',
 }

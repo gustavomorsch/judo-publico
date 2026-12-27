@@ -185,6 +185,7 @@ describe('motor de encaixes da tela Hoje com transação somente leitura e savep
       'presenca.completar_cadastro',
       'presenca.sem_registro',
       'retencao.risco_afastamento',
+      'vendas.perguntar_como_foi',
     ])
     expect(resposta).toMatchObject({
       data: '2026-11-28',

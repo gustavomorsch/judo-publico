@@ -129,6 +129,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       'metas',
       'niveis',
       'observacoes',
+      'oportunidades',
       'organizacoes',
       'pagamentos',
       'pedidos_avaliacao',

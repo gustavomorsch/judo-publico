@@ -20,6 +20,7 @@ export interface CadastroRapidoDto {
   vinculo: VinculoComContextoDto
   avisoCapacidade: AvisoCapacidadeVinculo
   presencaLigadaId?: string
+  oportunidadeId?: string
 }
 
 // Idade em anos completos numa data local (AAAA-MM-DD), para ordenar os grupos compatíveis primeiro.

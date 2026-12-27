@@ -1,5 +1,6 @@
 import type {
   CompromissoPresencaDto,
+  ExperimentalListaPresencaDto,
   NivelPresencaDto,
   SituacaoCicloPresenca,
   SituacaoPresenca,
@@ -24,6 +25,7 @@ export interface ListaDia {
   pessoas: PessoaDia[]
   registros: { pessoaId: string; situacao: SituacaoPresenca; marcadoEm: string }[]
   visitantes?: VisitanteDia[]
+  experimentais?: ExperimentalListaPresencaDto[]
 }
 export interface PreparoDia {
   usuarioId: string
