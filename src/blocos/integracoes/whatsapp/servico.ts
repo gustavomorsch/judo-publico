@@ -2,6 +2,7 @@ import { and, eq, isNull, lt, or } from 'drizzle-orm'
 import { z } from 'zod'
 import { normalizarTelefoneE164 } from '../../../lib/telefone.ts'
 import {
+  MODELO_HELLO_WORLD,
   descreverFalhaWhatsapp,
   type ConexaoWhatsappDto,
   type RespostaConexoesRahz,
@@ -29,7 +30,7 @@ import {
   type ExecutorTransacaoIntegracoes,
   type ResultadoServicoIntegracoes,
 } from '../servico.ts'
-import { conferirNumeroNaMeta, enviarModeloHelloWorld, type BuscarGraph } from './graph.ts'
+import { conferirNumeroNaMeta, enviarMensagemNaMeta, type BuscarGraph } from './graph.ts'
 import { resumirIdentificadorMeta } from './webhook.ts'
 
 export const TIPO_TAREFA_MENSAGEM_TESTE = 'whatsapp.mensagem_teste'
@@ -310,11 +311,12 @@ export function criarExecutoresWhatsapp(opcoes: {
         return concluir('falhou', 'CONEXAO_ALTERADA')
       }
 
-      const envio = await enviarModeloHelloWorld(
+      const envio = await enviarMensagemNaMeta(
         {
           numeroId: aberta.conexao.numeroExternoId,
           token: aberta.credencial,
           destinoE164,
+          conteudo: MODELO_HELLO_WORLD,
         },
         opcoes.buscar,
       )

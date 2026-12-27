@@ -1,0 +1,347 @@
+import { and, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm'
+import { z } from 'zod'
+import { LIMITE_TEXTO_MENSAGEM, MODELO_TEXTO_LIVRE, type SituacaoMensagem } from '../../lib/comunicacao.ts'
+import { normalizarTelefoneE164, telefoneWhatsappCanonico } from '../../lib/telefone.ts'
+import { MODELO_HELLO_WORLD, type AberturaEnvioWhatsapp, type ConteudoEnvioMeta } from '../../lib/whatsapp.ts'
+import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
+import { enfileirarTarefaNoBanco, ErroTarefaCodigo, registrarEvento, type ExecutorTarefa } from '../nucleo/index.ts'
+import { obterContatoPessoaSistemaNoBanco } from '../pessoas/index.ts'
+import { janelasWhatsapp, mensagens } from './esquema.ts'
+import { TIPO_EVENTO_MENSAGEM_PREPARADA, type ResultadoServicoMensagens } from './mensagens.ts'
+import { esquemaChaveModelo, esquemaPrepararMensagem } from './validacao.ts'
+
+export const TIPO_TAREFA_ENVIAR_API = 'comunicacao.enviar_api'
+export const MENSAGEM_FORA_DA_JANELA = 'Fora da janela: use um modelo aprovado'
+const DURACAO_JANELA_MS = 24 * 60 * 60 * 1000
+
+// Provisório até o COM.5, que traz os modelos aprovados de cada espaço: só o modelo que toda conta da Meta já tem.
+const MODELOS_APROVADOS: Readonly<Record<string, { conteudo: ConteudoEnvioMeta; textoFinal: string }>> = {
+  hello_world: { conteudo: MODELO_HELLO_WORLD, textoFinal: 'Modelo de teste da Meta (hello_world).' },
+}
+
+function obterModeloAprovado(chave: string) {
+  return Object.hasOwn(MODELOS_APROVADOS, chave) ? MODELOS_APROVADOS[chave] : undefined
+}
+
+const esquemaEnviarPelaApi = esquemaPrepararMensagem
+  .pick({ pessoaId: true, origem: true, chave: true })
+  .extend({
+    modelo: esquemaChaveModelo.optional(),
+    texto: z
+      .string()
+      .trim()
+      .min(1, 'Escreva o texto da mensagem.')
+      .max(LIMITE_TEXTO_MENSAGEM, `O texto pode ter no máximo ${LIMITE_TEXTO_MENSAGEM} caracteres.`)
+      .optional(),
+  })
+  .strict()
+  .refine((dados) => (dados.modelo === undefined) !== (dados.texto === undefined), {
+    message: 'Informe um modelo ou um texto, nunca os dois.',
+  })
+
+export type EntradaEnviarPelaApi = z.input<typeof esquemaEnviarPelaApi>
+
+export interface ResultadoEnviarPelaApi {
+  mensagemId: string
+  // Nulo quando a chave já tinha sido usada: nada de novo entrou na fila.
+  tarefaId: string | null
+}
+
+async function janelaEstaAberta(tx: TransacaoNodePg, espacoId: string, telefone: string, agora: Date): Promise<boolean> {
+  const [janela] = await tx
+    .select({ id: janelasWhatsapp.id })
+    .from(janelasWhatsapp)
+    .where(
+      and(
+        eq(janelasWhatsapp.espacoId, espacoId),
+        eq(janelasWhatsapp.telefone, telefoneWhatsappCanonico(telefone)),
+        gt(janelasWhatsapp.abertaAte, agora),
+      ),
+    )
+    .limit(1)
+  return janela !== undefined
+}
+
+/**
+ * Põe uma mensagem na fila do envio pela API oficial (COM.4). Roda em transação de app_sistema: a mensagem e a
+ * tarefa entram juntas ou não entram. Repetir a chave devolve a mensagem que já existe, sem outra tarefa.
+ */
+export async function enviarPelaApiNoBanco(
+  tx: TransacaoNodePg,
+  contexto: Pick<ContextoSessao, 'espacoId'>,
+  entrada: EntradaEnviarPelaApi,
+  opcoes: { agora: Date },
+): Promise<ResultadoServicoMensagens<ResultadoEnviarPelaApi>> {
+  const validado = esquemaEnviarPelaApi.safeParse(entrada)
+  if (!validado.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: validado.error.issues[0]?.message || 'Verifique os dados da mensagem.',
+    }
+  }
+  const { espacoId } = contexto
+  const { pessoaId, modelo, texto, origem, chave } = validado.data
+
+  const buscarPelaChave = async (): Promise<ResultadoServicoMensagens<ResultadoEnviarPelaApi> | null> => {
+    const [existente] = await tx
+      .select({ id: mensagens.id, canal: mensagens.canal })
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, espacoId), eq(mensagens.chaveIdempotencia, chave)))
+      .limit(1)
+    if (!existente) return null
+    if (existente.canal !== 'api') {
+      return { ok: false, status: 409, code: 'CONFLICT', message: 'Esta chave já foi usada em outra mensagem.' }
+    }
+    return { ok: true, dados: { mensagemId: existente.id, tarefaId: null } }
+  }
+
+  // Antes de qualquer outra conferência: repetir um envio já aceito não pode virar erro porque a janela fechou.
+  const repetida = await buscarPelaChave()
+  if (repetida) return repetida
+
+  const aprovado = modelo === undefined ? undefined : obterModeloAprovado(modelo)
+  if (modelo !== undefined && !aprovado) {
+    return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Este modelo não está aprovado na Meta.' }
+  }
+
+  const pessoa = await obterContatoPessoaSistemaNoBanco(tx, pessoaId)
+  if (!pessoa) {
+    return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Pessoa não encontrada neste espaço.' }
+  }
+  const telefone = pessoa.telefone ? normalizarTelefoneE164(pessoa.telefone) : null
+  if (!telefone) {
+    return { ok: false, status: 400, code: 'SEM_TELEFONE', message: `Sem telefone: ${pessoa.nome}` }
+  }
+
+  if (texto !== undefined && !(await janelaEstaAberta(tx, espacoId, telefone, opcoes.agora))) {
+    return { ok: false, status: 409, code: 'FORA_DA_JANELA', message: MENSAGEM_FORA_DA_JANELA }
+  }
+
+  const modeloChave = modelo ?? MODELO_TEXTO_LIVRE
+  const [inserida] = await tx
+    .insert(mensagens)
+    .values({
+      espacoId,
+      pessoaId: pessoa.id,
+      telefone,
+      modeloChave,
+      textoFinal: texto ?? aprovado!.textoFinal,
+      origemBloco: origem.bloco,
+      origemId: origem.id ?? null,
+      canal: 'api',
+      situacao: 'na_fila',
+      chaveIdempotencia: chave,
+      preparadaEm: opcoes.agora,
+    })
+    .onConflictDoNothing({ target: [mensagens.espacoId, mensagens.chaveIdempotencia] })
+    .returning({ id: mensagens.id })
+  // Dois pedidos ao mesmo tempo com a mesma chave: vale o que gravou primeiro.
+  if (!inserida) {
+    return (
+      (await buscarPelaChave()) ?? {
+        ok: false,
+        status: 409,
+        code: 'CONFLICT',
+        message: 'Não foi possível localizar a mensagem já registrada.',
+      }
+    )
+  }
+
+  // Só IDs e metadados neutros no evento e na tarefa: nada de telefone, nome ou texto.
+  await registrarEvento(tx, contexto, {
+    tipo: TIPO_EVENTO_MENSAGEM_PREPARADA,
+    pessoaId: pessoa.id,
+    alvoTipo: 'mensagem',
+    alvoId: inserida.id,
+    dados: { modeloChave, origemBloco: origem.bloco, canal: 'api' },
+  })
+  const tarefa = await enfileirarTarefaNoBanco(
+    tx,
+    espacoId,
+    {
+      tipo: TIPO_TAREFA_ENVIAR_API,
+      chaveIdempotencia: `comunicacao:enviar_api:${inserida.id}`,
+      dados: { mensagemId: inserida.id },
+    },
+    opcoes.agora,
+  )
+  return { ok: true, dados: { mensagemId: inserida.id, tarefaId: tarefa.id ?? null } }
+}
+
+export async function consultarEnvioApiNoBanco(tx: TransacaoNodePg, espacoId: string, mensagemId: string) {
+  const [linha] = await tx
+    .select({ id: mensagens.id, situacao: mensagens.situacao, falhaCodigo: mensagens.falhaCodigo })
+    .from(mensagens)
+    .where(and(eq(mensagens.espacoId, espacoId), eq(mensagens.id, mensagemId), eq(mensagens.canal, 'api')))
+    .limit(1)
+  return linha ?? null
+}
+
+// Abre a conexão do espaço dentro da transação e devolve a função que faz o envio. Quem liga é src/servidor.
+export type AbrirEnvioWhatsapp = (tx: TransacaoNodePg, espacoId: string) => Promise<AberturaEnvioWhatsapp>
+
+const esquemaDadosTarefa = z.object({ mensagemId: z.uuid() })
+
+/**
+ * Nunca envia em dobro. A tentativa é gravada e confirmada no banco antes da chamada à Meta, que acontece fora de
+ * transação. Se não dá para saber se a mensagem saiu (tempo esgotado, erro interno da Meta ou queda do servidor no
+ * meio), ela fica como sem_confirmacao e ninguém reenvia sozinho: um aviso da Meta ainda pode confirmá-la.
+ */
+export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp }): Readonly<Record<string, ExecutorTarefa>> {
+  return {
+    [TIPO_TAREFA_ENVIAR_API]: async ({ tx, tarefa, agora }) => {
+      const dados = esquemaDadosTarefa.safeParse(tarefa.dados)
+      if (!dados.success) throw new ErroTarefaCodigo('DADOS_TAREFA_INVALIDOS')
+      const { espacoId } = tarefa
+      const daMensagem = and(
+        eq(mensagens.espacoId, espacoId),
+        eq(mensagens.id, dados.data.mensagemId),
+        eq(mensagens.canal, 'api'),
+      )
+
+      // A tarefa voltou com a tentativa já gravada: o servidor caiu entre a chamada e o resultado.
+      const interrompidas = await tx
+        .update(mensagens)
+        .set({ situacao: 'sem_confirmacao', falhaCodigo: 'ENVIO_INTERROMPIDO' })
+        .where(and(daMensagem, eq(mensagens.situacao, 'enviando')))
+        .returning({ id: mensagens.id })
+      if (interrompidas.length > 0) return
+
+      const naFila = and(daMensagem, eq(mensagens.situacao, 'na_fila'))
+      const [mensagem] = await tx
+        .select({
+          id: mensagens.id,
+          telefone: mensagens.telefone,
+          modeloChave: mensagens.modeloChave,
+          textoFinal: mensagens.textoFinal,
+        })
+        .from(mensagens)
+        .where(naFila)
+        .limit(1)
+      // Já resolvida, ou apagada a pedido do titular.
+      if (!mensagem) return
+
+      const falharSemChamar = async (codigo: string): Promise<void> => {
+        await tx.update(mensagens).set({ situacao: 'falhou', falhaCodigo: codigo }).where(naFila)
+      }
+
+      const ehTextoLivre = mensagem.modeloChave === MODELO_TEXTO_LIVRE
+      const conteudo: ConteudoEnvioMeta | undefined = ehTextoLivre
+        ? { tipo: 'texto', texto: mensagem.textoFinal }
+        : obterModeloAprovado(mensagem.modeloChave)?.conteudo
+      if (!conteudo) return falharSemChamar('MODELO_NAO_APROVADO')
+      // A janela pode ter fechado enquanto a mensagem esperava na fila.
+      if (ehTextoLivre && !(await janelaEstaAberta(tx, espacoId, mensagem.telefone, agora))) {
+        return falharSemChamar('FORA_DA_JANELA')
+      }
+
+      const envio = await opcoes.abrirEnvio(tx, espacoId)
+      if (!envio.ok) return falharSemChamar(envio.codigo)
+
+      const reservadas = await tx
+        .update(mensagens)
+        .set({ situacao: 'enviando', tentativaEm: agora })
+        .where(naFila)
+        .returning({ id: mensagens.id })
+      if (reservadas.length === 0) return
+
+      return async () => {
+        const resultado = await envio.enviar({
+          destinoE164: mensagem.telefone,
+          conteudo,
+          referencia: mensagem.id,
+        })
+        return async (txResultado) => {
+          // Um aviso da Meta pode ter chegado antes daqui: a situação só muda se ainda estiver em aberto.
+          const emAberto = and(daMensagem, inArray(mensagens.situacao, ['enviando', 'sem_confirmacao']))
+          if (resultado.desfecho === 'aceita') {
+            await txResultado.update(mensagens).set({ resumoExterno: resultado.resumoExterno }).where(daMensagem)
+            await txResultado
+              .update(mensagens)
+              .set({ situacao: 'enviada', enviadaEm: sql`${mensagens.tentativaEm}`, falhaCodigo: null })
+              .where(emAberto)
+            return
+          }
+          await txResultado
+            .update(mensagens)
+            .set({
+              situacao: resultado.desfecho === 'incerta' ? 'sem_confirmacao' : 'falhou',
+              falhaCodigo: resultado.codigo,
+            })
+            .where(emAberto)
+        }
+      }
+    },
+  }
+}
+
+// Os avisos chegam repetidos e fora de ordem: cada situação só avança a partir das anteriores.
+const AVANCOS: Readonly<Record<string, { nova: SituacaoMensagem; de: SituacaoMensagem[] }>> = {
+  sent: { nova: 'enviada', de: ['enviando', 'sem_confirmacao'] },
+  delivered: { nova: 'entregue', de: ['enviando', 'sem_confirmacao', 'enviada'] },
+  read: { nova: 'lida', de: ['enviando', 'sem_confirmacao', 'enviada', 'entregue'] },
+  failed: { nova: 'falhou', de: ['enviando', 'sem_confirmacao', 'enviada'] },
+}
+
+// O espaço vem do número que recebeu o aviso, e a RLS da transação prende a mudança a ele.
+export async function registrarSituacaoEnvioApi(aviso: {
+  tx: TransacaoNodePg
+  espacoId: string
+  status: string
+  resumoExterno: string
+  referencia: string | null
+  codigo: string | null
+}): Promise<void> {
+  if (!Object.hasOwn(AVANCOS, aviso.status)) return
+  const { nova, de } = AVANCOS[aviso.status]!
+  await aviso.tx
+    .update(mensagens)
+    .set({
+      situacao: nova,
+      resumoExterno: aviso.resumoExterno,
+      ...(nova === 'falhou'
+        ? { falhaCodigo: aviso.codigo }
+        : { falhaCodigo: null, enviadaEm: sql`coalesce(${mensagens.enviadaEm}, ${mensagens.tentativaEm})` }),
+    })
+    .where(
+      and(
+        eq(mensagens.espacoId, aviso.espacoId),
+        eq(mensagens.canal, 'api'),
+        inArray(mensagens.situacao, de),
+        or(
+          eq(mensagens.resumoExterno, aviso.resumoExterno),
+          // A referência só serve enquanto o identificador da Meta não foi gravado.
+          aviso.referencia ? and(isNull(mensagens.resumoExterno), eq(mensagens.id, aviso.referencia)) : undefined,
+        ),
+      ),
+    )
+}
+
+// A janela conta da hora em que a pessoa escreveu, não da chegada do aviso: a Meta reenvia avisos por dias.
+export async function abrirJanelaWhatsapp(recebida: {
+  tx: TransacaoNodePg
+  espacoId: string
+  telefone: string
+  enviadaEm: Date
+  recebidaEm: Date
+}): Promise<void> {
+  const { tx, espacoId, recebidaEm } = recebida
+  const telefone = telefoneWhatsappCanonico(recebida.telefone)
+  const inicio = Math.min(recebida.enviadaEm.getTime(), recebidaEm.getTime())
+  const abertaAte = new Date(inicio + DURACAO_JANELA_MS)
+  if (!(abertaAte > recebidaEm) || !/^\+\d{8,20}$/.test(telefone)) return
+
+  // Janela vencida não serve para nada: sai daqui para não guardar telefone à toa.
+  await tx
+    .delete(janelasWhatsapp)
+    .where(and(eq(janelasWhatsapp.espacoId, espacoId), lte(janelasWhatsapp.abertaAte, recebidaEm)))
+  await tx
+    .insert(janelasWhatsapp)
+    .values({ espacoId, telefone, abertaAte })
+    .onConflictDoUpdate({
+      target: [janelasWhatsapp.espacoId, janelasWhatsapp.telefone],
+      set: { abertaAte: sql`greatest(${janelasWhatsapp.abertaAte}, excluded.aberta_ate)` },
+    })
+}

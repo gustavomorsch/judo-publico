@@ -31,12 +31,17 @@ export interface RotinaAgendada {
   criarTarefas: (ctx: ContextoMomentoLocal) => DefinicaoTarefaNova[] | Promise<DefinicaoTarefaNova[]>
 }
 
+// Pedido externo que não pode se repetir. O agendador faz o commit do que o executor gravou, com a tarefa ainda
+// rodando, só então faz o pedido, e grava o resultado e a conclusão em outra transação. Se o Worker cair no meio, a tarefa
+// volta a ser executada: o executor precisa reconhecer a tentativa já gravada e não pedir de novo (COM.4).
+export type AcaoAposCommit = () => Promise<(tx: TransacaoNodePg) => Promise<void>>
+
 export type ExecutorTarefa = (ctx: {
   tx: TransacaoNodePg
   tarefa: Tarefa
   agora: Date
   origemUrl?: string
-}) => Promise<void> | void
+}) => Promise<void | AcaoAposCommit> | void
 
 export interface ResultadoEnfileirarTarefa {
   criada: boolean

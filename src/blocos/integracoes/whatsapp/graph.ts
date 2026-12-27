@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ConteudoEnvioMeta } from '../../../lib/whatsapp.ts'
 
 // Único lugar que fixa a versão da Graph API da Meta.
 export const VERSAO_GRAPH_API = 'v25.0'
@@ -72,15 +73,19 @@ export async function conferirNumeroNaMeta(
     : { ok: false, codigo: 'NUMERO_FORA_DA_CONTA' }
 }
 
-export async function enviarModeloHelloWorld(
-  dados: { numeroId: string; token: string; destinoE164: string },
+// A referência volta nos avisos de situação (biz_opaque_callback_data): deve ser só um ID interno.
+export async function enviarMensagemNaMeta(
+  dados: { numeroId: string; token: string; destinoE164: string; conteudo: ConteudoEnvioMeta; referencia?: string },
   buscar: BuscarGraph = buscarPadrao,
 ): Promise<ResultadoGraph<{ identificador: string }>> {
+  const { conteudo } = dados
   const resultado = await pedirGraph(buscar, `${dados.numeroId}/messages`, dados.token, esquemaEnvio, {
     messaging_product: 'whatsapp',
     to: dados.destinoE164.replace(/\D/g, ''),
-    type: 'template',
-    template: { name: 'hello_world', language: { code: 'en_US' } },
+    ...(conteudo.tipo === 'modelo'
+      ? { type: 'template', template: { name: conteudo.nome, language: { code: conteudo.idioma } } }
+      : { type: 'text', text: { body: conteudo.texto } }),
+    ...(dados.referencia ? { biz_opaque_callback_data: dados.referencia } : {}),
   })
   if (!resultado.ok) return resultado
   return { ok: true, dados: { identificador: resultado.dados.messages[0]!.id } }

@@ -1,7 +1,9 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { ColecoesTitular } from '../../lib/dados-titular.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
-import { mensagens } from './esquema.ts'
+import { telefoneWhatsappCanonico } from '../../lib/telefone.ts'
+import { obterContatoPessoaNoBanco } from '../pessoas/index.ts'
+import { janelasWhatsapp, mensagens } from './esquema.ts'
 
 export async function dadosDaPessoa(
   tx: TransacaoNodePg,
@@ -21,11 +23,25 @@ export async function dadosDaPessoa(
       situacao: mensagens.situacao,
       preparadaEm: mensagens.preparadaEm,
       enviadaEm: mensagens.enviadaEm,
+      falhaCodigo: mensagens.falhaCodigo,
     })
     .from(mensagens)
     .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.pessoaId, pessoaId)))
 
-  return { mensagens: lista }
+  const telefone = (await obterContatoPessoaNoBanco(tx, contexto.espacoId, pessoaId))?.telefone
+  const janelas = telefone
+    ? await tx
+        .select({ id: janelasWhatsapp.id, telefone: janelasWhatsapp.telefone, abertaAte: janelasWhatsapp.abertaAte })
+        .from(janelasWhatsapp)
+        .where(
+          and(
+            eq(janelasWhatsapp.espacoId, contexto.espacoId),
+            eq(janelasWhatsapp.telefone, telefoneWhatsappCanonico(telefone)),
+          ),
+        )
+    : []
+
+  return { mensagens: lista, janelas_whatsapp: janelas }
 }
 
 export async function apagarDadosDaPessoa(

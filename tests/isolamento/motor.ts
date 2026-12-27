@@ -18,7 +18,7 @@ import type { BancoTeste } from '../banco/preparar'
 
 const IDENTIFICADOR_SQL = /^[a-z_][a-z0-9_]*$/
 // Tabelas cuja política RLS de SELECT é restrita a dono e rahz (equipe deve receber 0 linhas).
-const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'avaliacoes', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'leituras_saude', 'listas_elegibilidade', 'listas_elegibilidade_itens', 'mensagens', 'metas', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_avaliacao', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo', 'respostas_saida', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes'])
+const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'avaliacoes', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'janelas_whatsapp', 'leituras_saude', 'listas_elegibilidade', 'listas_elegibilidade_itens', 'mensagens', 'metas', 'modelos_mensagem', 'ofertas', 'pausas', 'pedidos_avaliacao', 'pedidos_titular', 'precos_oferta', 'recebimentos', 'regras_periodo', 'respostas_saida', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes'])
 
 export interface TabelaIsolada {
   tabela: string
@@ -540,6 +540,8 @@ async function verificarEscritaTabela(
       dadosBaseA = { ...amostraA.dados, conta_id: conta.rows[0]!.id }
     } else if (item.tabela === 'categorias') {
       dadosBaseA = { ...amostraA.dados, nome: `Categoria ${gerarId()}`, chave_pacote: null }
+    } else if (item.tabela === 'janelas_whatsapp') {
+      dadosBaseA = { ...amostraA.dados, telefone: '+5521900000199' }
     } else if (item.tabela === 'segmentos') {
       dadosBaseA = { ...amostraA.dados, nome: `Lista ${gerarId()}` }
     } else if (item.tabela === 'precos_oferta') {
@@ -611,7 +613,7 @@ async function verificarEscritaTabela(
     const cloneBrutoA = clonarDadosLinha(dadosBaseA, item.colunaEspaco, cenario.espacoA, colunasUnicas)
     // Em termos, o tipo entra no índice único parcial e no CHECK: "outro" fica fora do índice e passa no CHECK.
     // Em modelos_mensagem, chave exige snake_case sem hífen nem dois-pontos (CHECK + UNIQUE).
-    const cloneA = item.tabela === 'contas_pagar' || item.tabela === 'pagamentos'
+    const cloneA = item.tabela === 'contas_pagar' || item.tabela === 'pagamentos' || item.tabela === 'janelas_whatsapp'
       ? JSON.stringify({ ...dadosBaseA, id: gerarId() })
       : item.tabela === 'pedidos_avaliacao'
         ? JSON.stringify({ ...JSON.parse(cloneBrutoA), link_id: null })

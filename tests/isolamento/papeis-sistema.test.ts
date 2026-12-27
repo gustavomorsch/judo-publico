@@ -103,7 +103,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
           and c.relkind in ('r', 'p')
-          and c.relname not in ('conexoes', 'contas_pagar', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos', 'regras_periodo', 'pausas', 'mensagens', 'modelos_mensagem', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
+          and c.relname not in ('conexoes', 'contas_pagar', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos', 'regras_periodo', 'pausas', 'janelas_whatsapp', 'mensagens', 'modelos_mensagem', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
       `,
     )
     expect(permissoesOutrasPublic.rows.map((r) => r.tabela).sort()).toEqual([
@@ -170,7 +170,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         from pg_catalog.pg_class c
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
-          and c.relname in ('conexoes', 'contas_pagar', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
+          and c.relname in ('conexoes', 'contas_pagar', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'janelas_whatsapp', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
         order by c.relname
       `,
     )
@@ -190,6 +190,9 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       { tabela: 'feriados', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'feriados_ignorados', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'grupos', sel: true, ins: false, upd: false, del: false, trunc: false },
+      // Janela de 24 horas do WhatsApp (COM.4): vencida, sai da tabela.
+      { tabela: 'janelas_whatsapp', sel: true, ins: true, upd: true, del: true, trunc: false },
+      // UPDATE só do andamento das mensagens da API (COM.4): conferido abaixo.
       { tabela: 'mensagens', sel: true, ins: true, upd: false, del: false, trunc: false },
       { tabela: 'modelos_mensagem', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'ofertas', sel: true, ins: false, upd: false, del: false, trunc: false },
@@ -971,13 +974,24 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       '42501',
     )
 
-    await esperarErroPg(
-      () =>
-        comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
-          tx.update(mensagens).set({ situacao: 'enviada' }).where(eq(mensagens.id, DEMO_IDS.mensagemPreparadaA1)),
-        ),
-      '42501',
+    // COM.4: a mensagem do envio assistido continua fora do alcance dele, e nenhuma coluna além do andamento muda.
+    const assistidas = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx
+        .update(mensagens)
+        .set({ situacao: 'enviada', enviadaEm: new Date() })
+        .where(eq(mensagens.id, DEMO_IDS.mensagemPreparadaA1))
+        .returning({ id: mensagens.id }),
     )
+    expect(assistidas).toEqual([])
+    for (const proibido of [{ textoFinal: 'Outro texto' }, { telefone: '+5521900000001' }, { canal: 'api' as const }]) {
+      await esperarErroPg(
+        () =>
+          comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>
+            tx.update(mensagens).set(proibido).where(eq(mensagens.id, DEMO_IDS.mensagemPreparadaA1)),
+          ),
+        '42501',
+      )
+    }
     await esperarErroPg(
       () =>
         comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>

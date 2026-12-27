@@ -38,10 +38,11 @@ import {
   type ExecutorResumoFalhasRotinasComEnv,
 } from '../blocos/automacoes/index.ts'
 import { receitaTeste } from '../receitas/teste.ts'
-import { criarRotasComunicacao, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
+import { criarRotasComunicacao, criarRotasDemoEnvioApi, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
 import { criarRotasGestao, criarRotasMetas, criarRotasPainel } from '../blocos/gestao/index.ts'
 import {
+  abrirEnvioWhatsappNoBanco,
   criarRotasConexoesRahz,
   criarRotasRahzTesteIntegracoes,
   type BuscarGraph,
@@ -2236,6 +2237,19 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/documentos', criarRotasDocumentos({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/comunicacao', criarRotasComunicacao({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/demo/mensagens', criarRotasDemoMensagens({ executarTransacao, agora }))
+  app.route(
+    '/api/demo/mensagens',
+    criarRotasDemoEnvioApi({
+      executarTransacaoSistema,
+      processarTarefaAgora: dependencias.processarTarefaAgora ?? processarTarefaAgora,
+      abrirEnvio: (env) => (tx, espacoId) =>
+        abrirEnvioWhatsappNoBanco(tx, espacoId, {
+          chaveCifra: env?.CONEXOES_CHAVE_CIFRA,
+          buscar: dependencias.buscarGraph,
+        }),
+      agora,
+    }),
+  )
   app.route('/api/demo/automacoes', criarRotasDemoAutomacoes({ executarTransacao, chaveReceita: receitaTeste.chave }))
   app.route('/api/equipe', criarRotasEquipe({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/ofertas', criarRotasDinheiro({ executarTransacao, executarTransacaoLeitura, agora }))

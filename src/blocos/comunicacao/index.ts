@@ -2,6 +2,7 @@ export {
   CANAIS_MENSAGEM,
   CATEGORIAS_META_MODELO,
   criarTabelaMensagens,
+  janelasWhatsapp,
   mensagens,
   modelosMensagem,
   SITUACOES_MENSAGEM,
@@ -18,6 +19,17 @@ export {
   type ExecutorTransacaoComunicacaoComEnv,
 } from './rotas.ts'
 export { criarRotasDemoMensagens } from './rotas-mensagens.ts'
+export { criarRotasDemoEnvioApi } from './rotas-envio-api.ts'
+export {
+  abrirJanelaWhatsapp,
+  criarExecutoresEnvioApi,
+  enviarPelaApiNoBanco,
+  MENSAGEM_FORA_DA_JANELA,
+  registrarSituacaoEnvioApi,
+  TIPO_TAREFA_ENVIAR_API,
+  type EntradaEnviarPelaApi,
+  type ResultadoEnviarPelaApi,
+} from './envio-api.ts'
 export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
 export {
   atualizarTextoMensagem,
