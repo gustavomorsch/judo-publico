@@ -470,6 +470,8 @@ describe('taxa do evento: papéis, espaços e titular (DIN.18)', () => {
     expect(exportado.blocos.eventos!.inscricoes).toContainEqual(
       expect.objectContaining({ id, taxa: [{ situacao: 'paga', valorTotalCentavos: 9_000, vencimento: '2026-12-05' }] }),
     )
+    // Com a taxa paga e a inscrição cancelada, a devolução precisa ser decidida antes (EVT.2).
+    dadosDe(await conferirPendenciaProvedor(executar, donoA, taxa.id, { agora: AGORA, desfecho: 'mantida' }))
     await executar(donoA, (tx) => apagarTitular(tx, donoA, DEMO_IDS.bentoA, previa.nome))
     const [item] = await banco.db.select().from(cobrancaItens).where(eq(cobrancaItens.cobrancaId, taxa.id))
     expect(item).toMatchObject({ descricao: 'Dados removidos a pedido do titular', referenciaTipo: null, referenciaId: null, valorCentavos: 9_000 })

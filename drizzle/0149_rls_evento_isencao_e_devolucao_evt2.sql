@@ -50,10 +50,11 @@ BEGIN
   RETURN NEW;
 END; $$;
 --> statement-breakpoint
--- O histórico do restante dispensado ou retomado traz valor: a equipe não lê.
+-- Todo o histórico do dinheiro (cobrança, recebimento, motivo e valor) fica fora do alcance da equipe, inclusive os tipos
+-- que ainda vão nascer. As políticas anteriores, por tipo, continuam valendo.
 CREATE POLICY eventos_evt2_leitura_restrita ON public.eventos
   AS RESTRICTIVE FOR SELECT TO app_usuario
   USING (
-    tipo NOT IN ('dinheiro.saldo_dispensado', 'dinheiro.saldo_retomado')
+    NOT pg_catalog.starts_with(tipo, 'dinheiro.')
     OR privado.pode_ver_dinheiro()
   );

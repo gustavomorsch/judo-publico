@@ -204,7 +204,7 @@ async function listarPublicoNoBanco(
   contexto: ContextoSessao,
   publico: PublicoEvento,
   opcoes: { blocosLigados: BlocoId[]; agora: Date },
-): Promise<{ ok: true; ids: string[] } | Falha> {
+): Promise<{ ok: true; ids: string[]; inativos: number } | Falha> {
   const naTransacao = <T>(_ctx: ContextoSessao, fn: (t: TransacaoNodePg) => Promise<T>) => fn(tx)
   const agora = () => opcoes.agora
   switch (publico.tipo) {
@@ -215,15 +215,22 @@ async function listarPublicoNoBanco(
         agora,
       })
       if (!lista.ok) return conflito('A lista salva deste evento não está mais disponível.')
-      return { ok: true, ids: lista.dados.membros.map((membro) => membro.id) }
+      return { ok: true, ids: lista.dados.membros.map((membro) => membro.id), inativos: 0 }
     }
     case 'grupo': {
       const ativos = await listarAtivos(naTransacao, contexto, { grupoId: publico.grupoId, agora })
       if (!ativos.ok) throw new Error('Grupo do evento inválido.')
-      return { ok: true, ids: ativos.dados.map((pessoa) => pessoa.pessoaId) }
+      return { ok: true, ids: ativos.dados.map((pessoa) => pessoa.pessoaId), inativos: 0 }
     }
-    case 'lista_avaliacao':
-      return { ok: true, ids: await listarIncluidosDaListaNoBanco(tx, contexto.espacoId, publico.dataAvaliacao) }
+    case 'lista_avaliacao': {
+      const incluidos = await listarIncluidosDaListaNoBanco(tx, contexto.espacoId, publico.dataAvaliacao)
+      // A lista guarda quem foi marcado naquele dia: quem saiu depois não é convidado.
+      const ativos = await listarAtivos(naTransacao, contexto, { agora })
+      if (!ativos.ok) throw new Error('Pessoas ativas indisponíveis.')
+      const idsAtivos = new Set(ativos.dados.map((pessoa) => pessoa.pessoaId))
+      const ids = incluidos.filter((id) => idsAtivos.has(id))
+      return { ok: true, ids, inativos: incluidos.length - ids.length }
+    }
   }
 }
 
@@ -314,12 +321,14 @@ export async function criarEvento(
       alvoId: evento!.id,
     })
     let convidados: number | null = null
+    let inativos = 0
     if (dados.publico && hoje <= evento!.prazoInscricao) {
       const publico = await listarPublicoNoBanco(tx, contexto, dados.publico, { blocosLigados, agora })
       if (!publico.ok) throw new FalhaComDesfazer(publico)
       convidados = await registrarConvidadosNoBanco(tx, contexto, evento!.id, publico.ids)
+      inativos = publico.inativos
     }
-    return { ok: true, dados: { ...paraEventoDto(evento!, contexto), convidados } }
+    return { ok: true, dados: { ...paraEventoDto(evento!, contexto), convidados, inativos } }
   }))
 }
 
@@ -342,7 +351,8 @@ export async function convidarPublico(
     if (hoje > evento.prazoInscricao) return conflito(mensagemInscricoesEncerradas(evento.prazoInscricao))
     const publico = await listarPublicoNoBanco(tx, contexto, evento.publico, { blocosLigados, agora })
     if (!publico.ok) return publico
-    return { ok: true, dados: { convidados: await registrarConvidadosNoBanco(tx, contexto, evento.id, publico.ids) } }
+    const convidados = await registrarConvidadosNoBanco(tx, contexto, evento.id, publico.ids)
+    return { ok: true, dados: { convidados, inativos: publico.inativos } }
   })
 }
 
@@ -485,8 +495,14 @@ export async function obterEvento(
           if (autorizados && !autorizados.has(linha.pessoaId)) pendencias.push('autorizacao')
           if (taxas && !taxas.get(linha.id)?.emDia) pendencias.push('pagamento')
         }
-        const devolucao = taxas?.get(linha.id)?.devolucao
-        return { ...paraInscricaoDto(linha), nome: nomes.get(linha.pessoaId) ?? '', pendencias, ...(devolucao ? { devolucao } : {}) }
+        const taxa = taxas?.get(linha.id)
+        return {
+          ...paraInscricaoDto(linha),
+          nome: nomes.get(linha.pessoaId) ?? '',
+          pendencias,
+          ...(taxa?.devolucao ? { devolucao: taxa.devolucao } : {}),
+          ...(taxa?.podeIsentar && linha.situacao === 'inscrito' ? { podeIsentar: true } : {}),
+        }
       })
       .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
     const semA = (pendencia: PendenciaInscricao) => itens.filter((item) => item.pendencias.includes(pendencia)).length

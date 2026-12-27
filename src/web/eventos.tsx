@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { formatarDataIsoBr, formatarMoedaCentavos } from '@/lib/dinheiro'
 import {
+  mensagemInativos,
   resumirPainelEvento,
   type EventoCriadoDto,
   type EventoResumoDto,
@@ -264,11 +265,12 @@ function NovoEvento({ espaco }: { espaco: EspacoUsuario }) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {criado ? (
-        <p role="status" className={semConvidados ? CLASSE_AVISO : 'text-sm font-medium text-primary wrap-anywhere'}>
+        <p role="status" className={semConvidados || criado?.inativos ? CLASSE_AVISO : 'text-sm font-medium text-primary wrap-anywhere'}>
           {criado.nome}:{' '}
           {semConvidados
-            ? 'criado sem convidados, porque a lista escolhida está vazia ou o prazo já passou.'
+            ? criado.inativos ? 'criado sem convidados.' : 'criado sem convidados, porque a lista escolhida está vazia ou o prazo já passou.'
             : criado.convidados === 1 ? 'criado com 1 convidado.' : `criado com ${criado.convidados!.toLocaleString('pt-BR')} convidados.`}{' '}
+          {criado.inativos ? `${mensagemInativos(criado.inativos)} ` : null}
           <Link to="/eventos/$id" params={{ id: criado.id }} className="font-medium underline">Abrir</Link>
         </p>
       ) : null}

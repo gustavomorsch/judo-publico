@@ -4,6 +4,7 @@ import { DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
 import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts'
 import { CENARIO_DEMO } from '../../../tests/isolamento/motor.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
+import { apagarTitular, previaTitular } from '../../servidor/dados-titular.ts'
 import { comTransacaoNoBanco, type ContextoSessao, type TransacaoNodePg } from '../../servidor/transacao.ts'
 import {
   cancelarCobranca,
@@ -17,7 +18,8 @@ import {
 } from '../dinheiro/index.ts'
 import { aceites, criarTermo } from '../documentos/index.ts'
 import { eventos, gerarId } from '../nucleo/index.ts'
-import { pessoas, relacoes } from '../pessoas/index.ts'
+import { mensagens } from '../comunicacao/index.ts'
+import { pessoas, relacoes, vinculos } from '../pessoas/index.ts'
 import {
   cancelarInscricao,
   confirmarInscricao,
@@ -73,6 +75,12 @@ const novoEvento = async (mudancas: Partial<EntradaCriarEvento> = {}, agora = AG
 // Maior de idade: paga a própria taxa e não depende do responsável financeiro da demonstração.
 const novaPessoa = async (nome: string) =>
   (await banco.db.insert(pessoas).values({ espacoId: donoA.espacoId, nome, dataNascimento: '1990-05-10' }).returning())[0]!.id
+// Com vínculo hoje, como quem é marcado na lista do exame.
+const novoAtivo = async (nome: string) => {
+  const pessoaId = await novaPessoa(nome)
+  await banco.db.insert(vinculos).values({ espacoId: donoA.espacoId, pessoaId, grupoId: DEMO_IDS.grupoA, localId: DEMO_IDS.localA, inicioEm: '2026-02-01' })
+  return pessoaId
+}
 const pedir = (eventoId: string, pessoaId: string) => inscrever(executar, donoA, eventoId, { pessoaId }, AGORA)
 const novaInscricao = async (mudancas: Partial<EntradaCriarEvento> = {}) =>
   dadosDe(await pedir((await novoEvento(mudancas)).id, await novaPessoa('Participante')))
@@ -125,7 +133,7 @@ async function confirmarLista(data: string, por: ContextoSessao, em: string, ite
 
 describe('convidados do evento (EVT.2)', () => {
   it('usar a lista do exame convida só quem ficou marcado, guarda só IDs e não prepara envio', async () => {
-    const [ana, bia, caio] = [await novaPessoa('Ana Lista'), await novaPessoa('Bia Lista'), await novaPessoa('Caio Lista')]
+    const [ana, bia, caio] = [await novoAtivo('Ana Lista'), await novoAtivo('Bia Lista'), await novoAtivo('Caio Lista')]
     await confirmarLista('2026-12-10', donoA, '2026-11-18T12:00:00Z', [[ana, true], [bia, true], [caio, false]])
     const saidas = async () =>
       (await banco.db.execute<{ n: number }>(sql`select (select count(*) from public.mensagens)::int + (select count(*) from public.tarefas)::int as n`)).rows[0]!.n
@@ -144,7 +152,7 @@ describe('convidados do evento (EVT.2)', () => {
   })
 
   it('lista confirmada sem ninguém aparece com zero nas opções e cria o evento sem convidados', async () => {
-    await confirmarLista('2026-12-11', donoA, '2026-11-18T12:00:00Z', [[await novaPessoa('Desmarcado'), false]])
+    await confirmarLista('2026-12-11', donoA, '2026-11-18T12:00:00Z', [[await novoAtivo('Desmarcado'), false]])
     const { listasAvaliacao } = dadosDe(await listarOpcoesEvento(executar, donoA, AGORA))
     expect(listasAvaliacao).toContainEqual({ dataAvaliacao: '2026-12-11', incluidos: 0 })
     expect(listasAvaliacao).toContainEqual({ dataAvaliacao: '2026-12-10', incluidos: 2 })
@@ -153,7 +161,7 @@ describe('convidados do evento (EVT.2)', () => {
 
   it('junta as listas dos professores, e a do dono substitui as anteriores a ela', async () => {
     const data = '2026-12-09'
-    const [duda, enzo, fabi] = [await novaPessoa('Duda'), await novaPessoa('Enzo'), await novaPessoa('Fabi')]
+    const [duda, enzo, fabi] = [await novoAtivo('Duda'), await novoAtivo('Enzo'), await novoAtivo('Fabi')]
     const convidadosAgora = async () => convidadosDe((await novoEvento({ publico: { tipo: 'lista_avaliacao', dataAvaliacao: data } })).id)
     await confirmarLista(data, equipeA, '2026-11-15T12:00:00Z', [[duda, true]])
     expect(await convidadosAgora()).toEqual([duda])
@@ -166,6 +174,17 @@ describe('convidados do evento (EVT.2)', () => {
     expect(dadosDe(await listarOpcoesEvento(executar, donoA, AGORA)).listasAvaliacao).toContainEqual({ dataAvaliacao: data, incluidos: 2 })
   })
 
+  it('quem deixou de ser ativo depois da lista não é convidado, e o dono sabe quantos foram', async () => {
+    const data = '2026-12-07'
+    const [ativa, saiu] = [await novoAtivo('Ativa'), await novoAtivo('Saiu')]
+    await confirmarLista(data, donoA, '2026-11-15T12:00:00Z', [[ativa, true], [saiu, true]])
+    await banco.db.update(vinculos).set({ fimEm: '2026-11-18', motivoSaida: 'outro' }).where(eq(vinculos.pessoaId, saiu))
+    const evento = await novoEvento({ publico: { tipo: 'lista_avaliacao', dataAvaliacao: data } })
+    expect(evento).toMatchObject({ convidados: 1, inativos: 1 })
+    expect(await convidadosDe(evento.id)).toEqual([ativa])
+    expect(await convidarPublico(executar, donoA, evento.id, AGORA)).toEqual({ ok: true, dados: { convidados: 0, inativos: 1 } })
+  })
+
   it('grupo e lista salva convidam quem está neles hoje', async () => {
     const doGrupo = await novoEvento({ publico: { tipo: 'grupo', grupoId: DEMO_IDS.grupoA } })
     expect(doGrupo.convidados).toBeGreaterThan(0)
@@ -176,11 +195,11 @@ describe('convidados do evento (EVT.2)', () => {
 
   it('atualizar os convidados só acrescenta quem é novo e não chama de volta quem cancelou', async () => {
     const data = '2026-12-08'
-    const [gil, hugo, iris] = [await novaPessoa('Gil'), await novaPessoa('Hugo'), await novaPessoa('Iris')]
+    const [gil, hugo, iris] = [await novoAtivo('Gil'), await novoAtivo('Hugo'), await novoAtivo('Iris')]
     await confirmarLista(data, donoA, '2026-11-15T12:00:00Z', [[gil, true], [hugo, true]])
     const evento = await novoEvento({ publico: { tipo: 'lista_avaliacao', dataAvaliacao: data } })
     const convidar = (contexto = donoA, agora = AGORA) => convidarPublico(executar, contexto, evento.id, agora)
-    expect(await convidar()).toEqual({ ok: true, dados: { convidados: 0 } })
+    expect(await convidar()).toEqual({ ok: true, dados: { convidados: 0, inativos: 0 } })
     const convite = (await abrir(evento.id)).inscricoes.find((item) => item.pessoaId === gil)!
     await cancelar(convite.id)
     await confirmarLista(data, donoA, '2026-11-16T12:00:00Z', [[gil, true], [hugo, true], [iris, true]])
@@ -321,6 +340,31 @@ describe('isenção conta como taxa paga (EVT.2)', () => {
     await pagar((await taxaDe(comParte.id)).id, 3_000)
     expect(await isentarInscricao(executar, donoA, comParte.id, AGORA)).toMatchObject({ ok: false, status: 409 })
     expect((await taxaDe(comParte.id)).situacao).toBe('parcial')
+
+    // Só quem está inscrito: a taxa de quem já saiu não é assunto de isenção.
+    const saiu = await novaInscricao()
+    await banco.db.update(inscricoes).set({ situacao: 'cancelado' }).where(eq(inscricoes.id, saiu.id))
+    expect(await isentarInscricao(executar, donoA, saiu.id, AGORA)).toMatchObject({ ok: false, status: 409 })
+    expect((await taxaDe(saiu.id)).situacao).toBe('aberta')
+  })
+
+  it('só oferece isentar quando há taxa em aberto sem nada pago, e nunca para a equipe', async () => {
+    const evento = await novoEvento()
+    const pessoaId = await novoAtivo('Isentável')
+    const { id } = dadosDe(await pedir(evento.id, pessoaId))
+    const item = async (contexto = donoA) => (await abrir(evento.id, contexto)).inscricoes.find((linha) => linha.id === id)
+    expect(await item()).toMatchObject({ podeIsentar: true })
+    expect((await item(equipeA)) ?? {}).not.toHaveProperty('podeIsentar')
+    await pagar((await taxaDe(id)).id, 3_000)
+    expect(await item()).not.toHaveProperty('podeIsentar')
+    // Inscrição anterior à cobrança da taxa: falta o pagamento, mas não há o que isentar.
+    const [semCobranca] = await banco.db
+      .insert(inscricoes)
+      .values({ espacoId: donoA.espacoId, eventoId: evento.id, pessoaId: await novaPessoa('Sem cobrança'), situacao: 'inscrito' })
+      .returning()
+    const linha = (await abrir(evento.id)).inscricoes.find((outra) => outra.id === semCobranca!.id)
+    expect(linha).toMatchObject({ pendencias: ['pagamento'] })
+    expect(linha).not.toHaveProperty('podeIsentar')
   })
 
   it('o gatilho decide igual sem passar pelo serviço, e outra cobrança em aberto derruba a isenção', async () => {
@@ -426,13 +470,104 @@ describe('decidir a devolução (EVT.2)', () => {
     await pagar(taxa.id, 6_000)
     expect(await situacaoDe(id)).toBe('confirmado')
 
-    // O valor dispensado está no histórico, que a equipe não lê.
-    const doSaldo = (contexto: ContextoSessao) =>
-      executar(contexto, (tx) =>
-        tx.select({ tipo: eventos.tipo }).from(eventos).where(and(eq(eventos.alvoId, taxa.id), inArray(eventos.tipo, ['dinheiro.saldo_dispensado', 'dinheiro.saldo_retomado']))),
-      )
-    expect(await doSaldo(donoA)).toHaveLength(2)
-    expect(await doSaldo(equipeA)).toEqual([])
+    const saldo = executar(donoA, (tx) =>
+      tx.select({ tipo: eventos.tipo }).from(eventos).where(and(eq(eventos.alvoId, taxa.id), inArray(eventos.tipo, ['dinheiro.saldo_dispensado', 'dinheiro.saldo_retomado']))),
+    )
+    expect(await saldo).toHaveLength(2)
+  })
+
+  it('a equipe não lê nada do dinheiro no histórico, nem por consulta direta', async () => {
+    const { id } = await novaInscricao()
+    const taxa = await taxaDe(id)
+    await pagar(taxa.id, 3_000)
+    await cancelar(id)
+    await isentar((await novaInscricao()).id)
+    const tipos = async (contexto: ContextoSessao) =>
+      new Set((await executar(contexto, (tx) => tx.select({ tipo: eventos.tipo }).from(eventos))).map((linha) => linha.tipo))
+    const doDono = await tipos(donoA)
+    for (const tipo of ['cobranca_criada', 'recebimento_registrado', 'cobranca_cancelada', 'saldo_dispensado']) {
+      expect(doDono).toContain(`dinheiro.${tipo}`)
+    }
+    const daEquipe = [...(await tipos(equipeA))]
+    expect(daEquipe.filter((tipo) => tipo.startsWith('dinheiro.'))).toEqual([])
+    expect(daEquipe).toContain('eventos.inscricao_feita')
+  })
+
+  it('desfazer uma parte depois de decidido dispensa mais um pouco, sem avisar de novo, e quem volta deve tudo', async () => {
+    const { id, eventoId, pessoaId } = await novaInscricao()
+    const taxa = await taxaDe(id)
+    await pagar(taxa.id, 3_000)
+    const { recebimento } = await pagar(taxa.id, 2_000)
+    await cancelar(id)
+    await decidir(taxa.id, 'mantida')
+    const [linha] = await banco.db.select().from(recebimentos).where(eq(recebimentos.id, recebimento.id))
+    dadosDe(await desfazerRecebimento(executar, donoA, taxa.id, recebimento.id, { ...opcoes, agora: linha!.criadoEm }))
+    const [depois] = await banco.db.select().from(cobrancas).where(eq(cobrancas.id, taxa.id))
+    expect(depois).toMatchObject({
+      situacao: 'paga', valorTotalCentavos: 3_000, saldoDispensadoCentavos: 6_000, pendenciaProvedor: null, desfechoDevolucao: 'mantida',
+    })
+    dadosDe(await pedir(eventoId, pessoaId))
+    expect(await taxaDe(id)).toMatchObject({ situacao: 'parcial', total: 9_000 })
+  })
+
+  it('mudar o saldo descarta o lembrete preparado com o valor antigo', async () => {
+    const { id } = await novaInscricao()
+    const taxa = await taxaDe(id)
+    await pagar(taxa.id, 3_000)
+    const mensagemId = gerarId()
+    await banco.db.insert(mensagens).values({
+      id: mensagemId, espacoId: donoA.espacoId, pessoaId: DEMO_IDS.carlaA, telefone: '+5521999990020', modeloChave: 'lembrete_pagamento',
+      textoFinal: 'Teste', origemBloco: 'dinheiro', origemId: taxa.id, chaveIdempotencia: `teste:${mensagemId}`,
+    })
+    const situacao = async () => (await banco.db.select().from(mensagens).where(eq(mensagens.id, mensagemId)))[0]!.situacao
+    expect(await situacao()).toBe('preparada')
+    await cancelar(id)
+    expect(await situacao()).toBe('descartada')
+  })
+
+  it('o desfecho só vale para o aviso de devolução', async () => {
+    const { id } = await novaInscricao()
+    const taxa = await taxaDe(id)
+    await pagar(taxa.id)
+    await banco.db.update(cobrancas).set({ pendenciaProvedor: 'pagamento_divergente', pendenciaProvedorEm: AGORA }).where(eq(cobrancas.id, taxa.id))
+    expect(await conferirPendenciaProvedor(executar, donoA, taxa.id, { agora: AGORA, desfecho: 'devolvida' })).toMatchObject({ ok: false, status: 409 })
+    expect((await taxaDe(id)).pendencia).toBe('pagamento_divergente')
+  })
+
+  it('quem volta depois de o pagador ser apagado volta a ter pagador, ou recebe uma recusa clara', async () => {
+    for (const menor of [false, true]) {
+      const { id, eventoId, pessoaId } = await novaInscricao()
+      const taxa = await taxaDe(id)
+      await pagar(taxa.id, 3_000)
+      await cancelar(id)
+      await decidir(taxa.id, 'mantida')
+      await banco.db.update(cobrancas).set({ pagadorId: null }).where(eq(cobrancas.id, taxa.id))
+      if (menor) await banco.db.update(pessoas).set({ dataNascimento: '2018-05-10' }).where(eq(pessoas.id, pessoaId))
+      const volta = await pedir(eventoId, pessoaId)
+      const [cobranca] = await banco.db.select().from(cobrancas).where(eq(cobrancas.id, taxa.id))
+      if (menor) {
+        expect(volta).toMatchObject({ ok: false, status: 400 })
+        expect(cobranca).toMatchObject({ situacao: 'paga', valorTotalCentavos: 3_000, desfechoDevolucao: 'mantida' })
+        expect(await situacaoDe(id)).toBe('cancelado')
+      } else {
+        expect(volta).toMatchObject({ ok: true, dados: { situacao: 'inscrito' } })
+        expect(cobranca).toMatchObject({ situacao: 'parcial', valorTotalCentavos: 9_000, pagadorId: pessoaId })
+      }
+    }
+  })
+
+  it('a pessoa não é apagada enquanto a devolução espera decisão', async () => {
+    const { id, pessoaId } = await novaInscricao()
+    const taxa = await taxaDe(id)
+    await pagar(taxa.id)
+    await cancelar(id)
+    const impedimento = 'Primeiro decida a devolução da taxa do evento'
+    expect(await executar(donoA, (tx) => previaTitular(tx, donoA, pessoaId))).toMatchObject({ impedimento })
+    await expect(executar(donoA, (tx) => apagarTitular(tx, donoA, pessoaId, 'Participante'))).rejects.toMatchObject({ status: 409, message: impedimento })
+    expect(await situacaoDe(id)).toBe('cancelado')
+    await decidir(taxa.id, 'devolvida')
+    await executar(donoA, (tx) => apagarTitular(tx, donoA, pessoaId, 'Participante'))
+    expect(await situacaoDe(id)).toBeUndefined()
   })
 })
 

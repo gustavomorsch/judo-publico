@@ -82,6 +82,8 @@ export interface InscricaoComNomeDto extends InscricaoDto {
   pendencias: PendenciaInscricao[]
   // Taxa paga de quem cancelou, ainda sem decisão. Só para quem pode ver dinheiro.
   devolucao?: { cobrancaId: string; recebidoCentavos: number }
+  // Há taxa em aberto, sem nada pago. Também só para quem pode ver dinheiro.
+  podeIsentar?: boolean
 }
 
 export interface EventoComInscricoesDto extends EventoEspacoDto {
@@ -94,11 +96,14 @@ export interface EventoComInscricoesDto extends EventoEspacoDto {
 export interface ConvidadosDto {
   // Convites novos registrados agora. Quem já estava no evento não conta.
   convidados: number
+  // Marcados na lista da avaliação que não estão mais em nenhum grupo hoje: não foram convidados.
+  inativos: number
 }
 
 export interface EventoCriadoDto extends EventoEspacoDto {
   // Nulo quando nada foi registrado: evento sem público ou com o prazo já encerrado.
   convidados: number | null
+  inativos: number
 }
 
 export interface EventoResumoDto extends EventoEspacoDto {
@@ -139,4 +144,11 @@ export function resumirPainelEvento(painel: Pick<PainelEventoDto, 'convidados' |
   ]
     .filter(Boolean)
     .join(' · ')
+}
+
+export function mensagemInativos(total: number): string {
+  if (total === 0) return ''
+  return total === 1
+    ? '1 pessoa da lista ficou de fora porque não está mais ativa.'
+    : `${total.toLocaleString('pt-BR')} pessoas da lista ficaram de fora porque não estão mais ativas.`
 }

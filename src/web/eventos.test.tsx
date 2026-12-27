@@ -113,19 +113,30 @@ describe('Tela de eventos (EVT.2)', () => {
       tipo: 'exame_faixa', nome: 'Exame de dezembro', data: '2026-12-15', hora: null, localId: OPCOES_EVENTO.locais[0]!.id,
       publico: { tipo: 'lista_avaliacao', dataAvaliacao: '2026-12-15' }, prazoInscricao: null, ofertaTaxaId: OPCOES_EVENTO.taxas[0]!.id, termoExigidoId: null,
     }]])
-    criar(responder({ ...EVENTO_RESUMO, nome: 'Exame de dezembro', convidados: 22 }, 201))
+    criar(responder({ ...EVENTO_RESUMO, nome: 'Exame de dezembro', convidados: 22, inativos: 0 }, 201))
     expect(await screen.findByRole('status')).toHaveTextContent('Exame de dezembro: criado com 22 convidados. Abrir')
   })
 
   it('evento criado sem convidados avisa em vez de comemorar', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) =>
-      init?.method === 'POST' ? responder({ ...EVENTO_RESUMO, nome: 'Exame', convidados: 0 }, 201) : responder(String(url).endsWith('/opcoes') ? OPCOES_EVENTO : VAZIA))
+      init?.method === 'POST' ? responder({ ...EVENTO_RESUMO, nome: 'Exame', convidados: 0, inativos: 0 }, 201) : responder(String(url).endsWith('/opcoes') ? OPCOES_EVENTO : VAZIA))
     montar(<TelaEventos espaco={DONO} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Criar evento' }))
     fireEvent.change(await screen.findByLabelText('Quem convidar'), { target: { value: 'lista_avaliacao' } })
     fireEvent.change(screen.getByLabelText('Lista confirmada'), { target: { value: '2026-12-20' } })
     fireEvent.submit(screen.getByRole('form', { name: 'Criar evento' }))
     expect(await screen.findByText(/criado sem convidados/)).toBeVisible()
+  })
+
+  it('evento criado avisa quem ficou de fora por não estar mais ativo', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) =>
+      init?.method === 'POST' ? responder({ ...EVENTO_RESUMO, nome: 'Exame', convidados: 2, inativos: 1 }, 201) : responder(String(url).endsWith('/opcoes') ? OPCOES_EVENTO : VAZIA))
+    montar(<TelaEventos espaco={DONO} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Criar evento' }))
+    fireEvent.change(await screen.findByLabelText('Quem convidar'), { target: { value: 'lista_avaliacao' } })
+    fireEvent.change(screen.getByLabelText('Lista confirmada'), { target: { value: '2026-12-15' } })
+    fireEvent.submit(screen.getByRole('form', { name: 'Criar evento' }))
+    expect(await screen.findByText(/criado com 2 convidados\. 1 pessoa da lista ficou de fora/)).toBeVisible()
   })
 
   it('erro da API aparece no campo, o que foi digitado fica, e sem lista confirmada aponta onde montar', async () => {
@@ -200,6 +211,7 @@ describe('Painel de um evento (EVT.2)', () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => responder(init?.method === 'POST' ? {} : EVENTO_PIOR_CASO))
     montar(tela())
     const inscritos = await secao('Inscritos')
+    expect(inscritos.getByText('Eva Exemplo')).toBeVisible()
     fireEvent.click(inscritos.getByRole('button', { name: 'Isentar da taxa' }))
     expect(chamadas(fetch)).toEqual([])
     fireEvent.click(inscritos.getByRole('button', { name: 'Isentar' }))
@@ -218,21 +230,23 @@ describe('Painel de um evento (EVT.2)', () => {
     fireEvent.click(devolucao.getByRole('button', { name: botao }))
     expect(chamadas(fetch)).toEqual([])
     fireEvent.click(devolucao.getByRole('button', { name: sim }))
-    await waitFor(() => expect(chamadas(fetch)).toEqual([[`/api/cobrancas/${EVENTO_PIOR_CASO.inscricoes[4]!.devolucao!.cobrancaId}/conferir-pendencia`, { desfecho }]]))
+    await waitFor(() => expect(chamadas(fetch)).toEqual([[`/api/cobrancas/${EVENTO_PIOR_CASO.inscricoes[5]!.devolucao!.cobrancaId}/conferir-pendencia`, { desfecho }]]))
     expect(await screen.findByRole('status')).toBeVisible()
   })
 
   it('atualizar convidados diz quantos entraram, ou que não havia ninguém novo', async () => {
     let convidados = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => responder(init?.method === 'POST' ? { convidados } : EVENTO_PIOR_CASO))
+    let inativos = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => responder(init?.method === 'POST' ? { convidados, inativos } : EVENTO_PIOR_CASO))
     montar(tela())
     const botao = await screen.findByRole('button', { name: 'Atualizar convidados' })
     fireEvent.click(botao)
     expect(await screen.findByRole('status')).toHaveTextContent('Ninguém novo para convidar')
     convidados = 3
+    inativos = 2
     await waitFor(() => expect(botao).toBeEnabled())
     fireEvent.click(botao)
-    expect(await screen.findByText('3 convidados novos.')).toBeVisible()
+    expect(await screen.findByText('3 convidados novos. 2 pessoas da lista ficaram de fora porque não estão mais ativas.')).toBeVisible()
   })
 
   it('fechado ou cancelado: não oferece inscrever, convidar nem confirmar', async () => {

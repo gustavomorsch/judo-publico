@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { formatarDataIsoBr, formatarMoedaCentavos } from '@/lib/dinheiro'
 import {
+  mensagemInativos,
   mensagemInscricoesEncerradas,
   mensagemPendencias,
   resumirPainelEvento,
@@ -165,7 +166,7 @@ export default function TelaEvento({ espaco, id }: { espaco: EspacoUsuario; id: 
                 Confirmar
               </Button>
             ) : null}
-            {item.pendencias.includes('pagamento') ? (
+            {item.podeIsentar ? (
               <BotaoComConfirmacao
                 rotulo="Isentar da taxa"
                 pergunta={`Isentar ${item.nome} da taxa? A cobrança é cancelada como cortesia e isso não pode ser desfeito.`}
@@ -240,9 +241,12 @@ export default function TelaEvento({ espaco, id }: { espaco: EspacoUsuario; id: 
                     alvo: 'convidados',
                     url: `/api/eventos/${evento.id}/convidar`,
                     sucesso: (resposta) => {
-                      const { convidados } = resposta as ConvidadosDto
-                      if (convidados === 0) return 'Ninguém novo para convidar. Confira se a lista tem alguém marcado.'
-                      return convidados === 1 ? '1 convidado novo.' : `${convidados.toLocaleString('pt-BR')} convidados novos.`
+                      const { convidados, inativos } = resposta as ConvidadosDto
+                      const novos =
+                        convidados === 0
+                          ? 'Ninguém novo para convidar. Confira se a lista tem alguém marcado.'
+                          : convidados === 1 ? '1 convidado novo.' : `${convidados.toLocaleString('pt-BR')} convidados novos.`
+                      return `${novos} ${mensagemInativos(inativos)}`.trim()
                     },
                   })}
               >

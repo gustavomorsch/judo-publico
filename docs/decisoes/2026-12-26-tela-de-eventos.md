@@ -21,7 +21,9 @@
 - **"Convidados" conta todos os que não foram cancelados**, inclusive quem foi inscrito sem convite. Inscritos inclui os confirmados.
 - **"Atualizar convidados"** acrescenta quem entrou na lista depois. Não retira ninguém nem convida de novo quem cancelou.
 - **Várias listas para a mesma data:** vale a última de cada pessoa que confirmou. A do dono substitui as anteriores a ela. Se duas listas discordam sobre alguém, vale a decisão mais recente.
-- **Equipe:** `GET /api/eventos` e `GET /api/eventos/:id` não trazem a taxa, o total, a falta de pagamento nem as devoluções. Os eventos do histórico sobre o saldo da taxa também ficam escondidos dela, por política de RLS.
+- **Equipe:** `GET /api/eventos` e `GET /api/eventos/:id` não trazem a taxa, o total, a falta de pagamento nem as devoluções. No histórico, a RLS esconde dela todo evento `dinheiro.*` (cobrança, recebimento, motivo e valor), inclusive em consulta direta. Nenhuma rota da equipe grava ou lê esses eventos, e `app_sistema` não é alcançado pela política.
+- **Quem saiu depois da lista do exame não é convidado.** A tela diz quantos ficaram de fora, ao criar o evento e ao atualizar os convidados. Ativo é quem tem vínculo hoje.
+- **"Isentar da taxa"** só aparece quando há taxa em aberto sem nada pago.
 
 ## 3. Isenção (decisão do Gustavo em 26/12)
 
@@ -29,13 +31,15 @@ Cobrança da taxa cancelada como "Isenção ou cortesia" vale como paga, no gati
 
 **Acréscimo que o card não pedia.** Fora da demonstração não existia rota nem tela para cancelar uma cobrança, então a decisão não teria como ser usada. Entrou `POST /api/eventos/inscricoes/:id/isentar`, só do dono, com o botão "Isentar da taxa". Ela só alcança a taxa em aberto daquela inscrição e usa o cancelamento que o bloco `dinheiro` já tinha. Taxa com uma parte paga é recusada.
 
-## 4. Devolução: decisões por recomendação
+## 4. Devolução (aprovado pelo Gustavo em 27/12/2026)
 
-As três foram recomendadas ao Gustavo, **sem objeção, mas também sem um sim expresso**. Confirmar no PR.
+As três regras foram recomendadas e **aprovadas pelo Gustavo em 27/12/2026**.
 
 1. O aviso "Taxa paga: decidir devolução" tem botões para encerrar, na tela do evento. O cartão do Hoje leva até lá.
 2. Ao encerrar, o dono registra "Devolvi" ou "Fiquei com o valor" (`cobrancas.desfecho_devolucao`). Quem recebeu de volta paga de novo se voltar. Quem não recebeu aproveita o que pagou. A escolha não pode ser desfeita.
-3. Quem pagou uma parte e cancelou deixa de dever o restante. A cobrança passa a valer o que foi recebido (`cobrancas.saldo_dispensado_centavos`). Se a pessoa volta, o restante é cobrado de novo.
+3. Quem pagou uma parte e cancelou deixa de dever o restante. A cobrança passa a valer o que foi recebido (`cobrancas.saldo_dispensado_centavos`). Se a pessoa volta, o restante é cobrado de novo. Se o pagador tiver sido apagado nesse meio-tempo, a cobrança recebe o responsável financeiro atual; sem nenhum, a inscrição é recusada com a mensagem de sempre.
+
+**Exclusão dos dados da pessoa.** Enquanto a devolução espera decisão, a exclusão é impedida com "Primeiro decida a devolução da taxa do evento". É a mesma trava que já existe para cobrança em aberto. Encerrar o aviso sozinho escolheria pelo dono entre devolver e ficar com o valor. A checagem fica em `src/servidor/dados-titular.ts`, depois que `previa_titular` trava a cobrança, e não refaz nenhuma função da LGPD.
 
 `POST /api/cobrancas/:id/conferir-pendencia` passa a exigir `{ "desfecho": "devolvida" | "mantida" }` quando o aviso é de devolução. Os avisos do provedor seguem sem corpo.
 
@@ -62,7 +66,9 @@ Nenhuma função da LGPD foi refeita aqui. Se a integração precisar refazer `p
 - "Devolvi" sai do total do evento, mas **não muda o painel financeiro**: o recebimento continua lá.
 - Taxa paga em parte e cancelada antes desta migration não é ajustada.
 - A coluna guarda um aviso por vez: "Pagamento divergente" continua valendo sobre a devolução.
-- O histórico mostra os 50 eventos passados mais recentes. Não há edição de evento.
+- A lista mostra os 50 eventos passados mais recentes, e um evento mais antigo com devolução pendente some dela. O cartão do Hoje continua contando a pendência. Não há edição de evento.
+- **Critério para o DIN.16:** se o provedor estornar o pagamento antes da decisão, o aviso de estorno substitui o de devolução, e a pessoa pode voltar e entrar sem pagar.
+- A rota de inscrição aceita convidar de novo quem cancelou com uma parte paga. A pessoa fica como convidada e o restante só volta a ser cobrado quando for inscrita. A tela não oferece isso.
 - A tela não inscreve alguém de fora do público. A rota aceita, mas não há busca de pessoa.
 - Adulto sem responsável ligado não consegue aceitar termo (regra anterior, de `aceites`), então não confirma em evento que exige autorização.
 

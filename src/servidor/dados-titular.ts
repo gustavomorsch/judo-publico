@@ -9,7 +9,7 @@ import { dadosDaPessoa as dadosDinheiro, apagarDadosDaPessoa as apagarDinheiro }
 import { dadosDaPessoa as dadosComunicacao, apagarDadosDaPessoa as apagarComunicacao } from '../blocos/comunicacao/index.ts'
 import { dadosDaPessoa as dadosRetencao, apagarDadosDaPessoa as apagarRetencao } from '../blocos/retencao/index.ts'
 import { dadosDaPessoa as dadosReputacao, apagarDadosDaPessoa as apagarReputacao } from '../blocos/reputacao/index.ts'
-import { dadosDaPessoa as dadosEventos, apagarDadosDaPessoa as apagarEventos } from '../blocos/eventos/index.ts'
+import { dadosDaPessoa as dadosEventos, apagarDadosDaPessoa as apagarEventos, impedimentoDaExclusao } from '../blocos/eventos/index.ts'
 import type { ColecoesTitular, ExportacaoTitular, PreviaTitular } from '../lib/dados-titular.ts'
 import type { BlocoId } from '../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from './transacao.ts'
@@ -38,7 +38,7 @@ export async function previaTitular(tx: TransacaoNodePg, contexto: ContextoSessa
   const previa = resultado.rows[0]?.previa
   if (!previa) throw new ErroPedidoTitular(404, 'NOT_FOUND', 'Cadastro não encontrado neste espaço.')
   if ('erro' in previa) throw new ErroPedidoTitular(400, 'VALIDATION_FAILED', 'Digite o nome exatamente como aparece no cadastro.')
-  return previa
+  return { ...previa, impedimento: previa.impedimento ?? (await impedimentoDaExclusao(tx, contexto, pessoaId)) }
 }
 
 export async function exportarTitular(tx: TransacaoNodePg, contexto: ContextoSessao, pessoaId: string, ligados: readonly BlocoId[]): Promise<ExportacaoTitular> {

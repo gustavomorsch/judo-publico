@@ -107,6 +107,8 @@ export async function travarCobrancasDaReferenciaNoBanco(
 
 export interface ResumoTaxaReferencia {
   emDia: boolean
+  // Em aberto e sem nenhum recebimento: ainda dá para isentar.
+  podeIsentar: boolean
   // Cobrança com o aviso "Taxa paga: decidir devolução" em aberto.
   devolucao: { cobrancaId: string; recebidoCentavos: number } | null
   // Dinheiro que ficou: sem recebimento desfeito, estorno do provedor nem devolução registrada.
@@ -160,6 +162,7 @@ export async function resumirTaxasNoBanco(
         id,
         {
           emDia: referenciaEmDia(lista),
+          podeIsentar: lista.some((item) => item.situacao === 'aberta'),
           devolucao: aDecidir ? { cobrancaId: aDecidir.id, recebidoCentavos: aDecidir.recebidoCentavos } : null,
           recebidoCentavos: lista.filter(cobrancaVale).reduce((soma, item) => soma + item.recebidoCentavos, 0),
         },
@@ -203,6 +206,14 @@ export async function listarReferenciasDaCobrancaNoBanco(
   return linhas.flatMap((linha) => (linha.id ? [linha.id] : []))
 }
 
+const SEM_PAGADOR = {
+  ok: false as const,
+  status: 400 as const,
+  code: 'VALIDATION_FAILED' as const,
+  message: MENSAGEM_SEM_RESPONSAVEL_FINANCEIRO,
+  details: { pagadorId: [MENSAGEM_SEM_RESPONSAVEL_FINANCEIRO] },
+}
+
 // Paga o responsável financeiro. Sem ele, só a própria pessoa, se a data de nascimento mostrar que é maior de idade.
 async function resolverPagador(
   tx: TransacaoNodePg,
@@ -237,7 +248,18 @@ export async function cobrarReferenciaNoBanco(
     if (valendo.pendenciaProvedor === 'devolucao' || valendo.desfechoDevolucao !== null) {
       await definirDevolucao(tx, contexto.espacoId, [valendo.id], null)
     }
-    const situacao = valendo.saldoDispensadoCentavos ? await retomarSaldo(tx, contexto, valendo) : valendo.situacao
+    if (!valendo.saldoDispensadoCentavos) {
+      return { ok: true, dados: { cobrancaId: valendo.id, paga: valendo.situacao === 'paga' } }
+    }
+    // O pagador pode ter sido apagado a pedido dele, e o restante volta a ser devido por alguém.
+    let { pagadorId } = valendo
+    if (!pagadorId) {
+      const pessoa = await obterPessoa(naTransacao, contexto, entrada.pessoaId)
+      if (!pessoa.ok) return { ok: false, status: 404, code: 'NOT_FOUND', message: pessoa.message }
+      pagadorId = await resolverPagador(tx, contexto, pessoa.dados, agora)
+      if (!pagadorId) return SEM_PAGADOR
+    }
+    const situacao = await retomarSaldo(tx, contexto, { ...valendo, pagadorId })
     return { ok: true, dados: { cobrancaId: valendo.id, paga: situacao === 'paga' } }
   }
   const isenta = existentes.find(cobrancaIsenta)
@@ -246,15 +268,7 @@ export async function cobrarReferenciaNoBanco(
   const pessoa = await obterPessoa(naTransacao, contexto, entrada.pessoaId)
   if (!pessoa.ok) return { ok: false, status: 404, code: 'NOT_FOUND', message: pessoa.message }
   const pagadorId = await resolverPagador(tx, contexto, pessoa.dados, agora)
-  if (!pagadorId) {
-    return {
-      ok: false,
-      status: 400,
-      code: 'VALIDATION_FAILED',
-      message: MENSAGEM_SEM_RESPONSAVEL_FINANCEIRO,
-      details: { pagadorId: [MENSAGEM_SEM_RESPONSAVEL_FINANCEIRO] },
-    }
-  }
+  if (!pagadorId) return SEM_PAGADOR
 
   const sugestao = await obterSugestaoOfertaAvulsa(naTransacao, contexto, entrada.ofertaId, {
     vencimento: entrada.vencimento,
@@ -320,7 +334,7 @@ async function ajustarSaldo(
   await tx.insert(cobrancaItens).values({ espacoId: contexto.espacoId, cobrancaId: cobranca.id, ...mudanca.item })
   await tx
     .update(cobrancas)
-    .set({ valorTotalCentavos, situacao, saldoDispensadoCentavos: mudanca.dispensado })
+    .set({ valorTotalCentavos, situacao, pagadorId: cobranca.pagadorId, saldoDispensadoCentavos: mudanca.dispensado })
     .where(and(eq(cobrancas.espacoId, contexto.espacoId), eq(cobrancas.id, cobranca.id)))
   // Um lembrete já preparado traria o valor antigo.
   await descartarMensagensPreparadasPorOrigemNoBanco(tx, contexto, { bloco: 'dinheiro', id: cobranca.id })

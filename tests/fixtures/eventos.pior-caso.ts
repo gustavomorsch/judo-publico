@@ -45,7 +45,9 @@ export const EVENTO_PIOR_CASO: EventoComInscricoesDto = {
   painel: { convidados: 22, inscritos: 15, confirmados: 12, semAutorizacao: 3, semPagamento: 1, recebidoCentavos: 180_000 },
   inscricoes: [
     inscricao(1, 'Ana Exemplo'),
-    inscricao(2, 'Maria Aparecida dos Santos Albuquerque de Oliveira', { pendencias: ['autorizacao', 'pagamento'] }),
+    inscricao(2, 'Maria Aparecida dos Santos Albuquerque de Oliveira', { pendencias: ['autorizacao', 'pagamento'], podeIsentar: true }),
+    // Inscrição sem cobrança: falta pagar, mas não há taxa em aberto para isentar.
+    inscricao(7, 'Eva Exemplo', { pendencias: ['pagamento'] }),
     inscricao(3, 'Bruno Exemplo', { situacao: 'confirmado' }),
     inscricao(4, 'Carla Exemplo', { situacao: 'convidado' }),
     inscricao(5, 'Wolfeschlegelsteinhausenbergerdorffwelchevoralternwaren', { situacao: 'cancelado', devolucao: { cobrancaId: id(500), recebidoCentavos: 1_234_567 } }),
