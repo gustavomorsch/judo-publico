@@ -9,7 +9,7 @@ import { listarOfertas } from '../dinheiro/index.ts'
 import { listarTermos } from '../documentos/index.ts'
 import { exigirPapel, type EspacoDoUsuario } from '../nucleo/index.ts'
 import { diaNoFuso } from '../pessoas/index.ts'
-import { confirmarInscricao, criarEvento, inscrever, obterEvento, type ResultadoServicoEventos } from './servico.ts'
+import { cancelarInscricao, confirmarInscricao, criarEvento, inscrever, obterEvento, type ResultadoServicoEventos } from './servico.ts'
 import { esquemaCriarEvento, esquemaDemoEvento, esquemaInscrever } from './validacao.ts'
 
 type AmbienteRotasEventos = {
@@ -106,6 +106,13 @@ export function criarRotasEventos(dependencias: DependenciasRotasEventos) {
   rotas.post('/inscricoes/:id/confirmar', exigirPapel('dono'), (c) =>
     responder(c, '/api/eventos/inscricoes/:id/confirmar', dependencias, 200, (executar, contexto) =>
       confirmarInscricao(executar, contexto, c.req.param('id')),
+    ),
+  )
+
+  // Papel mínimo: dono (dono e rahz). Só ele recebe o aviso da taxa paga.
+  rotas.post('/inscricoes/:id/cancelar', exigirPapel('dono'), (c) =>
+    responder(c, '/api/eventos/inscricoes/:id/cancelar', dependencias, 200, (executar, contexto, agora) =>
+      cancelarInscricao(executar, contexto, c.req.param('id'), agora),
     ),
   )
 

@@ -5,7 +5,8 @@ import { DEMO_IDS, type SeedBloco } from './tipos.ts'
 const DIA_MS = 86_400_000
 
 // Um exame com taxa e autorização no espaço A (um convidado e dois inscritos) e uma festa sem taxa no espaço B.
-// Ninguém fica confirmado: a taxa ainda não gera cobrança (DIN.18) e o termo de viagem ainda não aceita confirmação (COM.12).
+// Ninguém fica confirmado: o termo de viagem ainda não aceita confirmação (COM.12). Estas inscrições entram direto no banco,
+// sem a cobrança que o serviço cria (DIN.18), para não mudar os totais de cobranças da demonstração.
 export const seedEventos: SeedBloco = {
   nome: 'eventos',
 

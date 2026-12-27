@@ -108,7 +108,7 @@ export const inscricoes = pgTable(
     }).onDelete('restrict'),
     check(
       'inscricoes_situacao_valida',
-      sql`${t.situacao} in ('convidado', 'inscrito', 'confirmado', 'compareceu', 'ausente')`,
+      sql`${t.situacao} in ('convidado', 'inscrito', 'confirmado', 'compareceu', 'ausente', 'cancelado')`,
     ),
     check('inscricoes_resultado_valido', sql`${t.resultado} is null or ${t.resultado} ~ '^[a-z][a-z0-9_]{0,59}$'`),
     check('inscricoes_campos_extras_objeto', sql`jsonb_typeof(${t.camposExtras}) = 'object'`),

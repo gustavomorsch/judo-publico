@@ -42,6 +42,7 @@ import {
   type CobrancaItem,
   type Recebimento,
 } from './esquema.ts'
+import type { OuvinteCobranca } from './referencias.ts'
 import {
   obterHojeEFusoNoEspaco,
   type ExecutorTransacaoDinheiro,
@@ -61,6 +62,8 @@ export const TIPOS_EVENTO_ACORDO = {
 export const LIMITE_LISTA_ATRASOS = 500
 export const LIMITE_ACORDOS_RECENTES = 30
 
+export const MENSAGEM_PARCELAMENTO_COM_REFERENCIA =
+  'A taxa de uma inscrição não pode ser parcelada. Combine outra data ou um desconto.'
 export const MENSAGEM_PARCELAMENTO_COM_RECEBIMENTO =
   'Registre o acordo depois de desfazer o recebimento ou use nova data'
 
@@ -978,6 +981,15 @@ export async function registrarAcordoNoBanco(
   }
 
   // Tipo: parcelamento
+  // As parcelas seriam cobranças novas, sem a ligação que confirma a inscrição quando a taxa é paga (DIN.18).
+  if (itensExistentes.some((item) => item.referenciaId !== null)) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'CONFLICT',
+      message: MENSAGEM_PARCELAMENTO_COM_REFERENCIA,
+    }
+  }
   if (atual.situacao === 'parcial' || totalRecebidoAtivo > 0) {
     return {
       ok: false,
@@ -1144,7 +1156,7 @@ export async function registrarAcordo(
   contexto: ContextoSessao,
   cobrancaIdBruto: string,
   entrada: EntradaRegistrarAcordo,
-  opcoes: { agora?: Date } = {},
+  opcoes: { agora?: Date; ouvinte?: OuvinteCobranca } = {},
 ): Promise<ResultadoServicoDinheiro<ResultadoRegistrarAcordoDto>> {
   const param = esquemaParametroIdCobranca.safeParse({ id: cobrancaIdBruto })
   if (!param.success) {
@@ -1169,9 +1181,14 @@ export async function registrarAcordo(
   }
 
   try {
-    return await executar(contexto, (tx) =>
-      registrarAcordoNoBanco(tx, contexto, param.data.id, validado.data, opcoes),
-    )
+    return await executar(contexto, async (tx) => {
+      const resultado = await registrarAcordoNoBanco(tx, contexto, param.data.id, validado.data, opcoes)
+      // Desconto que iguala o total ao que já foi recebido também quita a cobrança.
+      if (resultado.ok && resultado.dados.cobranca.situacao === 'paga') {
+        await opcoes.ouvinte?.aoPagar(tx, contexto, param.data.id)
+      }
+      return resultado
+    })
   } catch (erro) {
     const mapeado = mapearErroBancoAcordo(erro)
     if (mapeado) return mapeado

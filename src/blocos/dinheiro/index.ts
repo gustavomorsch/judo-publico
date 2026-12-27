@@ -90,6 +90,7 @@ export {
   LIMITE_LISTA_ATRASOS,
   listarAtrasos,
   MENSAGEM_PARCELAMENTO_COM_RECEBIMENTO,
+  MENSAGEM_PARCELAMENTO_COM_REFERENCIA,
   obterHistoricoAcordosCobranca,
   registrarAcordo,
   registrarAcordoNoBanco,
@@ -131,6 +132,15 @@ export {
   type ResultadoPersistenciaGrupoCobranca,
   type ResultadoRegistrarRecebimento,
 } from './cobrancas.ts'
+export {
+  cobrarReferenciaNoBanco,
+  encerrarCobrancasDaReferenciaNoBanco,
+  listarCobrancasDaReferenciaNoBanco,
+  listarReferenciasDaCobrancaNoBanco,
+  type CobrancaDaReferencia,
+  type OuvinteCobranca,
+  type ReferenciaCobranca,
+} from './referencias.ts'
 export {
   conferirPendenciaProvedor,
   conferirPendenciaProvedorNoBanco,

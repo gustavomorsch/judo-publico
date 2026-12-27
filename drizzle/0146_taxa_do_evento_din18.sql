@@ -1,0 +1,4 @@
+ALTER TABLE "cobrancas" DROP CONSTRAINT "cobrancas_pendencia_provedor_valida";--> statement-breakpoint
+ALTER TABLE "inscricoes" DROP CONSTRAINT "inscricoes_situacao_valida";--> statement-breakpoint
+ALTER TABLE "cobrancas" ADD CONSTRAINT "cobrancas_pendencia_provedor_valida" CHECK (("cobrancas"."pendencia_provedor" is null and "cobrancas"."pendencia_provedor_em" is null) or ("cobrancas"."pendencia_provedor" is not null and "cobrancas"."pendencia_provedor" in ('estorno', 'pagamento_divergente', 'devolucao') and "cobrancas"."pendencia_provedor_em" is not null));--> statement-breakpoint
+ALTER TABLE "inscricoes" ADD CONSTRAINT "inscricoes_situacao_valida" CHECK ("inscricoes"."situacao" in ('convidado', 'inscrito', 'confirmado', 'compareceu', 'ausente', 'cancelado'));

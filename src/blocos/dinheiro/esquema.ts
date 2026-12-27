@@ -511,7 +511,7 @@ export const criarTabelaCobrancas = (refs?: {
       ),
       check(
         'cobrancas_pendencia_provedor_valida',
-        sql`(${t.pendenciaProvedor} is null and ${t.pendenciaProvedorEm} is null) or (${t.pendenciaProvedor} is not null and ${t.pendenciaProvedor} in ('estorno', 'pagamento_divergente') and ${t.pendenciaProvedorEm} is not null)`,
+        sql`(${t.pendenciaProvedor} is null and ${t.pendenciaProvedorEm} is null) or (${t.pendenciaProvedor} is not null and ${t.pendenciaProvedor} in ('estorno', 'pagamento_divergente', 'devolucao') and ${t.pendenciaProvedorEm} is not null)`,
       ),
     ],
   )
