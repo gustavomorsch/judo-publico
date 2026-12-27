@@ -690,6 +690,8 @@ async function verificarEscritaTabela(
     const cloneBrutoB = clonarDadosLinha(amostraB.dados, item.colunaEspaco, cenario.espacoB, colunasUnicas)
     const cloneB = item.tabela === 'conexoes'
       ? JSON.stringify({ ...JSON.parse(cloneBrutoB), tipo: amostraB.dados.tipo, situacao: 'inativa' })
+      : item.tabela === 'oportunidades'
+        ? JSON.stringify({ ...amostraB.dados, id: gerarId(), crianca_nome: 'Clone Isolamento' })
       : item.tabela === 'pedidos_avaliacao'
         ? JSON.stringify({ ...JSON.parse(cloneBrutoB), link_id: null })
       : item.tabela === 'metas'

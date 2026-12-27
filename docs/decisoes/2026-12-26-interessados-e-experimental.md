@@ -29,7 +29,7 @@ A opção A segue a decisão do Gustavo de 26/12: funil mínimo, com etapas fixa
 
 - Etapas: `novo`, `experimental_marcada`, `compareceu`, `nao_compareceu`, `matriculado`, `perdido`.
 - Um interessado em andamento por telefone e nome da criança (índice único parcial). Irmãos com o mesmo telefone são interessados diferentes.
-- `presencas.oportunidade_id` liga a marcação ao interessado. Situações aceitas: `experimental` (veio) e `falta` (não veio). A visão `presenca_atual` esconde essa falta, para nenhum painel ou frequência a confundir com visita.
+- `presencas.oportunidade_id` liga a marcação ao interessado. Situações aceitas: `experimental` (veio) e `falta` (não veio). A visão `presenca_atual` esconde essa falta, para nenhum painel a confundir com visita. Os cálculos de frequência (`src/blocos/presenca/frequencia.ts`) e `privado.marcacoes_retencao_sistema` a leem de volta como experimental: a aula só com interessados não conta como falta dos alunos, e quem se matricula no mesmo dia não começa com ausência.
 - Só o ID do interessado, a aula e a etapa vão para `eventos`. Nome e telefone nunca.
 
 Rotas, todas de dono: `GET` e `POST /api/interessados`, `GET /datas`, `GET` e `PATCH /:id`, `POST /:id/experimental`, `/pergunta-feita`, `/perder`, `/usar-cadastro` e `/apagar`.
@@ -52,6 +52,7 @@ Rotas, todas de dono: `GET` e `POST /api/interessados`, `GET /datas`, `GET` e `P
 | Visitante com o mesmo primeiro nome naquela aula | A rotina não afirma a ausência. O dono confere |
 | Celular com a lista baixada antes da marcação | A experimental não aparece naquele aparelho. A equipe pode usar "+ Visitante", e vale a linha anterior |
 | Remarcou, e chega presença da aula antiga | Fica gravada na aula antiga e não muda a etapa |
+| Marcada de novo na aula em que a criança já veio | Vai direto para "compareceu", com a pergunta no dia seguinte |
 | Quem já compareceu | Não marca outra experimental (PR-19: uma, gratuita) |
 | "Perdido" | Não reabre por presença atrasada. Marcar nova data reabre |
 | "Matricular" enviado duas vezes | O segundo pedido espera o primeiro e recebe 409. Não nasce segundo cadastro |
@@ -65,8 +66,14 @@ A rotina roda uma vez por dia, às 6h de Brasília, e só fecha dias já encerra
 ## 5. Dados pessoais (LGPD)
 
 - Da criança, só nome e idade em anos. A data de nascimento é pedida na matrícula.
-- **Exportação e exclusão do titular** incluem os interessados ligados à pessoa ou ao dependente dela, e os ainda sem cadastro com o mesmo telefone. Na exclusão da responsável, a presença da criança que continua cadastrada fica, sem apontar para o interessado.
+- **Exportação e exclusão do titular** incluem os interessados ligados à pessoa ou ao dependente dela, e os que têm o telefone dela, mesmo já matriculados: quem fez o contato pode não ser quem ficou como responsável. Na exclusão da responsável, a presença da criança que continua cadastrada fica, sem apontar para o interessado.
 - **Quem não virou cadastro** não aparece no fluxo do titular, que parte de `pessoas`. Por isso a tela tem "Apagar dados", só do dono, que apaga também o nome nas marcações de presença.
+
+Limites conhecidos, sem correção neste card:
+
+- **Corrigir o nome da criança** no interessado não corrige o nome nas presenças já gravadas.
+- **Nome por identificador:** quem é da equipe e tiver o identificador de um interessado de outra turma consegue ler o nome da criança, gravando uma marcação com ele. O identificador só chega à equipe pelas aulas das turmas dela, então é improvável. A correção ficou para depois, porque a fila de celulares com a lista antiga depende de a marcação ser aceita.
+- **Aula que fica sem marcação nenhuma:** se todas as marcações da aula eram do interessado apagado, ela volta a contar como aula sem marcação, com ausência de todos. A exclusão de uma pessoa cadastrada já tem o mesmo efeito.
 
 ## 6. Renumerar as migrations
 
@@ -75,7 +82,7 @@ A `0148` foi gerada pelo Drizzle e a `0149` é a custom de RLS. O COM.4 (PR 31) 
 1. guarde o SQL da `0149` fora da pasta e apague `0148`, `0149`, os dois snapshots e as duas entradas do `_journal.json`;
 2. atualize a branch com a `main` nova e rode `pnpm exec drizzle-kit generate --name=interessados_vnd1`;
 3. rode `pnpm exec drizzle-kit generate --custom --name=rls_interessados_vnd1` e cole o SQL guardado;
-4. **refaça a partir da versão mais recente da `main`** o que a `0149` substitui: `fixar_pedido_titular` (aqui, da `0142`), `previa_titular` e `apagar_dados_titular_bloco` (da `0147`), `conferir_presenca` (da `0052`) e a visão `presenca_atual`. Acrescente só os trechos com `oportunidades`, `oportunidade_id` e o ramo `vendas`. Colar a versão antiga apagaria, sem erro, o que outro card incluiu. **Atenção ao COM.4:** depois dele, as três funções da LGPD partem da `0149` dele, não das versões citadas acima. Partir da base deste card apagaria, sem erro, o trecho de `janelas_whatsapp`. Confira com um `diff` entre a versão da `main` e a nova: só podem aparecer acréscimos deste card;
+4. **refaça a partir da versão mais recente da `main`** o que a `0149` substitui: `fixar_pedido_titular` (aqui, da `0142`), `previa_titular` e `apagar_dados_titular_bloco` (da `0147`), `conferir_presenca` (da `0052`), `marcacoes_retencao_sistema` (da `0122`) e a visão `presenca_atual`. Acrescente só os trechos com `oportunidades`, `oportunidade_id` e o ramo `vendas`. Colar a versão antiga apagaria, sem erro, o que outro card incluiu. **Atenção ao COM.4:** depois dele, as três funções da LGPD partem da `0149` dele, não das versões citadas acima. Partir da base deste card apagaria, sem erro, o trecho de `janelas_whatsapp`. Confira com um `diff` entre a versão da `main` e a nova: só podem aparecer acréscimos deste card;
 5. ajuste o número do snapshot em `tests/banco/esquema.test.ts` e as contagens de tabelas em `tests/banco/checar-tabelas.test.ts` e `tests/isolamento/isolamento.test.ts`.
 
 ## 7. O que os próximos cards encontram

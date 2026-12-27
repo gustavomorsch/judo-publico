@@ -146,7 +146,12 @@ async function buscarInteressados(
     left join public.compromissos c on c.espaco_id = o.espaco_id and c.id = o.compromisso_id
     left join public.grupos g on g.espaco_id = c.espaco_id and g.id = c.grupo_id
     where o.espaco_id = ${contexto.espacoId}::uuid and ${filtro}
-    order by o.proxima_acao_em asc nulls last, o.criado_em desc, o.id desc
+    -- Experimental sem aula válida: "Remarcar" hoje, como em paraDto.
+    order by case
+        when o.etapa = 'experimental_marcada' and (c.id is null or c.situacao = 'cancelada')
+          then (${agora.toISOString()}::timestamptz at time zone e.fuso)::date
+        else o.proxima_acao_em
+      end asc nulls last, o.criado_em desc, o.id desc
     limit ${limite}
   `)
   return res.rows.map(paraDto)
@@ -257,9 +262,15 @@ async function marcarNaTransacao(
   compromissoId: string,
   agora: Date,
 ): Promise<void> {
-  const res = await tx.execute<{ cancelada: boolean; passada: boolean }>(sql`
+  const res = await tx.execute<{ cancelada: boolean; passada: boolean; veio: boolean; dia_seguinte: string }>(sql`
     select c.situacao = 'cancelada' as cancelada,
-      c.dia < (${agora.toISOString()}::timestamptz at time zone e.fuso)::date as passada
+      c.dia < (${agora.toISOString()}::timestamptz at time zone e.fuso)::date as passada,
+      exists (
+        select 1 from public.presenca_atual pa
+        where pa.espaco_id = c.espaco_id and pa.compromisso_id = c.id
+          and pa.oportunidade_id = ${id}::uuid and pa.situacao = 'experimental'
+      ) as veio,
+      to_char(c.dia + 1, 'YYYY-MM-DD') as dia_seguinte
     from public.compromissos c join public.espacos e on e.id = c.espaco_id
     where c.espaco_id = ${contexto.espacoId}::uuid and c.id = ${compromissoId}::uuid
   `)
@@ -271,7 +282,12 @@ async function marcarNaTransacao(
   if (aula.passada) throw new ErroDesfazer(conflito('Escolha uma data de hoje em diante.'))
   await tx
     .update(oportunidades)
-    .set({ etapa: 'experimental_marcada', compromissoId, proximaAcao: null, proximaAcaoEm: null })
+    .set(
+      // A criança já veio a esta aula: o dono a tinha dado como perdida ou remarcado antes de a presença chegar da fila.
+      aula.veio
+        ? { etapa: 'compareceu', compromissoId, proximaAcao: 'perguntar_como_foi', proximaAcaoEm: aula.dia_seguinte }
+        : { etapa: 'experimental_marcada', compromissoId, proximaAcao: null, proximaAcaoEm: null },
+    )
     .where(chaveDe(contexto, id))
   await registrarEvento(tx, contexto, {
     tipo: TIPOS_EVENTO_VENDAS.experimentalMarcada,

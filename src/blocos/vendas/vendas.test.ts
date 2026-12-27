@@ -23,8 +23,17 @@ import {
 } from '../../servidor/transacao.ts'
 import { compromissos } from '../agenda/index.ts'
 import { eventos } from '../nucleo/index.ts'
-import { criarRotasPessoas } from '../pessoas/index.ts'
-import { gravarPresencaFila, obterListaPresencaCompromisso, presencas } from '../presenca/index.ts'
+import { criarRotasPessoas, vinculos } from '../pessoas/index.ts'
+import {
+  frequencia,
+  frequenciaGrupo,
+  gravarPresencaFila,
+  listarPresencaAtual,
+  obterFrequenciaMediaEspacoNoBanco,
+  obterFrequenciaPessoasNoBanco,
+  obterListaPresencaCompromisso,
+  presencas,
+} from '../presenca/index.ts'
 import {
   apagarInteressado,
   atualizarInteressado,
@@ -157,6 +166,7 @@ async function matricular(interessado: InteressadoDto, mudancas: Record<string, 
   })
   return { status: resposta.status, dados: (await resposta.json()) as CadastroRapidoDto }
 }
+const encerrarDia = (dia: string) => sistema(donoA.espacoId, (tx) => encerrarExperimentaisNoBanco(tx, donoA.espacoId, dia))
 const contarPessoas = async (nome: string) =>
   Number((await banco.db.execute<{ n: string }>(sql`select count(*) as n from public.pessoas where nome = ${nome}`)).rows[0]!.n)
 
@@ -378,6 +388,145 @@ describe('interessado e experimental (VND.1)', () => {
     expect(dadosDe(await atualizarInteressado(executar, donoA, id, { criancaIdade: 8 })).criancaIdade).toBe(8)
   })
 
+  it('remarcar para a aula em que a criança já veio volta para "compareceu", e a rotina não a dá como ausente', async () => {
+    const veio = { etapa: 'compareceu', proximaAcao: 'perguntar_como_foi', proximaAcaoEm: deslocarDataIso(hoje, 1) }
+    // Dado como perdido por engano depois da presença.
+    const aula = await novaAula()
+    const a = await novo({ compromissoId: aula })
+    await marcar(equipeA, aula, a.id, true)
+    dadosDe(await perderInteressado(executar, donoA, a.id))
+    expect(dadosDe(await marcarExperimental(executar, donoA, a.id, aula))).toMatchObject(veio)
+
+    // Remarcado para outra data, a presença da primeira chega da fila e o dono volta para ela.
+    const outra = await novaAula(1)
+    const b = await novo({ compromissoId: aula })
+    dadosDe(await marcarExperimental(executar, donoA, b.id, outra))
+    await marcar(equipeA, aula, b.id, true)
+    expect(await ler(b.id)).toMatchObject({ etapa: 'experimental_marcada', proximaAcao: null, experimental: { compromissoId: outra } })
+    expect(dadosDe(await marcarExperimental(executar, donoA, b.id, aula))).toMatchObject(veio)
+
+    // Vale a marcação mais recente: quem foi desmarcado continua esperando.
+    const c = await novo({ compromissoId: aula })
+    await marcar(equipeA, aula, c.id, true, { em: new Date(Date.now() - 2000) })
+    await marcar(equipeA, aula, c.id, false)
+    dadosDe(await perderInteressado(executar, donoA, c.id))
+    expect(dadosDe(await marcarExperimental(executar, donoA, c.id, aula))).toMatchObject({ etapa: 'experimental_marcada', proximaAcao: null })
+
+    // A rotina confere por conta própria, mesmo com a etapa atrasada.
+    await banco.db.update(oportunidades).set({ etapa: 'experimental_marcada', proximaAcao: null, proximaAcaoEm: null })
+      .where(eq(oportunidades.id, a.id))
+    await encerrarDia(deslocarDataIso(hoje, 1))
+    expect((await ler(a.id)).etapa).toBe('experimental_marcada')
+    expect((await ler(c.id)).etapa).toBe('nao_compareceu')
+  })
+
+  it('depois de remarcar, a aula antiga não mostra visitante solto nem repetido', async () => {
+    const aula = await novaAula()
+    const { id } = await novo({ compromissoId: aula })
+    const inicio = Date.now()
+    await marcar(equipeA, aula, id, true, { em: new Date(inicio - 4000) })
+    await marcar(equipeA, aula, id, true, { em: new Date(inicio - 3000) })
+    expect(await listarPresencaAtual(executar, donoA, aula)).toMatchObject([{ situacao: 'experimental' }])
+    await marcar(equipeA, aula, id, false, { em: new Date(inicio - 2000) })
+    dadosDe(await marcarExperimental(executar, donoA, id, await novaAula(1)))
+    expect(await listarPresencaAtual(executar, donoA, aula)).toEqual([])
+    expect(await lista(donoA, aula)).toMatchObject({ experimentais: [], visitantes: [] })
+    expect((await prepararDia(executar, donoA)).listas.find((l) => l.compromisso.id === aula)?.visitantes).toEqual([])
+  })
+
+  it('aula cancelada depois da lista feita não vira ausência, e "Remarcar" sobe na lista', async () => {
+    const aula = await novaAula()
+    const { id } = await novo({ compromissoId: aula })
+    await marcar(equipeA, aula, id, false)
+    const semAcao = await novo({ compromissoId: await novaAula(2) })
+    await banco.db.update(compromissos).set({ situacao: 'cancelada', motivoCancelamento: 'feriado' }).where(eq(compromissos.id, aula))
+    await encerrarDia(deslocarDataIso(hoje, 1))
+    expect(await ler(id)).toMatchObject({ etapa: 'experimental_marcada', proximaAcao: 'remarcar' })
+    const ids = dadosDe(await listarInteressados(executar, donoA, 'abertos')).itens.map((i) => i.id)
+    expect(ids.indexOf(id)).toBeLessThan(ids.indexOf(semAcao.id))
+  })
+
+  it('visitante de mesmo primeiro nome vale também sem o acento', async () => {
+    const aula = await novaAula()
+    const { id } = await novo({ compromissoId: aula, criancaNome: 'Vitória' })
+    await executar(equipeA, (tx) => gravarPresencaFila(tx, equipeA, { id: uuidv7() }, {
+      compromissoId: aula, pessoaId: null, nomeVisitante: 'vitoria Lima', situacao: 'experimental', marcadoEm: new Date().toISOString(),
+    }))
+    await encerrarDia(deslocarDataIso(hoje, 1))
+    expect((await ler(id)).etapa).toBe('experimental_marcada')
+  })
+
+  it('a experimental não muda a frequência de ninguém, tenha vindo ou não', async () => {
+    const grupoId = uuidv7()
+    await banco.db.execute(sql`
+      insert into public.grupos
+      select (jsonb_populate_record(g, jsonb_build_object('id', ${grupoId}::text, 'nome', 'Grupo da frequência'))).*
+      from public.grupos g where g.id = ${DEMO_IDS.grupoA}::uuid
+    `)
+    const matriculada = DEMO_IDS.filhoA1
+    await banco.db.insert(vinculos).values({
+      id: uuidv7(), espacoId: donoA.espacoId, pessoaId: matriculada, grupoId, localId: DEMO_IDS.localColegioX, inicioEm: deslocarDataIso(hoje, -30),
+    })
+    const periodo = { inicio: hoje, fim: hoje }
+    const medir = async (pessoaId: string = matriculada) => {
+      const porPessoa = dadosDe(await frequencia(executar, donoA, pessoaId, periodo))
+      const porGrupo = dadosDe(await frequenciaGrupo(executar, donoA, grupoId, periodo))
+      const retencao = await sistema(donoA.espacoId, (tx) => tx.execute<{ pessoa_id: string | null; marcacoes: Record<string, string> }>(sql`
+        select pessoa_id::text, marcacoes from privado.marcacoes_retencao_sistema(${hoje}::date, ${hoje}::date)
+      `))
+      return {
+        pessoa: [porPessoa.presencas, porPessoa.realizadas],
+        grupo: [porGrupo.presencas, porGrupo.realizadas, porGrupo.compromissosRealizados],
+        lote: (await executar(donoA, (tx) => obterFrequenciaPessoasNoBanco(tx, donoA.espacoId, [{ pessoaId, inicio: hoje }], hoje))).get(pessoaId),
+        media: await executar(donoA, (tx) => obterFrequenciaMediaEspacoNoBanco(tx, donoA.espacoId, periodo)),
+        foraDaRetencao: Object.keys(retencao.rows.find((l) => l.pessoa_id === null)?.marcacoes ?? {}),
+        naRetencao: retencao.rows.find((l) => l.pessoa_id === pessoaId)?.marcacoes ?? {},
+      }
+    }
+    // Uma aula com presença, para a média do espaço ter o que perder.
+    const base = await novaAula(0, grupoId)
+    const presente = (compromissoId: string) => executar(donoA, (tx) => gravarPresencaFila(tx, donoA, { id: uuidv7() }, {
+      compromissoId, pessoaId: matriculada, nomeVisitante: null, situacao: 'presente', marcadoEm: new Date().toISOString(),
+    }))
+    await presente(base)
+    const { pessoa, grupo, lote, media, naRetencao } = await medir()
+    const antes = { pessoa, grupo, lote, media }
+    expect(naRetencao[base]).toBe('presente')
+    expect(antes.grupo).toEqual([1, 1, 1])
+
+    const aula = await novaAula(0, grupoId)
+    const interessado = await novo({ compromissoId: aula, criancaNome: 'Lucas Frequencia' })
+    const inicio = Date.now() - 10_000
+    for (const [i, veio] of [false, true, false].entries()) {
+      await marcar(donoA, aula, interessado.id, veio, { em: new Date(inicio + i * 1000) })
+      const depois = await medir()
+      expect(depois, `veio: ${veio}`).toMatchObject(antes)
+      expect(depois.foraDaRetencao).toContain(aula)
+    }
+
+    // Quem se matricula no mesmo dia não começa com ausência, nem quando a aula tem outras marcações.
+    const { dados: cadastro, status } = await matricular(interessado, { grupoId })
+    expect(status).toBe(201)
+    const doDia = async () => {
+      const { pessoa, lote, naRetencao } = await medir(cadastro.pessoa.id)
+      return { pessoa, lote, situacao: naRetencao[aula] }
+    }
+    // Só a aula de base, em que a criança não foi marcada, conta para ela.
+    const soABase = { pessoa: [0, 1], lote: { presencas: 0, realizadas: 1 }, situacao: 'experimental' }
+    expect(await doDia()).toEqual(soABase)
+    await presente(aula)
+    expect(await doDia()).toEqual(soABase)
+    expect((await medir()).foraDaRetencao).not.toContain(aula)
+
+    // Aula realizada sem marcação nenhuma continua contando como ausência de todos.
+    const semMarcacao = await novaAula(0, grupoId)
+    const { pessoa: [presencasAntes, realizadasAntes] } = await medir()
+    await banco.db.update(compromissos).set({ situacao: 'realizada' }).where(eq(compromissos.id, semMarcacao))
+    const final = await medir()
+    expect(final.pessoa).toEqual([presencasAntes, realizadasAntes! + 1])
+    expect(final.foraDaRetencao).not.toContain(semMarcacao)
+  })
+
   it('usa o cadastro que já existe só quando está ativo', async () => {
     const interessado = await novo()
     expect(await usarCadastroExistente(executar, donoA, interessado.id, DEMO_IDS.pessoaB1)).toMatchObject({ ok: false, status: 404 })
@@ -440,6 +589,29 @@ describe('interessado: dados pessoais (VND.1)', () => {
       select oportunidade_id, pessoa_id from public.presenca_atual where compromisso_id = ${aula}::uuid
     `)
     expect(restantes.rows).toEqual([{ oportunidade_id: null, pessoa_id: cadastro.pessoa.id }])
+  })
+
+  it('alcança quem fez o contato e só depois foi cadastrada, com a matrícula em nome de outra pessoa', async () => {
+    const aula = await novaAula()
+    const interessado = await novo({ compromissoId: aula, responsavelNome: 'Marina Contato', criancaNome: 'Lucas Contato' })
+    await marcar(equipeA, aula, interessado.id, true)
+    const { dados: cadastro, status } = await matricular(interessado, {
+      responsavel: { nome: 'Pai Contato', telefone: entrada().telefone, tipo: 'pai' },
+    })
+    expect(status).toBe(201)
+    const mae = uuidv7()
+    await banco.db.execute(sql`
+      insert into public.pessoas (id, espaco_id, nome, telefone)
+      values (${mae}::uuid, ${donoA.espacoId}::uuid, 'Marina Contato', ${interessado.telefone})
+    `)
+
+    expect((await executar(donoA, (tx) => previaTitular(tx, donoA, mae))).contagens.oportunidades).toBe(1)
+    expect(JSON.stringify(await executar(donoA, (tx) => exportarTitular(tx, donoA, mae, ['nucleo', 'pessoas'])))).toContain('Lucas Contato')
+    await executar(donoA, (tx) => apagarTitular(tx, donoA, mae, 'Marina Contato'))
+    expect(await banco.db.select().from(oportunidades).where(eq(oportunidades.telefone, interessado.telefone))).toEqual([])
+    // A criança continua cadastrada, com a presença dela.
+    expect(await contarPessoas('Lucas Contato')).toBe(1)
+    expect(await listarPresencaAtual(executar, donoA, aula)).toMatchObject([{ pessoaId: cadastro.pessoa.id, situacao: 'experimental' }])
   })
 })
 

@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm'
+import { eq, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   calcularAusenciasSeguidas,
@@ -56,6 +56,27 @@ function resolverPeriodoInformado(
   return validarPeriodoFrequencia(periodo)
 }
 
+// Marcações usadas no cálculo. A visão presenca_atual esconde a "não veio" de um interessado (VND.1); aqui ela entra como
+// experimental. Sem isso, a aula só com interessados pareceria uma aula sem marcação, em que todos faltaram.
+function marcacoesDosCompromissosSql(espacoId: string, compromissos: SQL): SQL {
+  return sql`
+    select pa.compromisso_id, pa.pessoa_id, pa.situacao
+    from public.presenca_atual pa
+    where pa.espaco_id = ${espacoId}::uuid
+      and pa.compromisso_id = any (${compromissos})
+    union all
+    select p.compromisso_id, pl.pessoa_id, 'experimental'
+    from public.presencas p
+    left join public.presencas_ligacoes pl
+      on pl.espaco_id = p.espaco_id
+     and pl.presenca_id = p.id
+    where p.espaco_id = ${espacoId}::uuid
+      and p.compromisso_id = any (${compromissos})
+      and p.oportunidade_id is not null
+      and p.situacao = 'falta'
+  `
+}
+
 async function carregarPresencasPessoaNosCompromissos(
   tx: TransacaoNodePg,
   espacoId: string,
@@ -81,12 +102,12 @@ async function carregarPresencasPessoaNosCompromissos(
     situacao: SituacaoPresenca
   }>(sql`
     select
-      pa.compromisso_id::text as compromisso_id,
-      pa.situacao
-    from public.presenca_atual pa
-    where pa.espaco_id = ${espacoId}::uuid
-      and pa.pessoa_id = ${pessoaId}::uuid
-      and pa.compromisso_id in (${listaIds})
+      m.compromisso_id::text as compromisso_id,
+      m.situacao
+    from (${marcacoesDosCompromissosSql(espacoId, sql`array[${listaIds}]`)}) m
+    where m.pessoa_id = ${pessoaId}::uuid
+    -- Se houver mais de uma, a marcação regular vem por último e vale.
+    order by (m.situacao = 'experimental') desc
   `)
 
   for (const linha of marcacoesPessoa.rows) {
@@ -107,13 +128,11 @@ async function carregarPresencasPessoaNosCompromissos(
       marcacoes_regulares: number
     }>(sql`
       select
-        pa.compromisso_id::text as compromisso_id,
+        m.compromisso_id::text as compromisso_id,
         count(*)::int as total_marcacoes,
-        count(*) filter (where pa.situacao in ('presente', 'falta', 'falta_justificada'))::int as marcacoes_regulares
-      from public.presenca_atual pa
-      where pa.espaco_id = ${espacoId}::uuid
-        and pa.compromisso_id in (${idsSemMarcacao})
-      group by pa.compromisso_id
+        count(*) filter (where m.situacao in ('presente', 'falta', 'falta_justificada'))::int as marcacoes_regulares
+      from (${marcacoesDosCompromissosSql(espacoId, sql`array[${idsSemMarcacao}]`)}) m
+      group by m.compromisso_id
     `)
     for (const linha of resumo.rows) {
       if (Number(linha.total_marcacoes) > 0 && Number(linha.marcacoes_regulares) === 0) {
@@ -159,12 +178,11 @@ async function carregarPresencasCompromissosNoBanco(
     situacao: SituacaoPresenca
   }>(sql`
     select
-      pa.compromisso_id::text as compromisso_id,
-      pa.pessoa_id::text as pessoa_id,
-      pa.situacao
-    from public.presenca_atual pa
-    where pa.espaco_id = ${espacoId}::uuid
-      and pa.compromisso_id in (${listaIds})
+      m.compromisso_id::text as compromisso_id,
+      m.pessoa_id::text as pessoa_id,
+      m.situacao
+    from (${marcacoesDosCompromissosSql(espacoId, sql`array[${listaIds}]`)}) m
+    order by (m.situacao = 'experimental') desc
   `)
 
   for (const linha of res.rows) {
@@ -716,10 +734,7 @@ export async function obterFrequenciaMediaEspacoNoBanco(
         and privado.pode_acessar_grupo(g.id)
     ),
     marcacoes as materialized (
-      select pa.compromisso_id, pa.pessoa_id, pa.situacao
-      from public.presenca_atual pa
-      where pa.espaco_id = ${espacoId}::uuid
-        and pa.compromisso_id = any (array(select id from compromissos_do_periodo))
+      ${marcacoesDosCompromissosSql(espacoId, sql`array(select id from compromissos_do_periodo)`)}
     ),
     vinculos_do_periodo as materialized (
       select v.pessoa_id, v.grupo_id, v.inicio_em, v.fim_em
@@ -753,6 +768,7 @@ export async function obterFrequenciaMediaEspacoNoBanco(
       from marcacoes
       where pessoa_id is not null
     ),
+    -- max: a marcação regular vale sobre "experimental".
     pares_ativos as (
       select max(situacao) as situacao
       from pares_e_marcacoes
@@ -800,10 +816,7 @@ export async function obterFrequenciaPessoasNoBanco(
         and c.dia <= ${fim}::date
     ),
     marcacoes as materialized (
-      select pa.compromisso_id, pa.pessoa_id, pa.situacao
-      from public.presenca_atual pa
-      where pa.espaco_id = ${espacoId}::uuid
-        and pa.compromisso_id = any (array(select id from compromissos_do_periodo))
+      ${marcacoesDosCompromissosSql(espacoId, sql`array(select id from compromissos_do_periodo)`)}
     ),
     vinculos_pedidos as materialized (
       select pd.pessoa_id, pd.inicio, v.grupo_id, v.inicio_em, v.fim_em
@@ -837,6 +850,7 @@ export async function obterFrequenciaPessoasNoBanco(
       from marcacoes
       where pessoa_id is not null
     ),
+    -- max: a marcação regular vale sobre "experimental".
     pares as (
       select pessoa_id, max(situacao) as situacao, bool_or(com_grupo) as com_grupo
       from pares_e_marcacoes

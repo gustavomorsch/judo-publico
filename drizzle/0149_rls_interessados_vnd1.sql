@@ -79,6 +79,48 @@ FROM (
 ) a
 WHERE NOT (a.situacao = 'falta' AND a.nome_visitante IS NOT NULL);
 --> statement-breakpoint
+-- Igual à 0122, mais a "não veio" dos interessados, que a visão esconde: entra como experimental. Sem isso, a aula só com
+-- interessados contaria como falta de todos. A mesma regra está em src/blocos/presenca/frequencia.ts.
+CREATE OR REPLACE FUNCTION privado.marcacoes_retencao_sistema(p_inicio date, p_fim date)
+RETURNS TABLE (pessoa_id uuid, marcacoes jsonb)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  WITH marcas AS (
+    SELECT m.compromisso_id, m.pessoa_id, m.situacao
+    FROM public.presenca_atual m
+    JOIN public.compromissos c ON c.espaco_id = m.espaco_id AND c.id = m.compromisso_id
+    WHERE m.espaco_id = NULLIF(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
+      AND c.espaco_id = NULLIF(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
+      AND c.dia BETWEEN p_inicio AND p_fim
+    UNION ALL
+    SELECT p.compromisso_id, pl.pessoa_id, 'experimental'
+    FROM public.presencas p
+    JOIN public.compromissos c ON c.espaco_id = p.espaco_id AND c.id = p.compromisso_id
+    LEFT JOIN public.presencas_ligacoes pl ON pl.espaco_id = p.espaco_id AND pl.presenca_id = p.id
+    WHERE p.espaco_id = NULLIF(pg_catalog.current_setting('app.espaco_id', true), '')::uuid
+      AND c.dia BETWEEN p_inicio AND p_fim
+      AND p.oportunidade_id IS NOT NULL
+      AND p.situacao = 'falta'
+  )
+  -- Se houver mais de uma da mesma pessoa na aula, a marcação regular vem por último e vale.
+  SELECT m.pessoa_id, pg_catalog.jsonb_object_agg(m.compromisso_id, m.situacao ORDER BY (m.situacao = 'experimental') DESC)
+  FROM marcas m
+  WHERE m.pessoa_id IS NOT NULL
+  GROUP BY m.pessoa_id
+  UNION ALL
+  SELECT NULL::uuid, pg_catalog.jsonb_object_agg(s.compromisso_id, 'visitante')
+  FROM (
+    SELECT m.compromisso_id
+    FROM marcas m
+    GROUP BY m.compromisso_id
+    HAVING pg_catalog.bool_and(m.situacao IN ('visitante', 'experimental'))
+  ) s
+  HAVING count(*) > 0
+$$;
+--> statement-breakpoint
 -- Igual à 0052, com uma diferença: a marcação de um interessado não exige vínculo.
 CREATE OR REPLACE FUNCTION privado.conferir_presenca()
 RETURNS trigger
@@ -290,8 +332,8 @@ REVOKE ALL ON FUNCTION privado.experimentais_dos_compromissos(uuid[]) FROM PUBLI
 GRANT EXECUTE ON FUNCTION privado.experimentais_dos_compromissos(uuid[]) TO app_usuario;
 --> statement-breakpoint
 -- Fim do dia (rotina): quem tinha experimental num dia já encerrado, numa aula com a lista feita, e não veio. Sem a lista, com
--- a aula cancelada ou fora da agenda, ninguém é dado como ausente. Se alguém com o mesmo primeiro nome foi lançado como
--- visitante naquela aula (celular com a lista antiga), também não: o dono confere.
+-- a aula cancelada ou fora da agenda, ninguém é dado como ausente, nem quem está marcado como "veio". Se alguém com o mesmo
+-- primeiro nome foi lançado como visitante naquela aula (celular com a lista antiga), também não: o dono confere.
 CREATE FUNCTION privado.encerrar_experimentais_do_dia(p_hoje date)
 RETURNS TABLE (oportunidade_id uuid, compromisso_id uuid)
 LANGUAGE sql
@@ -311,12 +353,17 @@ AS $$
       SELECT 1 FROM public.presencas p WHERE p.espaco_id = c.espaco_id AND p.compromisso_id = c.id
     )
     AND NOT EXISTS (
+      SELECT 1 FROM public.presenca_atual pa
+      WHERE pa.espaco_id = c.espaco_id AND pa.compromisso_id = c.id AND pa.oportunidade_id = o.id AND pa.situacao = 'experimental'
+    )
+    AND NOT EXISTS (
       SELECT 1 FROM public.presencas v
       WHERE v.espaco_id = c.espaco_id
         AND v.compromisso_id = c.id
         AND v.oportunidade_id IS NULL
         AND v.nome_visitante IS NOT NULL
-        AND pg_catalog.lower(pg_catalog.split_part(v.nome_visitante, ' ', 1)) = pg_catalog.lower(pg_catalog.split_part(o.crianca_nome, ' ', 1))
+        AND pg_catalog.split_part(privado.normalizar_nome_busca(v.nome_visitante), ' ', 1)
+          = pg_catalog.split_part(privado.normalizar_nome_busca(o.crianca_nome), ' ', 1)
     )
   RETURNING o.id, c.id
 $$;
@@ -360,14 +407,14 @@ REVOKE ALL ON FUNCTION privado.apagar_interessado(uuid) FROM PUBLIC, app_usuario
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION privado.apagar_interessado(uuid) TO app_usuario;
 --> statement-breakpoint
--- Interessados de uma pessoa cadastrada: os que viraram o cadastro dela ou do dependente dela, e os ainda sem cadastro com o
--- mesmo telefone.
+-- Interessados de uma pessoa cadastrada: os que viraram o cadastro dela ou do dependente dela e os que têm o telefone dela,
+-- mesmo já matriculados: quem fez o contato pode não ser quem ficou como responsável.
 CREATE FUNCTION privado.oportunidades_titular(p uuid) RETURNS SETOF uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT o.id FROM public.oportunidades o
   JOIN public.pessoas pessoa ON pessoa.espaco_id = o.espaco_id AND pessoa.id = p
   WHERE o.espaco_id = privado.espaco_titular()
-    AND (o.pessoa_id = p OR o.responsavel_id = p OR (o.pessoa_id IS NULL AND o.telefone = pessoa.telefone))
+    AND (o.pessoa_id = p OR o.responsavel_id = p OR o.telefone = pessoa.telefone)
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION privado.oportunidades_titular(uuid) FROM PUBLIC, app_usuario, app_auth, app_sistema, app_publico;
