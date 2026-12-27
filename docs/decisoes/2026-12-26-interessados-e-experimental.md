@@ -74,6 +74,8 @@ Limites conhecidos, sem correção neste card:
 - **Corrigir o nome da criança** no interessado não corrige o nome nas presenças já gravadas.
 - **Nome por identificador:** quem é da equipe e tiver o identificador de um interessado de outra turma consegue ler o nome da criança, gravando uma marcação com ele. O identificador só chega à equipe pelas aulas das turmas dela, então é improvável. A correção ficou para depois, porque a fila de celulares com a lista antiga depende de a marcação ser aceita.
 - **Aula que fica sem marcação nenhuma:** se todas as marcações da aula eram do interessado apagado, ela volta a contar como aula sem marcação, com ausência de todos. A exclusão de uma pessoa cadastrada já tem o mesmo efeito.
+- **Criança matriculada no próprio dia:** se ela não veio à experimental e essa era a única marcação da aula, apagar os dados de quem fez o contato leva a frequência dela de 0 de 0 para 0 de 1. É o caso anterior, visto na ficha da criança.
+- **Telefone compartilhado:** a busca é pelo número. A exclusão de uma pessoa apaga também os interessados que outra abriu com o mesmo telefone, e a exportação dela traz esses dados. O cadastro e a presença de quem está matriculado ficam.
 
 ## 6. Migrations
 
