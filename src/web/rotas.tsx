@@ -95,6 +95,7 @@ const TelaDemoGruposPreguicosa = lazy(() => import('./demo-grupos'))
 const TelaDemoAgendaPreguicosa = lazy(() => import('./demo-agenda'))
 const TelaLinkPublicoPreguicosa = lazy(() => import('./link-publico'))
 const TelaAvaliacaoGeralPreguicosa = lazy(() => import('./avaliacao-geral'))
+const TelaCampanhaAvaliacoesPreguicosa = lazy(() => import('./campanha-avaliacoes'))
 const ConfiguracoesNomesPreguicoso = lazy(() => import('./configuracoes-nomes'))
 const TelaMembrosPreguicosa = lazy(() => import('./membros'))
 const TelaOrganizacoesPreguicosa = lazy(() => import('./organizacoes'))
@@ -1278,6 +1279,29 @@ function PaginaMetas() {
   )
 }
 
+function PaginaCampanhaAvaliacoes() {
+  return (
+    <RotaAutenticada>
+      <ConteudoComEspaco papelMinimo="dono">
+        {({ espaco }) => (
+          <Suspense
+            fallback={
+              <Card aria-busy="true" aria-label="Carregando campanha de avaliações">
+                <CardContent className="flex flex-col gap-3 pt-6">
+                  <div className="h-7 w-48 max-w-full animate-pulse rounded bg-muted" />
+                  <div className="h-24 w-full animate-pulse rounded bg-muted" />
+                </CardContent>
+              </Card>
+            }
+          >
+            <TelaCampanhaAvaliacoesPreguicosa key={espaco.id} espaco={espaco} />
+          </Suspense>
+        )}
+      </ConteudoComEspaco>
+    </RotaAutenticada>
+  )
+}
+
 function PaginaFeriasEPausas() {
   return (
     <RotaAutenticada>
@@ -2138,6 +2162,7 @@ const componentesBlocos = {
   'painel-financeiro': PaginaPainelFinanceiro,
   'painel-clientes': PaginaPainelClientes,
   metas: PaginaMetas,
+  'campanha-avaliacoes': PaginaCampanhaAvaliacoes,
   cobrancas: PaginaCobrancas,
   'cobrancas-lembretes': PaginaCobrancasLembretes,
   'ferias-e-pausas': PaginaFeriasEPausas,

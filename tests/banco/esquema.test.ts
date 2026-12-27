@@ -9,7 +9,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0145_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0149_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
   expect(atual.tables['public.espacos']?.columns.apelido).toBeDefined()
   expect(atual.tables['public.espacos']?.columns.url_avaliacao_google).toBeDefined()
@@ -113,6 +113,12 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_situacao_valida).toBeDefined()
   expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_enviada_em_consistente).toBeDefined()
   expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_chave_idempotencia_valida).toBeDefined()
+  expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_canal_coerente).toBeDefined()
+  expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_tentativa_em_consistente).toBeDefined()
+  expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_falha_codigo_valido).toBeDefined()
+  expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_resumo_externo_valido).toBeDefined()
+  expect(atual.tables['public.janelas_whatsapp']?.uniqueConstraints.janelas_whatsapp_espaco_telefone_unique).toBeDefined()
+  expect(atual.tables['public.janelas_whatsapp']?.foreignKeys.janelas_whatsapp_espaco_id_espacos_id_fk).toBeDefined()
   expect(atual.tables['public.modelos_mensagem']).toBeDefined()
   expect(atual.tables['public.modelos_mensagem']?.uniqueConstraints.modelos_mensagem_espaco_id_id_unique).toBeDefined()
   expect(atual.tables['public.modelos_mensagem']?.uniqueConstraints.modelos_mensagem_espaco_chave_unique).toBeDefined()

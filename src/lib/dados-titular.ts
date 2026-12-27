@@ -42,7 +42,7 @@ export const ROTULOS_CONTAGENS_TITULAR: Record<string, string> = {
   progressoes: 'Progressões de nível', itens_elegibilidade: 'Decisões em listas de avaliação', aceites: 'Aceites', contratos_equipe: 'Contratos de equipe', alocacoes: 'Alocações em grupos',
   contas_pagar: 'Contas a pagar', pagamentos: 'Pagamentos',
   assinaturas: 'Assinaturas', pausas: 'Pausas de assinatura', cobrancas: 'Cobranças', cobranca_itens: 'Itens de cobrança', recebimentos: 'Recebimentos', acordos: 'Acordos',
-  mensagens: 'Mensagens preparadas',
+  mensagens: 'Mensagens preparadas', janelas_whatsapp: 'Prazos de resposta no WhatsApp',
   riscos: 'Sinais de afastamento', riscos_financeiros: 'Sinais de atraso de pagamento',
   respostas_saida: 'Respostas de pesquisa de saída',
   pedidos_avaliacao: 'Pedidos de avaliação', avaliacoes: 'Avaliações',

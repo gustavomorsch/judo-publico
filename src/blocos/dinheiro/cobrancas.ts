@@ -36,6 +36,7 @@ import {
   listarPessoasDosVinculosNoBanco,
   pessoaExisteNoBanco,
 } from '../pessoas/index.ts'
+import type { OuvinteCobranca, ReferenciaCobranca } from './referencias.ts'
 import {
   assinaturas,
   cobrancaItens,
@@ -849,7 +850,7 @@ export async function criarCobrancaAvulsaNoBanco(
   tx: TransacaoNodePg,
   contexto: ContextoSessao,
   dados: DadosCriarCobrancaAvulsa,
-  opcoes: { agora?: Date } = {},
+  opcoes: { agora?: Date; referencia?: ReferenciaCobranca } = {},
 ): Promise<ResultadoServicoDinheiro<CobrancaDetalhadaDto>> {
   const agoraIso = (opcoes.agora ?? new Date()).toISOString()
   const [{ hojeEspaco, fuso }, pagadorExiste] = await Promise.all([
@@ -934,8 +935,8 @@ export async function criarCobrancaAvulsaNoBanco(
       competencia: null,
       motivoAjuste: null,
       ofertaId,
-      referenciaTipo: null,
-      referenciaId: null,
+      referenciaTipo: opcoes.referencia?.tipo ?? null,
+      referenciaId: opcoes.referencia?.id ?? null,
       valorCentavos: dados.valorCentavos,
     })
     .returning(COLUNAS_ITEM_COBRANCA)
@@ -1295,7 +1296,7 @@ export async function desfazerRecebimento(
   contexto: ContextoSessao,
   cobrancaIdBruto: string,
   recebimentoIdBruto: string,
-  opcoes: { agora?: Date } = {},
+  opcoes: { agora?: Date; ouvinte?: OuvinteCobranca } = {},
 ): Promise<ResultadoServicoDinheiro<ResultadoDesfazerRecebimento>> {
   const param = esquemaParametroDesfazerRecebimento.safeParse({
     id: cobrancaIdBruto,
@@ -1312,9 +1313,14 @@ export async function desfazerRecebimento(
   }
 
   try {
-    return await executar(contexto, (tx) =>
-      desfazerRecebimentoNoBanco(tx, contexto, param.data.id, param.data.recebimentoId, opcoes),
-    )
+    return await executar(contexto, async (tx) => {
+      const resultado = await desfazerRecebimentoNoBanco(tx, contexto, param.data.id, param.data.recebimentoId, opcoes)
+      if (!resultado.ok || !opcoes.ouvinte) return resultado
+      await opcoes.ouvinte.aoDesfazerRecebimento(tx, contexto, param.data.id)
+      // O ouvinte pode ter cancelado a cobrança: devolve a situação que ficou gravada.
+      const atual = await obterCobranca((_ctx, fn) => fn(tx), contexto, param.data.id, opcoes)
+      return atual.ok ? { ok: true as const, dados: { ...resultado.dados, cobranca: atual.dados } } : atual
+    })
   } catch (erro) {
     const mapeado = mapearErroBancoCobranca(erro)
     if (mapeado) return mapeado
@@ -1327,7 +1333,7 @@ export async function registrarRecebimento(
   contexto: ContextoSessao,
   cobrancaIdBruto: string,
   entrada: EntradaRegistrarRecebimento,
-  opcoes: { agora?: Date } = {},
+  opcoes: { agora?: Date; ouvinte?: OuvinteCobranca } = {},
 ): Promise<ResultadoServicoDinheiro<ResultadoRegistrarRecebimento>> {
   const param = esquemaParametroIdCobranca.safeParse({ id: cobrancaIdBruto })
   if (!param.success) {
@@ -1352,12 +1358,16 @@ export async function registrarRecebimento(
   }
 
   try {
-    return await executar(contexto, (tx) =>
-      registrarRecebimentoNoBanco(tx, contexto, param.data.id, validado.data, {
+    return await executar(contexto, async (tx) => {
+      const resultado = await registrarRecebimentoNoBanco(tx, contexto, param.data.id, validado.data, {
         agora: opcoes.agora,
         origem: 'manual',
-      }),
-    )
+      })
+      if (resultado.ok && resultado.dados.cobranca.situacao === 'paga') {
+        await opcoes.ouvinte?.aoPagar(tx, contexto, param.data.id)
+      }
+      return resultado
+    })
   } catch (erro) {
     const mapeado = mapearErroBancoCobranca(erro)
     if (mapeado) return mapeado

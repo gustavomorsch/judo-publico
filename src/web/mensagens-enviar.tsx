@@ -9,16 +9,29 @@ import {
   formatarTelefoneExibicao,
   JANELA_DESFAZER_ENVIO_MS,
   LIMITE_TEXTO_MENSAGEM,
+  ROTULOS_SITUACAO_MENSAGEM,
   type MensagemDto,
   type RespostaListaMensagensDto,
 } from '@/lib/comunicacao'
 import type { ResumoLembretesPagamentoDto } from '@/lib/dinheiro'
 import { formatarDataHoraDocumentos } from '@/lib/documentos'
 import { gerarLinkWhatsApp } from '@/lib/organizacoes'
+import { explicarFalhaMensagem } from '@/lib/whatsapp'
 import type { EspacoUsuario } from './espacos-api'
 import { useTermos } from './use-termos'
 
 type AbaMensagens = 'preparada' | 'enviada'
+
+// Mensagem da API (COM.4) mostra a situação que veio da Meta; a do envio assistido continua só com a data.
+function descreverSituacao(mensagem: MensagemDto, fuso: string): string {
+  if (mensagem.canal === 'api' && mensagem.situacao !== 'enviada') {
+    const quando = mensagem.enviadaEm
+      ? `enviada em ${formatarDataHoraDocumentos(mensagem.enviadaEm, fuso)}`
+      : `pedida em ${formatarDataHoraDocumentos(mensagem.preparadaEm, fuso)}`
+    return `${ROTULOS_SITUACAO_MENSAGEM[mensagem.situacao]}, ${quando}`
+  }
+  return mensagem.enviadaEm ? `Enviada em ${formatarDataHoraDocumentos(mensagem.enviadaEm, fuso)}` : 'Enviada'
+}
 
 interface ErroRespostaApi {
   error?: { message?: string; details?: Record<string, string[]> }
@@ -838,11 +851,12 @@ export default function TelaMensagensEnviar({
                       {item.destinatarioNome}
                     </h2>
                     <span className="text-xs text-muted-foreground wrap-anywhere">
-                      {item.enviadaEm
-                        ? `Enviada em ${formatarDataHoraDocumentos(item.enviadaEm, fuso)}`
-                        : 'Enviada'}
+                      {descreverSituacao(item, fuso)}
                     </span>
                   </div>
+                  {explicarFalhaMensagem(item) ? (
+                    <p className="text-sm text-destructive wrap-anywhere">{explicarFalhaMensagem(item)}</p>
+                  ) : null}
                   <p className="text-sm text-muted-foreground wrap-anywhere">
                     {formatarTelefoneExibicao(item.telefone)}
                   </p>

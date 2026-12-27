@@ -23,6 +23,7 @@ function criarMensagem(parcial: Partial<MensagemDto> & { id: string }): Mensagem
     situacao: 'preparada',
     preparadaEm: '2026-12-17T14:00:00.000Z',
     enviadaEm: null,
+    falhaCodigo: null,
     linkWhatsApp: gerarLinkWhatsApp(telefone, textoFinal) ?? '',
     ...parcial,
   }
@@ -95,7 +96,7 @@ function montarApp({
       }
       const params = new URL(url, 'http://localhost').searchParams
       const situacao = params.get('situacao') ?? 'preparada'
-      const filtradas = bancoMensagens.filter((m) => situacao === 'todas' || m.situacao === situacao)
+      const filtradas = bancoMensagens.filter((m) => situacao === 'todas' || m.situacao === situacao || (situacao === 'enviada' && m.canal === 'api'))
       const contagens = {
         preparadas: bancoMensagens.filter((m) => m.situacao === 'preparada').length,
         enviadas: bancoMensagens.filter((m) => m.situacao === 'enviada').length,
@@ -256,6 +257,29 @@ describe('TelaMensagensEnviar (/mensagens, COM.2)', () => {
     })
 
     expect(screen.queryByRole('button', { name: /Desfazer/ })).not.toBeInTheDocument()
+  })
+
+  it('COM.4: a lista mostra a situação da mensagem da API e explica a falha, sem mudar a do envio assistido', async () => {
+    const enviadaEm = '2026-12-17T15:00:00.000Z'
+    const daApi = { canal: 'api', modeloChave: 'hello_world' } as const
+    montarApp({
+      mensagensIniciais: [
+        criarMensagem({ id: 'a1', ...daApi, situacao: 'lida', enviadaEm }),
+        criarMensagem({ id: 'a2', ...daApi, situacao: 'falhou', falhaCodigo: '130497' }),
+        criarMensagem({ id: 'a3', ...daApi, situacao: 'sem_confirmacao', falhaCodigo: 'SEM_RESPOSTA' }),
+        criarMensagem({ id: 'm1', situacao: 'enviada', enviadaEm }),
+      ],
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: /^Enviadas/ }))
+
+    expect(await screen.findByText('Lida, enviada em 17/12/2026 12:00')).toBeInTheDocument()
+    expect(screen.getByText('Falhou, pedida em 17/12/2026 11:00')).toBeInTheDocument()
+    expect(
+      screen.getByText('A Meta bloqueou o envio deste número para o país do celular. Código 130497.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Sem confirmação, pedida em 17/12/2026 11:00')).toBeInTheDocument()
+    expect(screen.getByText(/^Não deu para confirmar se a mensagem saiu\..*Código SEM_RESPOSTA\.$/)).toBeInTheDocument()
+    expect(screen.getByText('Enviada em 17/12/2026 12:00')).toBeInTheDocument()
   })
 
   it('cobre estados de erro com Tentar de novo, estado vazio, pior caso com nome longo e bloqueio de equipe', async () => {

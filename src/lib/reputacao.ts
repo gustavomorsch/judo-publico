@@ -27,6 +27,60 @@ export const TAMANHO_MAXIMO_APELIDO = 60
 export const PADRAO_APELIDO_ESPACO = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 export const TAMANHO_MAXIMO_URL_GOOGLE = 500
+export const RITMO_SEMANAL_CAMPANHA_AVALIACOES = 15
+
+export interface AvaliacoesPorSemanaDto {
+  semanaInicio: string
+  semanaFim: string
+  total: number
+}
+
+export interface ResumoCampanhaAvaliacoesDto {
+  fuso: string
+  escolaNome: string
+  apelido: string | null
+  caminhoLinkGeral: string | null
+  urlAvaliacaoGoogle: string | null
+  ritmoSemanalSugerido: number
+  totalAvaliacoesLinkGeral: number
+  avaliacoesPorSemana: AvaliacoesPorSemanaDto[]
+  filaAssistida: {
+    preparadas: number
+    enviadas: number
+  }
+}
+
+export function montarTextoGruposCampanhaAvaliacao(entrada: {
+  escolaNome: string
+  urlLinkGeral: string
+  termoEspacoComArtigo: string
+}): string {
+  const escola = entrada.escolaNome.trim()
+  const link = entrada.urlLinkGeral.trim()
+  const espaco = entrada.termoEspacoComArtigo.trim()
+  return [
+    `Olá, pessoal! Como foi a experiência de vocês com ${escola}?`,
+    '',
+    `Se puderem responder a uma avaliação bem rápida, ajuda muito outras famílias a conhecerem ${espaco}:`,
+    link,
+    '',
+    'Muito obrigado!',
+  ].join('\n')
+}
+
+export function formatarIntervaloSemanaCampanha(semanaInicio: string, semanaFim: string): string {
+  const inicio = semanaInicio.split('-')
+  const fim = semanaFim.split('-')
+  if (inicio.length !== 3 || fim.length !== 3) {
+    return `${semanaInicio} a ${semanaFim}`
+  }
+  const [anoIni, mesIni, diaIni] = inicio
+  const [anoFim, mesFim, diaFim] = fim
+  if (anoIni === anoFim) {
+    return `${diaIni}/${mesIni} a ${diaFim}/${mesFim}/${anoFim}`
+  }
+  return `${diaIni}/${mesIni}/${anoIni} a ${diaFim}/${mesFim}/${anoFim}`
+}
 
 // Lista fechada de domínios do Google aceitos para o perfil/avaliação (apenas https, sem credenciais nem porta).
 export const DOMINIOS_AVALIACAO_GOOGLE_PERMITIDOS = new Set([

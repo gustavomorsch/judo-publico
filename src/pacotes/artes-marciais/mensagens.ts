@@ -52,4 +52,13 @@ export const MODELOS_MENSAGEM_ARTES_MARCIAIS: readonly DefinicaoModeloMensagemPa
     texto:
       'Oi, {{responsavel}}! Notamos que {{aluno}} encerrou as atividades na {{escola}}. Se puder nos contar o motivo em um toque, isso nos ajuda muito a melhorar: {{link}}',
   },
+  {
+    chave: 'campanha_avaliacao',
+    titulo: 'Campanha de avaliações',
+    categoriaMeta: 'marketing',
+    variaveis: ['responsavel', 'link', 'escola'],
+    obrigatorias: ['link'],
+    texto:
+      'Oi, {{responsavel}}! Como foi a experiência com a {{escola}}? Se puder deixar uma avaliação rápida, ajuda muito outras famílias a nos conhecerem: {{link}}',
+  },
 ] as const

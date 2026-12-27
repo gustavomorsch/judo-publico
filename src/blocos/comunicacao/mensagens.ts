@@ -6,6 +6,7 @@ import {
   montarVariaveisModelo,
   renderizarTextoModelo,
   renderizarTextoModeloComLinkOpcional,
+  SITUACOES_MENSAGEM,
   TOLERANCIA_REDE_DESFAZER_MS,
   type MensagemDto,
   type RespostaListaMensagensDto,
@@ -87,6 +88,7 @@ interface LinhaMensagemBanco {
   situacao: SituacaoMensagem
   preparadaEm: Date
   enviadaEm: Date | null
+  falhaCodigo: string | null
 }
 
 const COLUNAS_MENSAGEM = {
@@ -101,7 +103,11 @@ const COLUNAS_MENSAGEM = {
   situacao: mensagens.situacao,
   preparadaEm: mensagens.preparadaEm,
   enviadaEm: mensagens.enviadaEm,
+  falhaCodigo: mensagens.falhaCodigo,
 } as const
+
+// Tudo o que já saiu da fila assistida, inclusive as mensagens da API em qualquer situação (COM.4).
+const SITUACOES_HISTORICO: readonly SituacaoMensagem[] = SITUACOES_MENSAGEM.filter((item) => item !== 'preparada' && item !== 'descartada')
 
 function formatarErrosZod(
   problemas: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>,
@@ -131,6 +137,7 @@ function montarMensagemDto(linha: LinhaMensagemBanco, destinatarioNome: string):
     situacao: linha.situacao,
     preparadaEm: linha.preparadaEm.toISOString(),
     enviadaEm: linha.enviadaEm ? linha.enviadaEm.toISOString() : null,
+    falhaCodigo: linha.falhaCodigo,
     linkWhatsApp,
   }
 }
@@ -360,20 +367,27 @@ export async function listarMensagens(
     let enviadas = 0
     for (const item of totais) {
       if (item.situacao === 'preparada') preparadas = item.total
-      if (item.situacao === 'enviada') enviadas = item.total
+      if (SITUACOES_HISTORICO.includes(item.situacao)) enviadas += item.total
     }
 
     const condicoesLista = [...condicoesContagem]
-    if (situacao !== 'todas') {
-      condicoesLista.push(eq(mensagens.situacao, situacao))
+    if (situacao === 'preparada') {
+      condicoesLista.push(eq(mensagens.situacao, 'preparada'))
     } else {
-      condicoesLista.push(inArray(mensagens.situacao, ['preparada', 'enviada']))
+      condicoesLista.push(
+        inArray(mensagens.situacao, situacao === 'todas' ? ['preparada', ...SITUACOES_HISTORICO] : SITUACOES_HISTORICO),
+      )
     }
 
     const ordenacao =
       situacao === 'preparada'
         ? [asc(mensagens.preparadaEm), asc(mensagens.id)]
-        : [desc(mensagens.enviadaEm), desc(mensagens.preparadaEm), desc(mensagens.id)]
+        : [
+            // Mensagem da API que não saiu não tem enviada_em: entra pelo momento em que foi pedida.
+            sql`case when ${mensagens.canal} = 'api' then coalesce(${mensagens.enviadaEm}, ${mensagens.preparadaEm}) else ${mensagens.enviadaEm} end desc`,
+            desc(mensagens.preparadaEm),
+            desc(mensagens.id),
+          ]
 
     const linhas = await tx
       .select(COLUNAS_MENSAGEM)
@@ -824,4 +838,58 @@ export async function prepararMensagensTesteDemo(
 
     return { ok: true, dados: { mensagens: preparadas, criadas } }
   })
+}
+
+// Conta mensagens de uma chave prefixada preparadas numa data local do espaço (ex.: cota diária de campanha).
+export async function contarMensagensPorPrefixoNaDataNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  opcoes: {
+    prefixoChave: string
+    dataLocal: string
+    fuso: string
+  },
+): Promise<number> {
+  const padrao = `${opcoes.prefixoChave}%`
+  const res = await tx.execute<{ total: number }>(sql`
+    select count(*)::int as total
+    from public.mensagens m
+    where m.espaco_id = ${espacoId}::uuid
+      and m.chave_idempotencia like ${padrao}
+      and (m.preparada_em at time zone ${opcoes.fuso})::date = ${opcoes.dataLocal}::date
+  `)
+  return Number(res.rows[0]?.total ?? 0)
+}
+
+// Resumo de fila assistida (preparadas e enviadas) para uma combinação de bloco de origem e modelo.
+export async function contarMensagensPorOrigemModeloNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  filtro: {
+    origemBloco: string
+    modeloChave: string
+  },
+): Promise<{ preparadas: number; enviadas: number }> {
+  const linhas = await tx
+    .select({
+      situacao: mensagens.situacao,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(mensagens)
+    .where(
+      and(
+        eq(mensagens.espacoId, espacoId),
+        eq(mensagens.origemBloco, filtro.origemBloco),
+        eq(mensagens.modeloChave, filtro.modeloChave),
+      ),
+    )
+    .groupBy(mensagens.situacao)
+
+  let preparadas = 0
+  let enviadas = 0
+  for (const linha of linhas) {
+    if (linha.situacao === 'preparada') preparadas = linha.total
+    if (linha.situacao === 'enviada') enviadas = linha.total
+  }
+  return { preparadas, enviadas }
 }

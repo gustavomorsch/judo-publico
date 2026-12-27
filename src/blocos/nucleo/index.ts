@@ -157,6 +157,7 @@ export {
   sanitizarCodigoErroTarefa,
   type ContextoMomentoLocal,
   type DefinicaoTarefaNova,
+  type AcaoAposCommit,
   type ExecutorTarefa,
   type FrequenciaRotina,
   type ResultadoEnfileirarTarefa,

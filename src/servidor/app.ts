@@ -39,10 +39,11 @@ import {
   type ExecutorResumoFalhasRotinasComEnv,
 } from '../blocos/automacoes/index.ts'
 import { receitaTeste } from '../receitas/teste.ts'
-import { criarRotasComunicacao, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
+import { criarRotasComunicacao, criarRotasDemoEnvioApi, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
 import { criarRotasGestao, criarRotasMetas, criarRotasPainel } from '../blocos/gestao/index.ts'
 import {
+  abrirEnvioWhatsappNoBanco,
   criarRotasConexoesRahz,
   criarRotasRahzTesteIntegracoes,
   type BuscarGraph,
@@ -76,7 +77,7 @@ import {
   registrarAvaliacaoPorApelido,
   registrarCliqueGooglePorToken,
 } from '../blocos/reputacao/index.ts'
-import { criarRotasDemoEventos, criarRotasEventos } from '../blocos/eventos/index.ts'
+import { criarRotasDemoEventos, criarRotasEventos, OUVINTE_COBRANCA_EVENTOS } from '../blocos/eventos/index.ts'
 import { criarRotasNiveis, FILTROS_LISTA_PESSOAS_NIVEIS } from '../blocos/niveis/index.ts'
 import {
   criarRotasPresenca,
@@ -163,7 +164,7 @@ import {
 } from './autorizacao.ts'
 import { limitarLinkPublico } from './limitar-link.ts'
 import { limitarSaude } from './limitar-saude.ts'
-import { resolverIpLogin, verificarLimitesPedirCodigo } from './limites-login.ts'
+import { resolverIpLogin, verificarLimiteEnvioDemo, verificarLimitesPedirCodigo } from './limites-login.ts'
 import { capturarErroWorker, type ContextoErroWorker } from './sentry-worker.ts'
 import { executarResumoFalhasRotinas } from './resumo-falhas-rotinas.ts'
 import {
@@ -2237,6 +2238,24 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/documentos', criarRotasDocumentos({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/comunicacao', criarRotasComunicacao({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/demo/mensagens', criarRotasDemoMensagens({ executarTransacao, agora }))
+  app.route(
+    '/api/demo/mensagens',
+    criarRotasDemoEnvioApi({
+      executarTransacaoSistema,
+      processarTarefaAgora: dependencias.processarTarefaAgora ?? processarTarefaAgora,
+      abrirEnvio: (env) => (tx, espacoId) =>
+        abrirEnvioWhatsappNoBanco(tx, espacoId, {
+          chaveCifra: env?.CONEXOES_CHAVE_CIFRA,
+          buscar: dependencias.buscarGraph,
+        }),
+      consumirLimite: async (env, usuarioId, momento) => {
+        const segredo = env?.BETTER_AUTH_SECRET
+        if (!segredo) throw new Error('BETTER_AUTH_SECRET ausente')
+        return executarBancoAuth(env, (tx) => verificarLimiteEnvioDemo(tx, { segredo, usuarioId, agora: momento }))
+      },
+      agora,
+    }),
+  )
   app.route('/api/demo/automacoes', criarRotasDemoAutomacoes({ executarTransacao, chaveReceita: receitaTeste.chave }))
   app.route('/api/equipe', criarRotasEquipe({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/ofertas', criarRotasDinheiro({ executarTransacao, executarTransacaoLeitura, agora }))
@@ -2248,7 +2267,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/assinaturas', criarRotasAssinaturas({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/regras-periodo', criarRotasRegrasPeriodo({ executarTransacao, executarTransacaoLeitura, agora }))
   app.route('/api/pausas', criarRotasPausas({ executarTransacao, executarTransacaoLeitura, agora }))
-  app.route('/api/cobrancas', criarRotasCobrancas({ executarTransacao, executarTransacaoLeitura, agora }))
+  app.route('/api/cobrancas', criarRotasCobrancas({ executarTransacao, executarTransacaoLeitura, agora, ouvinte: OUVINTE_COBRANCA_EVENTOS }))
   app.route(
     '/api/demo/assinaturas',
     criarRotasDemoAssinaturas({
@@ -2265,6 +2284,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       executarTransacaoLeitura,
       executarTransacaoSistema,
       agora,
+      ouvinte: OUVINTE_COBRANCA_EVENTOS,
     }),
   )
   app.route('/api/agenda/compromissos', criarRotasCompromissos({ executarTransacao, agora }))

@@ -302,6 +302,10 @@ it('REP.1: rotas de reputação ficam no bloco nucleo, leitura/pedidos exigem do
     bloco: 'nucleo',
     papelMinimo: 'dono',
   })
+  expect(CLASSIFICACAO_ROTAS['GET /api/reputacao/campanha']).toEqual({
+    bloco: 'nucleo',
+    papelMinimo: 'dono',
+  })
   expect(CLASSIFICACAO_ROTAS['POST /api/reputacao/pedidos']).toEqual({
     bloco: 'nucleo',
     papelMinimo: 'dono',
@@ -316,11 +320,12 @@ it('REP.1: rotas de reputação ficam no bloco nucleo, leitura/pedidos exigem do
   })
 })
 
-it('EVT.1: criar, inscrever e confirmar exigem dono; a equipe só consulta; a demonstração não vai a produção', () => {
+it('EVT.1 e DIN.18: criar, inscrever, confirmar e cancelar exigem dono; a equipe só consulta; a demonstração não vai a produção', () => {
   expect(CLASSIFICACAO_ROTAS['POST /api/eventos']).toEqual({ bloco: 'nucleo', papelMinimo: 'dono' })
   expect(CLASSIFICACAO_ROTAS['GET /api/eventos/:id']).toEqual({ bloco: 'nucleo', papelMinimo: 'equipe' })
   expect(CLASSIFICACAO_ROTAS['POST /api/eventos/:id/inscricoes']).toEqual({ bloco: 'nucleo', papelMinimo: 'dono' })
   expect(CLASSIFICACAO_ROTAS['POST /api/eventos/inscricoes/:id/confirmar']).toEqual({ bloco: 'nucleo', papelMinimo: 'dono' })
+  expect(CLASSIFICACAO_ROTAS['POST /api/eventos/inscricoes/:id/cancelar']).toEqual({ bloco: 'nucleo', papelMinimo: 'dono' })
   expect(CLASSIFICACAO_ROTAS['POST /api/demo/eventos']).toEqual({
     bloco: 'nucleo',
     papelMinimo: 'dono',

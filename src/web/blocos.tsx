@@ -54,6 +54,7 @@ type RotaBloco = {
     | 'painel-financeiro'
     | 'painel-clientes'
     | 'metas'
+    | 'campanha-avaliacoes'
   demo?: boolean
   disponibilidade?: 'papeis'
 } & (
@@ -66,6 +67,7 @@ export const REGISTRO_BLOCOS = {
   nucleo: { rotas: [
     { caminho: '/implantacao', label: 'Implantação', papelMinimo: 'dono', tela: 'implantacao' },
     { caminho: '/metas', label: 'Metas', papelMinimo: 'dono', tela: 'metas' },
+    { caminho: '/avaliacoes/campanha', label: 'Campanha de avaliações', papelMinimo: 'dono', tela: 'campanha-avaliacoes' },
     { caminho: '/mensagens', label: 'Mensagens a enviar', papelMinimo: 'dono', tela: 'mensagens-enviar' },
     { caminho: '/membros', label: 'Membros', papelMinimo: 'equipe', tela: 'membros' },
     { caminho: '/configuracoes/nomes', label: 'Configurações > Nomes', papelMinimo: 'dono', tela: 'configuracoes-nomes' },

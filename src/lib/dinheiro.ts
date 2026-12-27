@@ -100,12 +100,14 @@ export const ROTULOS_ESTADO_PROVEDOR_COBRANCA: Readonly<Record<EstadoProvedorCob
   recebida: 'Recebida',
 }
 
-export const PENDENCIAS_PROVEDOR_COBRANCA = ['estorno', 'pagamento_divergente'] as const
+export const PENDENCIAS_PROVEDOR_COBRANCA = ['estorno', 'pagamento_divergente', 'devolucao'] as const
 export type PendenciaProvedorCobranca = (typeof PENDENCIAS_PROVEDOR_COBRANCA)[number]
 
 export const ROTULOS_PENDENCIA_PROVEDOR_COBRANCA: Readonly<Record<PendenciaProvedorCobranca, string>> = {
   estorno: 'Estorno do provedor para conferir',
   pagamento_divergente: 'Pagamento divergente para conferir',
+  // Não vem do provedor: a inscrição paga foi cancelada e o dono decide se devolve (DIN.18).
+  devolucao: 'Taxa paga: decidir devolução',
 }
 
 const ORDEM_ESTADO_PROVEDOR: Readonly<Record<EstadoProvedorCobranca, number>> = {
