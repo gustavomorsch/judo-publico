@@ -425,15 +425,15 @@ describe('compromissos da semana e rotina diária (AGD.4)', () => {
       },
     ])
 
-    // 1a rodada diária: cria e processa 6 tarefas por espaço (agenda.gerar_compromissos, dinheiro.gerar_cobrancas, dinheiro.inicializar_categorias, dinheiro.gerar_contas_pagar, dinheiro.preparar_lembretes_pagamento e retencao.calcular_riscos).
+    // 1a rodada diária: cria e processa 7 tarefas por espaço (agenda.gerar_compromissos, dinheiro.gerar_cobrancas, dinheiro.inicializar_categorias, dinheiro.gerar_contas_pagar, dinheiro.preparar_lembretes_pagamento, retencao.calcular_riscos e vendas.encerrar_experimentais).
     const rodada1 = await executarRodadaAgendadorNoBanco(banco.db, {
       gatilho: 'diaria',
       agora,
     })
     expect(rodada1.espacosAvaliados).toBe(2)
-    expect(rodada1.tarefasCriadas).toBe(12)
-    expect(rodada1.tarefasProcessadas).toBe(12)
-    expect(rodada1.feitas).toBe(12)
+    expect(rodada1.tarefasCriadas).toBe(14)
+    expect(rodada1.tarefasProcessadas).toBe(14)
+    expect(rodada1.feitas).toBe(14)
 
     // Janela de 14 dias: 2026-11-27 (sex) até 2026-12-10 (qui).
     // Infantil 6 a 9 (ter=2, qui=4): 2026-12-01, 2026-12-03, 2026-12-08, 2026-12-10 (4 datas).
@@ -797,9 +797,9 @@ describe('compromissos da semana e rotina diária (AGD.4)', () => {
       gatilho: 'diaria',
       agora,
     })
-    // Só espaço B enfileira e executa as rotinas diárias (agenda.gerar_compromissos, dinheiro.gerar_cobrancas, dinheiro.inicializar_categorias, dinheiro.gerar_contas_pagar, dinheiro.preparar_lembretes_pagamento e retencao.calcular_riscos).
-    expect(rodada.tarefasCriadas).toBe(6)
-    expect(rodada.feitas).toBe(6)
+    // Só espaço B enfileira e executa as rotinas diárias (agenda.gerar_compromissos, dinheiro.gerar_cobrancas, dinheiro.inicializar_categorias, dinheiro.gerar_contas_pagar, dinheiro.preparar_lembretes_pagamento, retencao.calcular_riscos e vendas.encerrar_experimentais).
+    expect(rodada.tarefasCriadas).toBe(7)
+    expect(rodada.feitas).toBe(7)
 
     const compromissosA = await banco.db
       .select({ id: compromissos.id })

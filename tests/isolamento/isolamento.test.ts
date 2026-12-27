@@ -172,7 +172,6 @@ describe('isolamento entre espaços por RLS de sessão (FUN.3)', () => {
       'mensagens',
       'modelos_mensagem',
       'ofertas',
-      'oportunidades',
       'pausas',
       'recebimentos',
       'receitas',
