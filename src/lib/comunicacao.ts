@@ -277,12 +277,38 @@ export function gerarPreviaModeloMensagem(texto: string, t: FuncaoTradutorTermos
   return renderizarTextoModelo(texto, obterValoresExemploModelo(t))
 }
 
-// Tipos e constantes do envio assistido pelo WhatsApp do dono (COM.2).
-export const CANAIS_MENSAGEM = ['whatsapp_assistido'] as const
+// Tipos e constantes do envio assistido pelo WhatsApp do dono (COM.2) e do envio pela API oficial (COM.4).
+export const CANAIS_MENSAGEM = ['whatsapp_assistido', 'api'] as const
 export type CanalMensagem = (typeof CANAIS_MENSAGEM)[number]
 
-export const SITUACOES_MENSAGEM = ['preparada', 'enviada', 'descartada'] as const
+// O canal assistido usa só preparada, enviada e descartada. O canal api usa as demais e também enviada.
+export const SITUACOES_MENSAGEM = [
+  'preparada',
+  'enviada',
+  'descartada',
+  'na_fila',
+  'enviando',
+  'entregue',
+  'lida',
+  'falhou',
+  'sem_confirmacao',
+] as const
 export type SituacaoMensagem = (typeof SITUACOES_MENSAGEM)[number]
+
+export const ROTULOS_SITUACAO_MENSAGEM: Readonly<Record<SituacaoMensagem, string>> = {
+  preparada: 'A enviar',
+  enviada: 'Enviada',
+  descartada: 'Descartada',
+  na_fila: 'Na fila',
+  enviando: 'Enviando',
+  entregue: 'Entregue',
+  lida: 'Lida',
+  falhou: 'Falhou',
+  sem_confirmacao: 'Sem confirmação',
+}
+
+// Ocupa modelo_chave quando a mensagem da API é texto livre, que só sai com a janela de 24 horas aberta.
+export const MODELO_TEXTO_LIVRE = 'texto_livre'
 
 export const LIMITE_TEXTO_MENSAGEM = 4_000
 export const LIMITE_CHAVE_IDEMPOTENCIA_MENSAGEM = 200
@@ -303,6 +329,7 @@ export interface MensagemDto {
   situacao: SituacaoMensagem
   preparadaEm: string
   enviadaEm: string | null
+  falhaCodigo: string | null
   linkWhatsApp: string
 }
 

@@ -91,6 +91,11 @@ export const criarTabelaMensagens = (pessoa?: { espacoId: AnyPgColumn; id: AnyPg
       chaveIdempotencia: text('chave_idempotencia').notNull(),
       preparadaEm: momento('preparada_em'),
       enviadaEm: timestamp('enviada_em', { withTimezone: true }),
+      // Só no canal api (COM.4). tentativa_em é gravada antes de chamar a Meta: é o que impede o envio em dobro.
+      tentativaEm: timestamp('tentativa_em', { withTimezone: true }),
+      falhaCodigo: text('falha_codigo'),
+      // Resumo SHA-256 do identificador da Meta, que traz o telefone: o original nunca é gravado aqui.
+      resumoExterno: text('resumo_externo'),
       criadoEm: momento('criado_em'),
       atualizadoEm: momento('atualizado_em'),
     },
@@ -114,6 +119,9 @@ export const criarTabelaMensagens = (pessoa?: { espacoId: AnyPgColumn; id: AnyPg
       index('mensagens_espaco_situacao_preparada_idx').on(t.espacoId, t.situacao, t.preparadaEm, t.id),
       index('mensagens_espaco_origem_idx').on(t.espacoId, t.origemBloco, t.situacao, t.preparadaEm, t.id),
       index('mensagens_espaco_pessoa_idx').on(t.espacoId, t.pessoaId),
+      index('mensagens_espaco_resumo_externo_idx')
+        .on(t.espacoId, t.resumoExterno)
+        .where(sql`${t.resumoExterno} is not null`),
       check(
         'mensagens_telefone_valido',
         sql`btrim(${t.telefone}) = ${t.telefone} and char_length(${t.telefone}) between 8 and 32 and ${t.telefone} ~ '^\\+?[0-9]+$'`,
@@ -132,15 +140,31 @@ export const criarTabelaMensagens = (pessoa?: { espacoId: AnyPgColumn; id: AnyPg
       ),
       check(
         'mensagens_canal_valido',
-        sql`${t.canal} is not null and ${t.canal} in ('whatsapp_assistido')`,
+        sql`${t.canal} is not null and ${t.canal} in ('whatsapp_assistido', 'api')`,
       ),
       check(
         'mensagens_situacao_valida',
-        sql`${t.situacao} is not null and ${t.situacao} in ('preparada', 'enviada', 'descartada')`,
+        sql`${t.situacao} is not null and ${t.situacao} in ('preparada', 'enviada', 'descartada', 'na_fila', 'enviando', 'entregue', 'lida', 'falhou', 'sem_confirmacao')`,
+      ),
+      check(
+        'mensagens_canal_coerente',
+        sql`(${t.canal} = 'whatsapp_assistido' and ${t.situacao} in ('preparada', 'enviada', 'descartada') and ${t.tentativaEm} is null and ${t.falhaCodigo} is null and ${t.resumoExterno} is null) or (${t.canal} = 'api' and ${t.situacao} not in ('preparada', 'descartada'))`,
+      ),
+      check(
+        'mensagens_tentativa_em_consistente',
+        sql`${t.canal} <> 'api' or ${t.situacao} = 'falhou' or (${t.situacao} = 'na_fila') = (${t.tentativaEm} is null)`,
+      ),
+      check(
+        'mensagens_falha_codigo_valido',
+        sql`${t.falhaCodigo} is null or (${t.situacao} in ('falhou', 'sem_confirmacao') and ${t.falhaCodigo} ~ '^[A-Z0-9_]{1,60}$')`,
+      ),
+      check(
+        'mensagens_resumo_externo_valido',
+        sql`${t.resumoExterno} is null or ${t.resumoExterno} ~ '^[0-9a-f]{64}$'`,
       ),
       check(
         'mensagens_enviada_em_consistente',
-        sql`(${t.situacao} in ('preparada', 'descartada') and ${t.enviadaEm} is null) or (${t.situacao} = 'enviada' and ${t.enviadaEm} is not null)`,
+        sql`${t.situacao} = 'falhou' or (${t.situacao} in ('enviada', 'entregue', 'lida')) = (${t.enviadaEm} is not null)`,
       ),
       check(
         'mensagens_chave_idempotencia_valida',
@@ -150,6 +174,30 @@ export const criarTabelaMensagens = (pessoa?: { espacoId: AnyPgColumn; id: AnyPg
   )
 
 export const mensagens = criarTabelaMensagens()
+
+// Até quando cada telefone pode receber texto livre pela API (COM.4). Só telefone e prazo: a mensagem recebida
+// não é guardada. O telefone fica na forma de telefoneWhatsappCanonico.
+export const janelasWhatsapp = pgTable(
+  'janelas_whatsapp',
+  {
+    id: uuid('id').primaryKey().$defaultFn(() => gerarId()),
+    espacoId: uuid('espaco_id').notNull(),
+    telefone: text('telefone').notNull(),
+    abertaAte: timestamp('aberta_ate', { withTimezone: true }).notNull(),
+    criadoEm: momento('criado_em'),
+    atualizadoEm: momento('atualizado_em'),
+  },
+  (t) => [
+    unique('janelas_whatsapp_espaco_id_id_unique').on(t.espacoId, t.id),
+    unique('janelas_whatsapp_espaco_telefone_unique').on(t.espacoId, t.telefone),
+    foreignKey({
+      name: 'janelas_whatsapp_espaco_id_espacos_id_fk',
+      columns: [t.espacoId],
+      foreignColumns: [espacos.id],
+    }).onDelete('restrict'),
+    check('janelas_whatsapp_telefone_valido', sql`${t.telefone} ~ '^\\+[0-9]{8,20}$'`),
+  ],
+)
 
 export type ModeloMensagemRegistro = typeof modelosMensagem.$inferSelect
 export type NovoModeloMensagemRegistro = typeof modelosMensagem.$inferInsert

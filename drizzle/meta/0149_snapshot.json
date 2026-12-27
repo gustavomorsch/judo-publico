@@ -1,6 +1,6 @@
 {
-  "id": "77671b88-deec-46e0-a3be-44c0e921e889",
-  "prevId": "0009deea-df95-4272-a00f-c861fc65a3cc",
+  "id": "f07d9788-d2c7-4404-b1cb-32b64aec6c23",
+  "prevId": "4e3c65f9-b00e-400d-8ff4-566754b9a82c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2872,18 +2872,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "desfecho_devolucao": {
-          "name": "desfecho_devolucao",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "saldo_dispensado_centavos": {
-          "name": "saldo_dispensado_centavos",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "criado_em": {
           "name": "criado_em",
           "type": "timestamp with time zone",
@@ -3102,14 +3090,6 @@
         "cobrancas_motivo_cancelamento_valido": {
           "name": "cobrancas_motivo_cancelamento_valido",
           "value": "(\"cobrancas\".\"situacao\" = 'cancelada' and \"cobrancas\".\"motivo_cancelamento\" is not null and \"cobrancas\".\"motivo_cancelamento\" in ('erro_lancamento', 'duplicada', 'isencao', 'acordo', 'encerramento', 'outro')) or (\"cobrancas\".\"situacao\" <> 'cancelada' and \"cobrancas\".\"motivo_cancelamento\" is null)"
-        },
-        "cobrancas_desfecho_devolucao_valido": {
-          "name": "cobrancas_desfecho_devolucao_valido",
-          "value": "\"cobrancas\".\"desfecho_devolucao\" is null or \"cobrancas\".\"desfecho_devolucao\" in ('devolvida', 'mantida')"
-        },
-        "cobrancas_saldo_dispensado_valido": {
-          "name": "cobrancas_saldo_dispensado_valido",
-          "value": "\"cobrancas\".\"saldo_dispensado_centavos\" is null or \"cobrancas\".\"saldo_dispensado_centavos\" > 0"
         },
         "cobrancas_pagador_obrigatorio_aberta": {
           "name": "cobrancas_pagador_obrigatorio_aberta",
@@ -6204,6 +6184,93 @@
       },
       "isRLSEnabled": false
     },
+    "public.janelas_whatsapp": {
+      "name": "janelas_whatsapp",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "espaco_id": {
+          "name": "espaco_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "telefone": {
+          "name": "telefone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "aberta_ate": {
+          "name": "aberta_ate",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "atualizado_em": {
+          "name": "atualizado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "janelas_whatsapp_espaco_id_espacos_id_fk": {
+          "name": "janelas_whatsapp_espaco_id_espacos_id_fk",
+          "tableFrom": "janelas_whatsapp",
+          "columnsFrom": [
+            "espaco_id"
+          ],
+          "tableTo": "espacos",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "janelas_whatsapp_espaco_id_id_unique": {
+          "name": "janelas_whatsapp_espaco_id_id_unique",
+          "columns": [
+            "espaco_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        },
+        "janelas_whatsapp_espaco_telefone_unique": {
+          "name": "janelas_whatsapp_espaco_telefone_unique",
+          "columns": [
+            "espaco_id",
+            "telefone"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "janelas_whatsapp_telefone_valido": {
+          "name": "janelas_whatsapp_telefone_valido",
+          "value": "\"janelas_whatsapp\".\"telefone\" ~ '^\\+[0-9]{8,20}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.lancamentos": {
       "name": "lancamentos",
       "schema": "",
@@ -7406,6 +7473,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "tentativa_em": {
+          "name": "tentativa_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "falha_codigo": {
+          "name": "falha_codigo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resumo_externo": {
+          "name": "resumo_externo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "criado_em": {
           "name": "criado_em",
           "type": "timestamp with time zone",
@@ -7514,6 +7599,28 @@
           "with": {},
           "method": "btree",
           "concurrently": false
+        },
+        "mensagens_espaco_resumo_externo_idx": {
+          "name": "mensagens_espaco_resumo_externo_idx",
+          "columns": [
+            {
+              "expression": "espaco_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "resumo_externo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"mensagens\".\"resumo_externo\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
@@ -7585,15 +7692,31 @@
         },
         "mensagens_canal_valido": {
           "name": "mensagens_canal_valido",
-          "value": "\"mensagens\".\"canal\" is not null and \"mensagens\".\"canal\" in ('whatsapp_assistido')"
+          "value": "\"mensagens\".\"canal\" is not null and \"mensagens\".\"canal\" in ('whatsapp_assistido', 'api')"
         },
         "mensagens_situacao_valida": {
           "name": "mensagens_situacao_valida",
-          "value": "\"mensagens\".\"situacao\" is not null and \"mensagens\".\"situacao\" in ('preparada', 'enviada', 'descartada')"
+          "value": "\"mensagens\".\"situacao\" is not null and \"mensagens\".\"situacao\" in ('preparada', 'enviada', 'descartada', 'na_fila', 'enviando', 'entregue', 'lida', 'falhou', 'sem_confirmacao')"
+        },
+        "mensagens_canal_coerente": {
+          "name": "mensagens_canal_coerente",
+          "value": "(\"mensagens\".\"canal\" = 'whatsapp_assistido' and \"mensagens\".\"situacao\" in ('preparada', 'enviada', 'descartada') and \"mensagens\".\"tentativa_em\" is null and \"mensagens\".\"falha_codigo\" is null and \"mensagens\".\"resumo_externo\" is null) or (\"mensagens\".\"canal\" = 'api' and \"mensagens\".\"situacao\" not in ('preparada', 'descartada'))"
+        },
+        "mensagens_tentativa_em_consistente": {
+          "name": "mensagens_tentativa_em_consistente",
+          "value": "\"mensagens\".\"canal\" <> 'api' or \"mensagens\".\"situacao\" = 'falhou' or (\"mensagens\".\"situacao\" = 'na_fila') = (\"mensagens\".\"tentativa_em\" is null)"
+        },
+        "mensagens_falha_codigo_valido": {
+          "name": "mensagens_falha_codigo_valido",
+          "value": "\"mensagens\".\"falha_codigo\" is null or (\"mensagens\".\"situacao\" in ('falhou', 'sem_confirmacao') and \"mensagens\".\"falha_codigo\" ~ '^[A-Z0-9_]{1,60}$')"
+        },
+        "mensagens_resumo_externo_valido": {
+          "name": "mensagens_resumo_externo_valido",
+          "value": "\"mensagens\".\"resumo_externo\" is null or \"mensagens\".\"resumo_externo\" ~ '^[0-9a-f]{64}$'"
         },
         "mensagens_enviada_em_consistente": {
           "name": "mensagens_enviada_em_consistente",
-          "value": "(\"mensagens\".\"situacao\" in ('preparada', 'descartada') and \"mensagens\".\"enviada_em\" is null) or (\"mensagens\".\"situacao\" = 'enviada' and \"mensagens\".\"enviada_em\" is not null)"
+          "value": "\"mensagens\".\"situacao\" = 'falhou' or (\"mensagens\".\"situacao\" in ('enviada', 'entregue', 'lida')) = (\"mensagens\".\"enviada_em\" is not null)"
         },
         "mensagens_chave_idempotencia_valida": {
           "name": "mensagens_chave_idempotencia_valida",

@@ -399,7 +399,8 @@ describe('mensagem de teste (COM.3, critério 2 com a Graph API simulada)', () =
       autorizacao: `Bearer ${TOKEN}`,
       corpo: {
         messaging_product: 'whatsapp',
-        to: CELULAR,
+        // Com o +: sem ele, a Meta põe na frente o código do país de quem envia.
+        to: `+${CELULAR}`,
         type: 'template',
         template: { name: 'hello_world', language: { code: 'en_US' } },
       },

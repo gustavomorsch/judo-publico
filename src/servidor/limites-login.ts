@@ -7,6 +7,7 @@ export const LIMITE_PEDIR_POR_EMAIL = 5
 export const LIMITE_VERIFICAR_POR_IP = 20
 export const LIMITE_VERIFICAR_2FA_POR_IP = 20
 export const LIMITE_VERIFICAR_2FA_POR_ESCOPO = 10
+export const LIMITE_ENVIO_DEMO_POR_USUARIO = 10
 
 export type ExecutorLimiteSql = ExecutorSql
 
@@ -106,6 +107,18 @@ export async function verificarLimitesPedirCodigo(
   return consumirLimiteLogin(tx, {
     chave: chaveEmail,
     limite: LIMITE_PEDIR_POR_EMAIL,
+    agora: opcoes.agora,
+  })
+}
+
+// Rota de demonstração do envio pela API (COM.4): manda mensagem de verdade.
+export async function verificarLimiteEnvioDemo(
+  tx: ExecutorLimiteSql,
+  opcoes: { segredo: string; usuarioId: string; agora?: Date },
+): Promise<ResultadoLimiteLogin> {
+  return consumirLimiteLogin(tx, {
+    chave: `usuario:envio_demo:${await gerarHmacHex(opcoes.segredo, opcoes.usuarioId)}`,
+    limite: LIMITE_ENVIO_DEMO_POR_USUARIO,
     agora: opcoes.agora,
   })
 }

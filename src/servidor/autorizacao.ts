@@ -99,6 +99,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'POST /api/comunicacao/mensagens/:id/enviar': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/comunicacao/mensagens/:id/desfazer': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/demo/mensagens/preparar': { bloco: 'nucleo', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
+  'POST /api/demo/mensagens/enviar-api': { bloco: 'nucleo', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'POST /api/demo/automacoes/receita': { bloco: 'nucleo', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'POST /api/demo/automacoes/evento': { bloco: 'nucleo', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
   'GET /api/demo/automacoes/execucoes': { bloco: 'nucleo', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
