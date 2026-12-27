@@ -7,8 +7,12 @@ export { OUVINTE_COBRANCA_EVENTOS } from './taxa.ts'
 export {
   cancelarInscricao,
   confirmarInscricao,
+  convidarPublico,
   criarEvento,
   inscrever,
+  isentarInscricao,
+  listarEventos,
+  listarOpcoesEvento,
   obterEvento,
   type ExecutorTransacaoEventosEspaco,
   type ResultadoServicoEventos,

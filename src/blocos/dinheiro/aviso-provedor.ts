@@ -10,6 +10,7 @@ import {
   LIMITE_MIN_VALOR_RECEBIMENTO_CENTAVOS,
   mapearFormaPagamentoProvedor,
   type CobrancaDetalhadaDto,
+  type DesfechoDevolucao,
   type EstadoProvedorCobranca,
   type PendenciaProvedorCobranca,
   type SituacaoCobranca,
@@ -382,7 +383,7 @@ export async function conferirPendenciaProvedorNoBanco(
   tx: TransacaoNodePg,
   contexto: ContextoSessao,
   cobrancaId: string,
-  opcoes: { agora?: Date } = {},
+  opcoes: { agora?: Date; desfecho?: DesfechoDevolucao } = {},
 ): Promise<ResultadoServicoDinheiro<CobrancaDetalhadaDto>> {
   const agora = opcoes.agora ?? new Date()
 
@@ -414,12 +415,21 @@ export async function conferirPendenciaProvedorNoBanco(
   }
 
   const motivoAnterior = atual.pendenciaProvedor
+  // A devolução só se encerra dizendo o que foi feito do dinheiro: quem recebeu de volta paga de novo se voltar (EVT.2).
+  if (motivoAnterior === 'devolucao' && !opcoes.desfecho) {
+    const mensagem = 'Informe se você devolveu ou ficou com o valor.'
+    return { ok: false, status: 400, code: 'VALIDATION_FAILED', message: mensagem, details: { desfecho: [mensagem] } }
+  }
+  if (motivoAnterior !== 'devolucao' && opcoes.desfecho) {
+    return { ok: false, status: 409, code: 'CONFLICT', message: 'O aviso desta cobrança mudou. Atualize e confira de novo.' }
+  }
 
   const [atualizada] = await tx
     .update(cobrancas)
     .set({
       pendenciaProvedor: null,
       pendenciaProvedorEm: null,
+      ...(opcoes.desfecho ? { desfechoDevolucao: opcoes.desfecho } : {}),
     })
     .where(and(eq(cobrancas.espacoId, contexto.espacoId), eq(cobrancas.id, atual.id)))
     .returning(COLUNAS_COBRANCA)
@@ -433,6 +443,7 @@ export async function conferirPendenciaProvedorNoBanco(
       cobrancaId: atual.id,
       pagadorId: atual.pagadorId,
       motivoAnterior,
+      ...(opcoes.desfecho ? { desfecho: opcoes.desfecho } : {}),
     },
   })
 
@@ -460,7 +471,7 @@ export async function conferirPendenciaProvedor(
   executar: ExecutorTransacaoDinheiro,
   contexto: ContextoSessao,
   cobrancaIdBruto: string,
-  opcoes: { agora?: Date } = {},
+  opcoes: { agora?: Date; desfecho?: DesfechoDevolucao } = {},
 ): Promise<ResultadoServicoDinheiro<CobrancaDetalhadaDto>> {
   const idValidado = esquemaParametroIdCobranca.safeParse({ id: cobrancaIdBruto })
   if (!idValidado.success) {

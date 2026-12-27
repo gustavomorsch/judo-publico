@@ -5,6 +5,7 @@ import {
   encerrarCobrancasDaReferenciaNoBanco,
   listarCobrancasDaReferenciaNoBanco,
   listarReferenciasDaCobrancaNoBanco,
+  referenciaEmDia,
   type OuvinteCobranca,
   type ReferenciaCobranca,
 } from '../dinheiro/index.ts'
@@ -16,10 +17,11 @@ import { TIPOS_EVENTO_EVENTOS } from './eventos.ts'
 export const TIPO_REFERENCIA_INSCRICAO = 'inscricao_evento'
 export const referenciaDaInscricao = (id: string): ReferenciaCobranca => ({ tipo: TIPO_REFERENCIA_INSCRICAO, id })
 
-// O gatilho privado.conferir_confirmacao_inscricao recusa a confirmação e diz no DETAIL o que falta.
-export function lerPendenciasDoErro(erro: unknown): PendenciaInscricao[] | null {
+// O gatilho privado.conferir_confirmacao_inscricao recusa a confirmação: ou o evento foi cancelado, ou o DETAIL diz o que falta.
+export function lerRecusaDaConfirmacao(erro: unknown): PendenciaInscricao[] | 'evento_cancelado' | null {
   for (let atual = erro, i = 0; typeof atual === 'object' && atual !== null && i < 4; i++) {
     const { constraint, detail, cause } = atual as { constraint?: unknown; detail?: unknown; cause?: unknown }
+    if (constraint === 'inscricoes_evento_nao_cancelado') return 'evento_cancelado'
     if (constraint === 'inscricoes_confirmacao_em_dia') {
       const faltas = String(detail ?? '').split(',')
       return PENDENCIAS_INSCRICAO.filter((item) => faltas.includes(item))
@@ -52,7 +54,7 @@ async function mudarSituacao(
   return true
 }
 
-// Taxa paga confirma a inscrição. Se ainda falta a autorização, o pagamento vale e a inscrição segue "inscrito":
+// Taxa paga confirma a inscrição. Se falta a autorização ou o evento foi cancelado, o pagamento vale e a inscrição segue "inscrito":
 // o savepoint desfaz só a tentativa. Roda também como app_sistema, na baixa automática.
 export async function confirmarInscricaoPagaNoBanco(tx: TransacaoNodePg, espacoId: string, id: string): Promise<void> {
   try {
@@ -60,14 +62,14 @@ export async function confirmarInscricaoPagaNoBanco(tx: TransacaoNodePg, espacoI
       mudarSituacao(sub, espacoId, id, { de: 'inscrito', para: 'confirmado', tipo: TIPOS_EVENTO_EVENTOS.confirmado }),
     )
   } catch (erro) {
-    if (!lerPendenciasDoErro(erro)) throw erro
+    if (!lerRecusaDaConfirmacao(erro)) throw erro
   }
 }
 
 async function desfazerConfirmacao(tx: TransacaoNodePg, contexto: ContextoSessao, id: string): Promise<void> {
   const { espacoId } = contexto
   const cobrancas = await listarCobrancasDaReferenciaNoBanco(tx, espacoId, referenciaDaInscricao(id))
-  if (cobrancas.some((item) => item.situacao === 'paga' && item.pendenciaProvedor !== 'estorno')) return
+  if (referenciaEmDia(cobrancas)) return
   const desfeita = await mudarSituacao(tx, espacoId, id, {
     de: 'confirmado',
     para: 'inscrito',

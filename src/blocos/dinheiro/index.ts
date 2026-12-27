@@ -137,9 +137,14 @@ export {
   encerrarCobrancasDaReferenciaNoBanco,
   listarCobrancasDaReferenciaNoBanco,
   listarReferenciasDaCobrancaNoBanco,
+  referenciaEmDia,
+  listarReferenciasADecidirNoBanco,
+  resumirTaxasNoBanco,
+  travarCobrancasDaReferenciaNoBanco,
   type CobrancaDaReferencia,
   type OuvinteCobranca,
   type ReferenciaCobranca,
+  type ResumoTaxaReferencia,
 } from './referencias.ts'
 export {
   conferirPendenciaProvedor,

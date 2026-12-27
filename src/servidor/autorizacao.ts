@@ -255,11 +255,15 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'POST /api/reputacao/pedidos': { bloco: 'nucleo', papelMinimo: 'dono' },
   'GET /api/reputacao/configuracao': { bloco: 'nucleo', papelMinimo: 'dono' },
   'PATCH /api/reputacao/configuracao': { bloco: 'nucleo', papelMinimo: 'rahz' },
+  'GET /api/eventos': { bloco: 'nucleo', papelMinimo: 'equipe' },
   'POST /api/eventos': { bloco: 'nucleo', papelMinimo: 'dono' },
+  'GET /api/eventos/opcoes': { bloco: 'nucleo', papelMinimo: 'dono' },
   'GET /api/eventos/:id': { bloco: 'nucleo', papelMinimo: 'equipe' },
+  'POST /api/eventos/:id/convidar': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/eventos/:id/inscricoes': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/eventos/inscricoes/:id/confirmar': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/eventos/inscricoes/:id/cancelar': { bloco: 'nucleo', papelMinimo: 'dono' },
+  'POST /api/eventos/inscricoes/:id/isentar': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/demo/eventos': { bloco: 'nucleo', papelMinimo: 'dono', ambientes: ['desenvolvimento', 'teste'] },
 }
 

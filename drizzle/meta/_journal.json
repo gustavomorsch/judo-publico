@@ -1037,6 +1037,20 @@
       "when": 1798328206149,
       "tag": "0147_rls_taxa_do_evento_din18",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1798338908949,
+      "tag": "0148_evento_isencao_e_devolucao_evt2",
+      "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1798338910263,
+      "tag": "0149_rls_evento_isencao_e_devolucao_evt2",
+      "breakpoints": true
     }
   ]
 }

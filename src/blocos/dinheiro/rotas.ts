@@ -57,6 +57,7 @@ import {
   esquemaAtualizarPausa,
   esquemaAtualizarRegraPeriodo,
   esquemaCancelarCobranca,
+  esquemaConferirPendencia,
   esquemaConsultaAssinaturasACobrarQuery,
   esquemaConsultaDataOfertaQuery,
   esquemaConsultaEmAbertoCobrancasQuery,
@@ -1636,8 +1637,22 @@ export function criarRotasCobrancas(dependencias: {
         dependencias.executarTransacao(c.env, ctx, fn)
 
       try {
+        const entrada = esquemaConferirPendencia.safeParse(await c.req.json().catch(() => ({})))
+        if (!entrada.success) {
+          return c.json(
+            {
+              error: {
+                code: 'VALIDATION_FAILED',
+                message: entrada.error.issues[0]?.message || 'Verifique os campos informados.',
+                details: formatarDetalhes(entrada.error.issues),
+              },
+            },
+            400,
+          )
+        }
         const resultado = await conferirPendenciaProvedor(executar, contexto, id, {
           agora: obterAgora(),
+          desfecho: entrada.data.desfecho,
         })
         if (!resultado.ok) {
           return c.json(

@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 import {
   mesesCompletosEntre,
@@ -272,6 +272,63 @@ export async function existeListaConfirmadaNoBanco(tx: TransacaoNodePg, espacoId
     .where(and(eq(listasElegibilidade.espacoId, espacoId), eq(listasElegibilidade.dataAvaliacao, dataAvaliacao)))
     .limit(1)
   return linhas.length > 0
+}
+
+/**
+ * Quem ficou marcado nas listas confirmadas. O professor só confere os próprios grupos, então uma data pode ter uma lista
+ * por pessoa que confirmou: vale a mais recente de cada uma, e a do dono, que vê todos, dispensa as anteriores a ela.
+ */
+function incluidosPorData(espacoId: string, filtroData: SQL): SQL {
+  return sql`
+    with listas as (
+      select l.id, l.data_avaliacao, l.confirmada_por, l.confirmada_em, m.papel in ('dono', 'rahz') as completa
+      from public.listas_elegibilidade l
+      inner join public.membros m on m.espaco_id = l.espaco_id and m.usuario_id = l.confirmada_por
+      where l.espaco_id = ${espacoId}::uuid and ${filtroData}
+    ),
+    valendo as (
+      select distinct on (l.data_avaliacao, l.confirmada_por) l.id, l.data_avaliacao, l.confirmada_em
+      from listas l
+      where not exists (
+        select 1 from listas d
+        where d.data_avaliacao = l.data_avaliacao and d.completa and d.confirmada_em > l.confirmada_em
+      )
+      order by l.data_avaliacao, l.confirmada_por, l.confirmada_em desc, l.id desc
+    ),
+    decisoes as (
+      select distinct on (v.data_avaliacao, i.pessoa_id) v.data_avaliacao, i.pessoa_id, i.incluido
+      from valendo v
+      inner join public.listas_elegibilidade_itens i on i.espaco_id = ${espacoId}::uuid and i.lista_id = v.id
+      order by v.data_avaliacao, i.pessoa_id, v.confirmada_em desc, v.id desc
+    )
+  `
+}
+
+export async function listarIncluidosDaListaNoBanco(tx: TransacaoNodePg, espacoId: string, dataAvaliacao: string): Promise<string[]> {
+  const res = await tx.execute<{ pessoa_id: string }>(sql`
+    ${incluidosPorData(espacoId, sql`l.data_avaliacao = ${dataAvaliacao}::date`)}
+    select d.pessoa_id::text as pessoa_id from decisoes d where d.incluido
+  `)
+  return res.rows.map((linha) => linha.pessoa_id)
+}
+
+// Datas com lista confirmada a partir de um dia, com quantas pessoas ficaram marcadas. Lista sem ninguém aparece com zero.
+export async function listarListasConfirmadasNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  desde: string,
+): Promise<{ dataAvaliacao: string; incluidos: number }[]> {
+  const res = await tx.execute<{ data_avaliacao: string; incluidos: number }>(sql`
+    ${incluidosPorData(espacoId, sql`l.data_avaliacao >= ${desde}::date`)}
+    select to_char(v.data_avaliacao, 'YYYY-MM-DD') as data_avaliacao,
+      count(distinct d.pessoa_id) filter (where d.incluido)::int as incluidos
+    from valendo v
+    left join decisoes d on d.data_avaliacao = v.data_avaliacao
+    group by v.data_avaliacao
+    order by v.data_avaliacao
+    limit 50
+  `)
+  return res.rows.map((linha) => ({ dataAvaliacao: linha.data_avaliacao, incluidos: linha.incluidos }))
 }
 
 // Grava a lista conferida. A sugestão é recalculada aqui: o navegador só informa quem ficou marcado e qual lista ele viu.

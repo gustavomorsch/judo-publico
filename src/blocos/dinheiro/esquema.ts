@@ -61,6 +61,7 @@ import {
   TIPOS_REFERENCIA_ITEM_COBRANCA,
   TIPOS_REGRA_PERIODO,
   type DetalhesAcordo,
+  type DesfechoDevolucao,
   type EstadoProvedorCobranca,
   type FormaRecebimento,
   type MotivoAjusteItemCobranca,
@@ -453,6 +454,10 @@ export const criarTabelaCobrancas = (refs?: {
       pendenciaProvedor: text('pendencia_provedor').$type<PendenciaProvedorCobranca>(),
       pendenciaProvedorEm: timestamp('pendencia_provedor_em', { withTimezone: true }),
       motivoCancelamento: text('motivo_cancelamento').$type<MotivoCancelamentoCobranca>(),
+      // Decisão do dono sobre a taxa paga de quem cancelou. "devolvida": o pagamento deixa de valer (EVT.2).
+      desfechoDevolucao: text('desfecho_devolucao').$type<DesfechoDevolucao>(),
+      // Quanto deixou de ser cobrado porque a pessoa pagou uma parte e cancelou. Volta a valer se ela voltar (EVT.2).
+      saldoDispensadoCentavos: integer('saldo_dispensado_centavos'),
       criadoEm: momento('criado_em'),
       atualizadoEm: momento('atualizado_em'),
     },
@@ -497,6 +502,11 @@ export const criarTabelaCobrancas = (refs?: {
         'cobrancas_motivo_cancelamento_valido',
         sql`(${t.situacao} = 'cancelada' and ${t.motivoCancelamento} is not null and ${t.motivoCancelamento} in ('erro_lancamento', 'duplicada', 'isencao', 'acordo', 'encerramento', 'outro')) or (${t.situacao} <> 'cancelada' and ${t.motivoCancelamento} is null)`,
       ),
+      check(
+        'cobrancas_desfecho_devolucao_valido',
+        sql`${t.desfechoDevolucao} is null or ${t.desfechoDevolucao} in ('devolvida', 'mantida')`,
+      ),
+      check('cobrancas_saldo_dispensado_valido', sql`${t.saldoDispensadoCentavos} is null or ${t.saldoDispensadoCentavos} > 0`),
       check(
         'cobrancas_pagador_obrigatorio_aberta',
         sql`${t.situacao} in ('paga', 'cancelada') or ${t.pagadorId} is not null`,
