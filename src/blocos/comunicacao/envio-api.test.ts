@@ -11,6 +11,7 @@ import { comBancoAuthNoBanco, type TransacaoAuth } from '../../servidor/autentic
 import type { Bindings } from '../../servidor/bindings.ts'
 import { apagarTitular, exportarTitular, previaTitular } from '../../servidor/dados-titular.ts'
 import { assinarCorpoHmacSha256 } from '../../servidor/hmac.ts'
+import { LIMITE_ENVIO_DEMO_POR_USUARIO } from '../../servidor/limites-login.ts'
 import {
   comTransacaoNoBanco,
   comTransacaoSistemaNoBanco,
@@ -279,7 +280,8 @@ describe('enviar pela API oficial (COM.4)', () => {
     expect(enviados).toEqual([
       {
         messaging_product: 'whatsapp',
-        to: CELULAR,
+        // Com o +: sem ele, a Meta põe na frente o código do país de quem envia.
+        to: `+${CELULAR}`,
         type: 'template',
         template: { name: 'hello_world', language: { code: 'en_US' } },
         biz_opaque_callback_data: mensagem.id,
@@ -418,7 +420,7 @@ describe('enviar pela API oficial (COM.4)', () => {
     const chave = gerarId()
     const aceita = await enviarDemo(cookie, { texto: 'Oi, Carla!', chave })
     expect(aceita.status).toBe(201)
-    expect(enviados[0]).toMatchObject({ to: CELULAR, type: 'text', text: { body: 'Oi, Carla!' } })
+    expect(enviados[0]).toMatchObject({ to: `+${CELULAR}`, type: 'text', text: { body: 'Oi, Carla!' } })
 
     // Janela fechada: repetir a mesma chave devolve a mensagem já aceita, e uma nova é recusada.
     agora = new Date(agora.getTime() + 24 * HORA)
@@ -502,6 +504,8 @@ describe('enviar pela API oficial (COM.4)', () => {
     ['tempo esgotado', () => Promise.reject(new DOMException('Tempo esgotado', 'TimeoutError')), 'SEM_RESPOSTA'],
     ['erro 502 sem corpo', () => new Response('', { status: 502 }), 'HTTP_502'],
     ['erro interno da Meta', () => erroMeta(131000, 500), '131000'],
+    ['erro 500 com código desconhecido', () => erroMeta(987654, 500), '987654'],
+    ['erro 503 com código de recusa', () => erroMeta(131026, 503), '131026'],
     ['resposta sem identificador', () => json({ ok: true }), 'RESPOSTA_INVALIDA'],
   ] as const)('CA2: %s fica sem confirmação e não é reenviado', async (_nome, responder, codigo) => {
     responderGraph = responder
@@ -509,6 +513,45 @@ describe('enviar pela API oficial (COM.4)', () => {
     expect(await lerMensagem(id)).toMatchObject({ situacao: 'sem_confirmacao', falhaCodigo: codigo })
     agora = new Date(agora.getTime() + HORA)
     await rodarAgendador()
+    expect(enviados).toHaveLength(1)
+    // A Meta pode ter aceitado mesmo assim: o aviso posterior corrige a situação.
+    await avisarSituacao('delivered', { referencia: id })
+    expect(await lerMensagem(id)).toMatchObject({ situacao: 'entregue', falhaCodigo: null })
+  })
+
+  it('CA2: queda na quarta tentativa, depois de três falhas, ainda termina em sem confirmação', async () => {
+    const resultado = await enfileirar({ modelo: 'hello_world' })
+    if (!resultado.ok) throw new Error(resultado.message)
+    const { mensagemId, tarefaId } = resultado.dados
+    const lerTarefa = async () => (await banco.db.select().from(tarefas).where(eq(tarefas.id, tarefaId!)))[0]!
+
+    const comBancoFalhando = criarExecutoresEnvioApi({ abrirEnvio: () => Promise.reject(new Error('banco')) })
+    for (let falha = 1; falha <= 3; falha += 1) {
+      await processarTarefaAgoraNoBanco(
+        banco.db,
+        { id: tarefaId!, espacoId: DEMO_IDS.espacoA },
+        { agora, executores: comBancoFalhando },
+      )
+      expect(await lerTarefa()).toMatchObject({ situacao: 'falhou', tentativas: falha })
+      agora = new Date(agora.getTime() + 3 * HORA)
+    }
+
+    let transacoes = 0
+    const transacao = banco.db.transaction.bind(banco.db)
+    await expect(
+      processar(tarefaId!, {
+        transaction: ((...args: Parameters<typeof transacao>) =>
+          ++transacoes === 2 ? Promise.reject(new Error('queda')) : transacao(...args)) as typeof transacao,
+      }),
+    ).rejects.toThrow('queda')
+    expect(await lerSituacao(mensagemId)).toBe('enviando')
+
+    for (let rodada = 0; rodada < 3; rodada += 1) {
+      agora = new Date(agora.getTime() + HORA)
+      await rodarAgendador()
+    }
+    expect(await lerMensagem(mensagemId)).toMatchObject({ situacao: 'sem_confirmacao', falhaCodigo: 'ENVIO_INTERROMPIDO' })
+    expect((await lerTarefa()).situacao).toBe('feita')
     expect(enviados).toHaveLength(1)
   })
 
@@ -571,6 +614,23 @@ describe('enviar pela API oficial (COM.4)', () => {
       expect((await enviarDemo(dono, { modelo: 'hello_world' })).status).toBe(404)
     }
     expect(enviados).toHaveLength(0)
+  })
+
+  it('a rota de demonstração tem limite por hora, por usuário', async () => {
+    const cookie = await autenticar(DEMO_EMAILS.donoA)
+    const situacoes: number[] = []
+    for (let pedido = 0; pedido < LIMITE_ENVIO_DEMO_POR_USUARIO + 2; pedido += 1) {
+      situacoes.push((await enviarDemo(cookie, { modelo: 'hello_world' })).status)
+    }
+    expect(situacoes).toEqual([...Array<number>(LIMITE_ENVIO_DEMO_POR_USUARIO).fill(201), 429, 429])
+    expect(enviados).toHaveLength(LIMITE_ENVIO_DEMO_POR_USUARIO)
+
+    const barrada = await enviarDemo(cookie, { modelo: 'hello_world' })
+    expect(Number(barrada.headers.get('Retry-After'))).toBeGreaterThan(0)
+    expect(await barrada.json()).toMatchObject({ error: { code: 'RATE_LIMITED' } })
+
+    agora = new Date(agora.getTime() + HORA)
+    expect((await enviarDemo(cookie, { modelo: 'hello_world' })).status).toBe(201)
   })
 
   it('o envio assistido não muda: não alcança mensagem da API, e a chave de um não serve ao outro', async () => {

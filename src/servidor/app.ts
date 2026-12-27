@@ -163,7 +163,7 @@ import {
 } from './autorizacao.ts'
 import { limitarLinkPublico } from './limitar-link.ts'
 import { limitarSaude } from './limitar-saude.ts'
-import { resolverIpLogin, verificarLimitesPedirCodigo } from './limites-login.ts'
+import { resolverIpLogin, verificarLimiteEnvioDemo, verificarLimitesPedirCodigo } from './limites-login.ts'
 import { capturarErroWorker, type ContextoErroWorker } from './sentry-worker.ts'
 import { executarResumoFalhasRotinas } from './resumo-falhas-rotinas.ts'
 import {
@@ -2247,6 +2247,11 @@ export function criarApp(dependencias: DependenciasApp = {}) {
           chaveCifra: env?.CONEXOES_CHAVE_CIFRA,
           buscar: dependencias.buscarGraph,
         }),
+      consumirLimite: async (env, usuarioId, momento) => {
+        const segredo = env?.BETTER_AUTH_SECRET
+        if (!segredo) throw new Error('BETTER_AUTH_SECRET ausente')
+        return executarBancoAuth(env, (tx) => verificarLimiteEnvioDemo(tx, { segredo, usuarioId, agora: momento }))
+      },
       agora,
     }),
   )

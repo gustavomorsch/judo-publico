@@ -8,7 +8,7 @@ const TEMPO_LIMITE_MS = 10_000
 
 export type BuscarGraph = (url: string, init: RequestInit) => Promise<Response>
 
-export type ResultadoGraph<T> = { ok: true; dados: T } | { ok: false; codigo: string }
+export type ResultadoGraph<T> = { ok: true; dados: T } | { ok: false; codigo: string; status?: number }
 
 const esquemaErro = z.object({ error: z.object({ code: z.number().int().nonnegative() }) })
 const esquemaNumeros = z.object({
@@ -49,8 +49,8 @@ async function pedirGraph<T>(
   }
 
   const erro = esquemaErro.safeParse(json)
-  if (erro.success) return { ok: false, codigo: String(erro.data.error.code) }
-  if (!resposta.ok) return { ok: false, codigo: `HTTP_${resposta.status}` }
+  if (erro.success) return { ok: false, codigo: String(erro.data.error.code), status: resposta.status }
+  if (!resposta.ok) return { ok: false, codigo: `HTTP_${resposta.status}`, status: resposta.status }
   const validado = esquema.safeParse(json)
   return validado.success ? { ok: true, dados: validado.data } : { ok: false, codigo: 'RESPOSTA_INVALIDA' }
 }
@@ -81,7 +81,8 @@ export async function enviarMensagemNaMeta(
   const { conteudo } = dados
   const resultado = await pedirGraph(buscar, `${dados.numeroId}/messages`, dados.token, esquemaEnvio, {
     messaging_product: 'whatsapp',
-    to: dados.destinoE164.replace(/\D/g, ''),
+    // Sempre com o +: sem ele, a Meta põe na frente o código do país de quem envia.
+    to: `+${dados.destinoE164.replace(/\D/g, '')}`,
     ...(conteudo.tipo === 'modelo'
       ? { type: 'template', template: { name: conteudo.nome, language: { code: conteudo.idioma } } }
       : { type: 'text', text: { body: conteudo.texto } }),

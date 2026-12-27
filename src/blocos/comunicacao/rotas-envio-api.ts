@@ -26,6 +26,11 @@ export function criarRotasDemoEnvioApi(dependencias: {
     opcoes: { agora: Date; executores: Readonly<Record<string, ExecutorTarefa>> },
   ) => Promise<unknown>
   abrirEnvio: (env: Bindings | undefined) => AbrirEnvioWhatsapp
+  consumirLimite: (
+    env: Bindings | undefined,
+    usuarioId: string,
+    agora: Date,
+  ) => Promise<{ permitido: boolean; tentarEmSegundos: number }>
   agora: () => Date
 }) {
   const rotas = new Hono<{ Bindings: Bindings; Variables: VariaveisRotasComunicacao }>()
@@ -41,6 +46,14 @@ export function criarRotasDemoEnvioApi(dependencias: {
     const agora = dependencias.agora()
 
     try {
+      const limite = await dependencias.consumirLimite(c.env, usuarioId, agora)
+      if (!limite.permitido) {
+        c.header('Retry-After', String(limite.tentarEmSegundos))
+        return c.json(
+          { error: { code: 'RATE_LIMITED', message: 'Muitos envios de teste. Tente de novo mais tarde.' } },
+          429,
+        )
+      }
       const resultado = await dependencias.executarTransacaoSistema(c.env, espacoId, (tx) =>
         enviarPelaApiNoBanco(
           tx,

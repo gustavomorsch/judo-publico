@@ -4,7 +4,13 @@ import { LIMITE_TEXTO_MENSAGEM, MODELO_TEXTO_LIVRE, type SituacaoMensagem } from
 import { normalizarTelefoneE164, telefoneWhatsappCanonico } from '../../lib/telefone.ts'
 import { MODELO_HELLO_WORLD, type AberturaEnvioWhatsapp, type ConteudoEnvioMeta } from '../../lib/whatsapp.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
-import { enfileirarTarefaNoBanco, ErroTarefaCodigo, registrarEvento, type ExecutorTarefa } from '../nucleo/index.ts'
+import {
+  enfileirarTarefaNoBanco,
+  ErroTarefaCodigo,
+  registrarEvento,
+  tarefas,
+  type ExecutorTarefa,
+} from '../nucleo/index.ts'
 import { obterContatoPessoaSistemaNoBanco } from '../pessoas/index.ts'
 import { janelasWhatsapp, mensagens } from './esquema.ts'
 import { TIPO_EVENTO_MENSAGEM_PREPARADA, type ResultadoServicoMensagens } from './mensagens.ts'
@@ -246,6 +252,12 @@ export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp
         .where(naFila)
         .returning({ id: mensagens.id })
       if (reservadas.length === 0) return
+      // As falhas de antes não contam daqui em diante. Se o servidor cair no meio, a tarefa ainda volta a este executor
+      // para marcar sem_confirmacao, em vez de desistir e deixar a mensagem presa em enviando.
+      await tx
+        .update(tarefas)
+        .set({ tentativas: 0 })
+        .where(and(eq(tarefas.espacoId, espacoId), eq(tarefas.id, tarefa.id)))
 
       return async () => {
         const resultado = await envio.enviar({

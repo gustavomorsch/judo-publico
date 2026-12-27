@@ -9,8 +9,9 @@ import { resumirIdentificadorMeta } from './webhook.ts'
 // e a resposta não garante que a mensagem ficou para trás.
 const CODIGOS_INCERTOS = new Set(['SEM_RESPOSTA', 'RESPOSTA_INVALIDA', '1', '2', '131000', '131016'])
 
-function ehIncerto(codigo: string): boolean {
-  return CODIGOS_INCERTOS.has(codigo) || /^HTTP_(408|5\d\d)$/.test(codigo)
+// Todo 5xx é incerto, qualquer que seja o código no corpo.
+function ehIncerto({ codigo, status = 0 }: { codigo: string; status?: number }): boolean {
+  return status === 408 || status >= 500 || CODIGOS_INCERTOS.has(codigo)
 }
 
 // Abre a credencial dentro da transação e devolve a função que chama a Meta, para ser usada só depois do commit.
@@ -38,7 +39,7 @@ export async function abrirEnvioWhatsappNoBanco(
       if (resultado.ok) {
         return { desfecho: 'aceita', resumoExterno: await resumirIdentificadorMeta(resultado.dados.identificador) }
       }
-      return { desfecho: ehIncerto(resultado.codigo) ? 'incerta' : 'recusada', codigo: resultado.codigo }
+      return { desfecho: ehIncerto(resultado) ? 'incerta' : 'recusada', codigo: resultado.codigo }
     },
   }
 }
