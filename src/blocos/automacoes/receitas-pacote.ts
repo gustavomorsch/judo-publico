@@ -58,6 +58,7 @@ export async function listarReceitasPacoteNoBanco(
       disponivel: item.disponivel && item.blocosNecessarios.every((bloco) => espaco.blocosLigados.includes(bloco)),
       ligada: salva?.ligada ?? false, modo: salva?.modo ?? 'aprovacao',
       ...avaliarParametrosReceita(item.campos, salva?.parametros), campos: item.campos,
+      exigeConfirmacaoAutomatico: item.blocosNecessarios.includes('dinheiro') || item.envioEmMassa === true,
     }
   }) } }
 }
@@ -88,13 +89,11 @@ export async function ajustarReceitaPacoteNoBanco(
   if (corpo.data.ligada && (!item.disponivel || !item.blocosNecessarios.every((bloco) => configuracao.espaco.blocosLigados.includes(bloco)))) {
     return { ok: false, status: 409, code: 'RECEITA_INDISPONIVEL', message: 'Disponível em breve. Esta receita ainda não pode ser ligada.' }
   }
-  // A mudança para automático e a confirmação das receitas de dinheiro ou em massa pertencem à AUT.4.
-  if (corpo.data.modo !== 'aprovacao') {
+  if (corpo.data.modo === 'automatico' && (item.blocosNecessarios.includes('dinheiro') || item.envioEmMassa)) {
     const [salva] = await tx.select({ modo: receitas.modo }).from(receitas)
       .where(and(eq(receitas.espacoId, contexto.espacoId), eq(receitas.chave, chave))).limit(1).for('update')
-    // Desligar preserva um modo já salvo, inclusive numa repetição do pedido; não escolhe automático.
-    if (corpo.data.ligada || salva?.modo !== corpo.data.modo) {
-      return { ok: false, status: 409, code: 'MODO_INDISPONIVEL', message: 'O modo automático estará disponível com a aprovação de receitas.' }
+    if (salva?.modo !== 'automatico' && corpo.data.confirmarAutomatico !== true) {
+      return { ok: false, status: 409, code: 'CONFIRMACAO_NECESSARIA', message: 'Confirme nesta página a mudança para automático.' }
     }
   }
   const ajuste = { ligada: corpo.data.ligada, modo: corpo.data.modo, parametros: parametros.data }

@@ -86,6 +86,8 @@ describe('AUT.5: registro e resumo das execuções armazenadas', () => {
     for (const linha of await banco.db.select().from(execucoes)) {
       if (linha.executarEm <= momento) await sistema((tx) => executarReceitaNoBanco(tx, dono.espacoId, linha.id, definicoes, momento))
     }
+    // Simula uma aprovação ainda no prazo do relógio real do banco, sem mudar a data do registro.
+    await banco.db.update(execucoes).set({ aguardandoDesde: new Date() }).where(eq(execucoes.situacao, 'aguardando_aprovacao'))
     expect((await banco.db.select().from(execucoes)).map((item) => item.situacao).sort()).toEqual(['agendada', 'aguardando_aprovacao', 'ignorada'])
     expect((await executar(dono, (tx) => cadastro.listarNomesPessoasNoBanco(tx, dono.espacoId, [DEMO_IDS.maeA]))).has(DEMO_IDS.maeA)).toBe(true)
     expect(acao).not.toHaveBeenCalled()

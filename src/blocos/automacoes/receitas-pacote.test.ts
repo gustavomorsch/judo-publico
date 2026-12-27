@@ -190,14 +190,24 @@ describe('AUT.3: catálogo, ajustes e contrato do motor real', () => {
     hono.route('/', criarRotasReceitas({ executarTransacao: (_env, ctx, fn) => comTransacaoNoBanco(banco.db, ctx, (tx) => fn(tx as unknown as TransacaoNodePg)) }))
     return hono
   }
-  it('rota recusa ligar cada indisponível e modo automático, sem criar linha', async () => {
+  it('rota recusa ligar cada indisponível e aceita ajustar o modo, exigindo confirmação de risco', async () => {
     for (const item of PACOTE_ARTES_MARCIAIS.receitas) {
-      for (const [ligada, modo] of [[true, 'aprovacao'], [false, 'automatico']] as const) {
-        const resposta = await app(CENARIO_DEMO.donoA).request(`/receitas/${item.chave}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ligada, modo, parametros: lerParametrosReceita(item.campos) }) })
-        expect(resposta.status).toBe(409)
+      const patch = (corpo: unknown) => app(CENARIO_DEMO.donoA).request(`/receitas/${item.chave}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+      })
+      const parametros = lerParametrosReceita(item.campos)
+      expect((await patch({ ligada: true, modo: 'aprovacao', parametros })).status).toBe(409)
+      const risco = item.blocosNecessarios.includes('dinheiro') || item.envioEmMassa
+      const entrada = { ligada: false, modo: 'automatico', parametros }
+      const semConfirmacao = await patch(entrada)
+      expect(semConfirmacao.status).toBe(risco ? 409 : 200)
+      if (risco) {
+        expect(await semConfirmacao.json()).toMatchObject({ error: { code: 'CONFIRMACAO_NECESSARIA' } })
+        expect((await patch({ ...entrada, confirmarAutomatico: false })).status).toBe(400)
+        expect((await patch({ ...entrada, confirmarAutomatico: true })).status).toBe(200)
       }
     }
-    expect(await banco.db.select().from(receitas)).toEqual([])
+    expect((await banco.db.select().from(receitas)).every((item) => !item.ligada && item.modo === 'automatico')).toBe(true)
   })
   it('rota exige dono nas duas operações, rejeita corpo malformado, campo desconhecido e chave fora do pacote', async () => {
     for (const metodo of ['GET', 'PATCH']) expect((await app(CENARIO_DEMO.equipeA).request('/receitas' + (metodo === 'PATCH' ? '/retencao.cuidado' : ''), { method: metodo })).status).toBe(403)

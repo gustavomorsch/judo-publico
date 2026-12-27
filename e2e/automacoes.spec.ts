@@ -5,8 +5,11 @@ import { extname, resolve } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { expect, test, type Page } from '@playwright/test'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../scripts/seed-demo.ts'
-import { tarefas } from '../src/blocos/nucleo/index.ts'
-import { execucoes } from '../src/blocos/automacoes/index.ts'
+import { registrarEvento, tarefas } from '../src/blocos/nucleo/index.ts'
+import { execucoes, receitas, criarExecutoresReceitas, definirReceitaNoBanco, executarReceitaNoBanco } from '../src/blocos/automacoes/index.ts'
+import { receitaTeste } from '../src/receitas/teste.ts'
+import { executarRodadaAgendadorNoBanco } from '../src/servidor/agendador.ts'
+import { CENARIO_DEMO } from '../tests/isolamento/motor.ts'
 import { MENSAGEM_ENVIO_CODIGO } from '../src/lib/validacao-auth.ts'
 import { criarApp } from '../src/servidor/app.ts'
 import { comBancoAuthNoBanco, type TransacaoAuth } from '../src/servidor/autenticacao.ts'
@@ -14,6 +17,7 @@ import type { Bindings } from '../src/servidor/bindings.ts'
 import { executarResumoFalhasRotinasNoBanco } from '../src/servidor/resumo-falhas-rotinas.ts'
 import {
   comTransacaoNoBanco,
+  comTransacaoSistemaNoBanco,
   comTransacaoUsuarioNoBanco,
   type TransacaoNodePg,
 } from '../src/servidor/transacao.ts'
@@ -404,6 +408,93 @@ test('AUT.1: operador vê /rahz/rotinas, dispara resumo e usa Tentar de novo; do
     await ctxOp.close()
     await ctxDono.close()
     await ctxEquipe.close()
+    await srv.fechar()
+  }
+})
+
+
+test('AUT.4: Hoje, aprovação real pela fila, descarte, confirmação na página e quatro estados em 375 px', async ({ browser }) => {
+  const srv = await subirServidorAutomacoesE2e()
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 } })
+  try {
+    const dono = <T,>(fn: (tx: TransacaoNodePg) => Promise<T>) => comTransacaoNoBanco(srv.banco.db, CENARIO_DEMO.donoA, (tx) => fn(tx as unknown as TransacaoNodePg))
+    const sistema = <T,>(fn: (tx: TransacaoNodePg) => Promise<T>) => comTransacaoSistemaNoBanco(srv.banco.db, DEMO_IDS.espacoA, (tx) => fn(tx as unknown as TransacaoNodePg))
+    // Somente a definição de teste, o catálogo das oito receitas continua indisponível.
+    const receita = await dono((tx) => definirReceitaNoBanco(tx, CENARIO_DEMO.donoA, { chave: receitaTeste.chave, ligada: true, modo: 'aprovacao' }))
+    for (let i = 0; i < 5; i++) {
+      const evento = await dono((tx) => registrarEvento(tx, CENARIO_DEMO.donoA, { tipo: 'automacoes.evento_teste', alvoTipo: 'pessoa', alvoId: DEMO_IDS.maeA, dados: {} }))
+      const [execucao] = await sistema((tx) => tx.insert(execucoes).values({ espacoId: DEMO_IDS.espacoA, receitaId: receita.id,
+        gatilhoTipo: evento.tipo, gatilhoId: evento.id, chaveIdempotencia: `evento:${evento.id}`, executarEm: new Date(), criadoEm: new Date() }).returning())
+      await sistema((tx) => executarReceitaNoBanco(tx, DEMO_IDS.espacoA, execucao!.id, [receitaTeste], new Date()))
+    }
+    const page = await ctx.newPage()
+    await entrarComCodigo(page, srv.urlBase, DEMO_EMAILS.donoA, srv.aguardarCodigo, srv.banco)
+    await page.goto(`${srv.urlBase}/hoje`)
+    await expect(page.getByText('5 mensagens para aprovar', { exact: true })).toBeVisible()
+    await page.goto(`${srv.urlBase}/aprovar`)
+    await expect(page.getByRole('heading', { name: 'Aprovar', exact: true })).toBeVisible()
+    await expect(page.getByText('A preparação não é imediata. A fila roda às 6h e de hora em hora, das 7h às 22h, no horário de Brasília.')).toBeVisible()
+    const lista = page.getByRole('list', { name: 'Prévias de Teste de preparação de mensagem' })
+    await expect(lista.getByRole('listitem')).toHaveCount(5)
+    await lista.getByRole('button', { name: 'Descartar' }).first().click()
+    await expect(page.getByRole('status')).toContainText('Decisões registradas: 1')
+    await expect(lista.getByRole('listitem')).toHaveCount(4)
+    await page.getByRole('button', { name: 'Aprovar todas' }).click()
+    await expect(page.getByText(/Decisões registradas: 4/)).toBeVisible()
+    const resultadoPendente = page.getByText(/Aguardando: 4\./)
+    await expect(resultadoPendente).toBeVisible()
+    const textoResultado = await resultadoPendente.boundingBox()
+    const botaoConsulta = await page.getByRole('button', { name: 'Consultar resultado de novo' }).boundingBox()
+    expect(textoResultado).not.toBeNull()
+    expect(botaoConsulta).not.toBeNull()
+    expect(botaoConsulta!.y - (textoResultado!.y + textoResultado!.height)).toBeGreaterThanOrEqual(8)
+    await executarRodadaAgendadorNoBanco(srv.banco.db, { agora: new Date(), gatilho: 'hora', rotinas: [], executores: criarExecutoresReceitas([receitaTeste]) })
+    await expect(page.getByText(/Mensagens preparadas: 4. Falhas: 0./)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Consultar resultado de novo' })).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
+    await expect(page.getByText(/Nenhuma mensagem para aprovar/)).toBeVisible()
+    await page.goto(`${srv.urlBase}/configuracoes/automacoes`)
+    const formulario = page.getByRole('form', { name: 'Ajustes de Lembrete antes do vencimento', exact: true })
+    await formulario.getByRole('combobox').selectOption('automatico')
+    await expect(formulario.getByText(/Esta receita envolve dinheiro ou envio em massa/)).toBeVisible()
+    await formulario.getByRole('button', { name: 'Salvar ajustes de Lembrete antes do vencimento' }).click()
+    await expect(formulario.getByRole('alert')).toHaveText('Confirme a mudança para automático antes de salvar.')
+    expect((await srv.banco.db.select().from(receitas).where(eq(receitas.chave, 'dinheiro.lembrete_antes')))).toHaveLength(0)
+    await formulario.getByRole('checkbox', { name: 'Confirmo a mudança para automático' }).check()
+    await formulario.getByRole('button', { name: 'Salvar ajustes de Lembrete antes do vencimento' }).click()
+    await expect(formulario.getByRole('status')).toHaveText('Ajustes salvos.')
+    expect((await srv.banco.db.select().from(receitas).where(eq(receitas.chave, 'dinheiro.lembrete_antes')))[0]).toMatchObject({ ligada: false, modo: 'automatico' })
+
+    await page.route('**/api/automacoes/aprovacoes', (rota) => rota.fulfill({ status: 500, json: {} }))
+    await page.goto(`${srv.urlBase}/aprovar`)
+    await expect(page.getByRole('alert')).toContainText('Não foi possível consultar')
+    await expect(page.getByText(/Nenhuma mensagem/)).toHaveCount(0)
+    await page.unroute('**/api/automacoes/aprovacoes')
+    let liberar: () => void = () => undefined
+    const espera = new Promise<void>((resolve) => { liberar = resolve })
+    await page.route('**/api/automacoes/aprovacoes', async (rota) => { await espera; await rota.continue() })
+    try {
+      await page.getByRole('button', { name: 'Tentar de novo' }).click()
+      await expect(page.getByLabel('Carregando aprovações')).toBeVisible()
+    } finally { liberar() }
+    await expect(page.getByText(/Nenhuma mensagem/)).toBeVisible()
+    await page.unroute('**/api/automacoes/aprovacoes')
+    // Pior texto sem espaços e mais de uma receita, mantendo o mesmo contrato da API.
+    const longo = 'teste-aprovacao'.padEnd(200, 'x')
+    await page.route('**/api/automacoes/aprovacoes', (rota) => rota.fulfill({ json: { haMais: true, grupos: [
+      { chave: 'prova.cuidado', nome: longo, execucoes: [{ id: DEMO_IDS.execucaoTesteA, previa: { destinatario: longo, texto: longo.repeat(5) }, revisao: 'a'.repeat(64), expiraEm: new Date().toISOString() }] },
+      { chave: 'prova.aniversario', nome: 'Aniversário de teste', execucoes: [{ id: DEMO_IDS.execucaoTesteB, previa: null, revisao: null, expiraEm: new Date().toISOString() }] },
+    ] } }))
+    await page.reload()
+    await expect(page.getByRole('region', { name: longo })).toBeVisible()
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 812 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
+  } finally {
+    await ctx.close()
     await srv.fechar()
   }
 })

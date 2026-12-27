@@ -16,7 +16,9 @@ const proibido = { ok: false, status: 403, code: 'FORBIDDEN', message: 'Você n�
 const periodoInvalido = { ok: false, status: 400, code: 'VALIDATION_FAILED', message: 'Confira os filtros. Informe um período de até 366 dias.' } as const
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const idValido = (id: string | undefined): id is string => typeof id === 'string' && UUID.test(id)
-const momento = sql<Date>`coalesce(${execucoes.concluidaEm}, ${execucoes.criadoEm})`
+// O prazo vale mesmo se o agendador ainda não conseguiu materializar o cancelamento.
+const vencida = sql<boolean>`${execucoes.situacao} = 'aguardando_aprovacao' and ${execucoes.aguardandoDesde} <= clock_timestamp() - interval '48 hours'`
+const momento = sql<Date>`case when ${vencida} then ${execucoes.aguardandoDesde} + interval '48 hours' else coalesce(${execucoes.concluidaEm}, ${execucoes.criadoEm}) end`
 
 async function configuracaoRegistro(tx: TransacaoNodePg, contexto: ContextoSessao, ambiente?: string) {
   const espaco = (await listarMeusEspacosComContextoNoBanco(tx)).find((item) => item.id === contexto.espacoId)
@@ -55,8 +57,9 @@ export async function listarRegistroNoBanco(
   const inicioPadrao = new Date(Date.parse(fimPadrao) - 29 * 86_400_000).toISOString().slice(0, 10)
   const periodo = { inicio: filtro.inicio ?? inicioPadrao, fim: filtro.fim ?? fimPadrao }
   const linhas = await tx.select({
-    id: execucoes.id, chave: receitas.chave, situacao: execucoes.situacao,
-    resultado: execucoes.resultado, data: momento,
+    id: execucoes.id, chave: receitas.chave,
+    situacao: sql<string>`case when ${vencida} then 'cancelada' else ${execucoes.situacao} end`,
+    resultado: sql<Record<string, string>>`case when ${vencida} then '{"motivo":"SEM_APROVACAO"}'::jsonb else ${execucoes.resultado} end`, data: momento,
   }).from(execucoes).innerJoin(receitas, and(eq(receitas.id, execucoes.receitaId), eq(receitas.espacoId, execucoes.espacoId)))
     .where(and(filtroPeriodo(contexto.espacoId, periodo, config.fuso, config.permiteTeste),
       filtro.receita ? eq(receitas.chave, filtro.receita) : undefined))

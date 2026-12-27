@@ -124,7 +124,7 @@ describe('AUT.3: evolução dos campos depois do ajuste do dono', () => {
     expect(cuidado).not.toHaveProperty('revisaoParametros')
   })
 
-  it('desligar preserva modo automático já salvo sem permitir escolhê-lo numa receita nova', async () => {
+  it('desligar preserva modo automático já salvo e permite escolhê-lo em aniversário', async () => {
     await ligar()
     const corpo = { ligada: false, modo: 'automatico', parametros: { faltasSeguidas: 3 } }
     for (let vez = 0; vez < 2; vez++) {
@@ -132,7 +132,7 @@ describe('AUT.3: evolução dos campos depois do ajuste do dono', () => {
       expect((await linhasSalvas())[0]).toMatchObject({ ligada: false, modo: 'automatico', parametros: { faltasSeguidas: 3 } })
     }
     expect(await dono((tx) => ajustarReceitaPacoteNoBanco(tx, CENARIO_DEMO.donoA, 'comunicacao.aniversario', { ligada: false, modo: 'automatico', parametros: { hora: 9 } })))
-      .toMatchObject({ ok: false, status: 409 })
+      .toMatchObject({ ok: true })
   })
 
 })
