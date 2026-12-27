@@ -1498,4 +1498,273 @@ describe('ATD.2: interessado novo vai para o funil pelo WhatsApp', () => {
     expect(aposExp.criancaNome).toBe('Sofia Original')
     expect(aposExp.etapa).toBe('experimental_marcada')
   })
+
+  it('revisão final item 1: repetição de mensagem anterior não recria nem reabre interessado já tratado após segunda mensagem (perdido, apagado, matriculado sem telefone no cadastro e Já respondi)', async () => {
+    const cookieDono = await autenticar(DEMO_EMAILS.donoA, DEMO_IDS.espacoA)
+
+    async function prepararFalhaPrimeiraETratarSegunda(sufixo: string, telefone: string, nomePerfil: string) {
+      await banco.db.execute(sql`
+        create or replace function privado.teste_falhar_ins_r2() returns trigger
+        language plpgsql as $$ begin raise exception 'falha simulada r2' using errcode = 'XX010'; end; $$
+      `)
+      await banco.db.execute(sql`
+        create trigger teste_falha_ins_r2 before insert on public.oportunidades
+          for each row execute function privado.teste_falhar_ins_r2()
+      `)
+      try {
+        agoraAtual = new Date('2026-12-27T01:10:00.000Z')
+        expect(
+          (
+            await enviarWebhookMeta([
+              mudancaMensagem(NUMERO_A, [
+                { id: `wamid.atd2.r2.${sufixo}.1`, from: telefone, timestamp: unix('2026-12-27T01:10:00.000Z'), nomePerfil },
+              ]),
+            ])
+          ).status,
+        ).toBe(200)
+      } finally {
+        await banco.db.execute(sql`drop trigger if exists teste_falha_ins_r2 on public.oportunidades`)
+        await banco.db.execute(sql`drop function if exists privado.teste_falhar_ins_r2()`)
+      }
+
+      // Segunda mensagem (mais nova) cria o interessado normalmente.
+      agoraAtual = new Date('2026-12-27T01:15:00.000Z')
+      expect(
+        (
+          await enviarWebhookMeta([
+            mudancaMensagem(NUMERO_A, [
+              { id: `wamid.atd2.r2.${sufixo}.2`, from: telefone, timestamp: unix('2026-12-27T01:15:00.000Z'), nomePerfil },
+            ]),
+          ])
+        ).status,
+      ).toBe(200)
+
+      const [op] = await banco.db
+        .select()
+        .from(oportunidades)
+        .where(and(eq(oportunidades.espacoId, DEMO_IDS.espacoA), eq(oportunidades.telefone, `+${telefone}`)))
+      expect(op).toBeDefined()
+      return op!
+    }
+
+    // Caso 1: marcado como perdido
+    const opPerdido = await prepararFalhaPrimeiraETratarSegunda('perdido', '5521988889601', 'Perfil Perdido R2')
+    expect((await pedir(`/api/interessados/${opPerdido.id}/perder`, { metodo: 'POST', cookie: cookieDono })).status).toBe(200)
+
+    // Caso 2: dados apagados
+    const opApagado = await prepararFalhaPrimeiraETratarSegunda('apagado', '5521988889602', 'Perfil Apagado R2')
+    expect((await pedir(`/api/interessados/${opApagado.id}/apagar`, { metodo: 'POST', cookie: cookieDono })).status).toBe(200)
+
+    // Caso 3: matriculado com telefone fora do cadastro (usar-cadastro em pessoa que tem outro telefone)
+    const opMatriculado = await prepararFalhaPrimeiraETratarSegunda('mat', '5521988889603', 'Perfil Mat R2')
+    expect(
+      (
+        await pedir(`/api/interessados/${opMatriculado.id}/usar-cadastro`, {
+          metodo: 'POST',
+          cookie: cookieDono,
+          corpo: { pessoaId: DEMO_IDS.anaA },
+        })
+      ).status,
+    ).toBe(200)
+
+    // Caso 4: "Já respondi" clicado na tela
+    const opRespondido = await prepararFalhaPrimeiraETratarSegunda('resp', '5521988889604', 'Perfil Resp R2')
+    expect((await pedir(`/api/interessados/${opRespondido.id}/respondido`, { metodo: 'POST', cookie: cookieDono })).status).toBe(200)
+
+    // Agora roda o agendador com as 4 tarefas de repetição da primeira mensagem.
+    const rodada = await executarRodadaAgendadorNoBanco(banco.db, {
+      gatilho: 'hora',
+      agora: new Date('2026-12-27T01:25:00.000Z'),
+      rotinas: [],
+    })
+    expect(rodada.feitas).toBeGreaterThanOrEqual(4)
+
+    // Confere os 4 cenários de uma vez (perdido, apagado, matriculado sem telefone no cadastro e "Já respondi").
+    const listaPerdido = await banco.db
+      .select()
+      .from(oportunidades)
+      .where(and(eq(oportunidades.espacoId, DEMO_IDS.espacoA), eq(oportunidades.telefone, '+5521988889601')))
+    const listaApagado = await banco.db
+      .select()
+      .from(oportunidades)
+      .where(and(eq(oportunidades.espacoId, DEMO_IDS.espacoA), eq(oportunidades.telefone, '+5521988889602')))
+    const listaMat = await banco.db
+      .select()
+      .from(oportunidades)
+      .where(and(eq(oportunidades.espacoId, DEMO_IDS.espacoA), eq(oportunidades.telefone, '+5521988889603')))
+    const listaResp = await banco.db
+      .select()
+      .from(oportunidades)
+      .where(and(eq(oportunidades.espacoId, DEMO_IDS.espacoA), eq(oportunidades.telefone, '+5521988889604')))
+
+    expect({
+      perdidoQtd: listaPerdido.length,
+      perdidoEtapa: listaPerdido[0]?.etapa ?? null,
+      apagadoQtd: listaApagado.length,
+      apagadoPerfilNoAviso: JSON.stringify(await banco.db.select().from(avisosRecebidos)).includes('Perfil Apagado R2'),
+      matriculadoQtd: listaMat.length,
+      matriculadoEtapa: listaMat[0]?.etapa ?? null,
+      respondidoQtd: listaResp.length,
+      respondidoAcao: listaResp[0]?.proximaAcao ?? null,
+    }).toEqual({
+      perdidoQtd: 1,
+      perdidoEtapa: 'perdido',
+      apagadoQtd: 0,
+      apagadoPerfilNoAviso: false,
+      matriculadoQtd: 1,
+      matriculadoEtapa: 'matriculado',
+      respondidoQtd: 1,
+      respondidoAcao: 'marcar_experimental',
+    })
+  })
+
+  it('revisão final item 2a: resposta na escola B não impede Responder na escola A para o mesmo telefone (0158 linha 115)', async () => {
+    const telCasoA = '5521988889701'
+    agoraAtual = new Date('2026-12-26T15:00:00.000Z')
+    expect(
+      (
+        await enviarWebhookMeta([
+          mudancaMensagem(NUMERO_B, [
+            { id: 'wamid.atd2.iso-hora.b1', from: telCasoA, timestamp: unix('2026-12-26T15:00:00.000Z'), nomePerfil: 'Escola B' },
+          ]),
+        ])
+      ).status,
+    ).toBe(200)
+    agoraAtual = new Date('2026-12-26T15:10:00.000Z')
+    expect(
+      (
+        await enviarWebhookMeta([
+          mudancaEco(NUMERO_B, [
+            { id: 'wamid.atd2.iso-hora.b-eco', to: telCasoA, timestamp: unix('2026-12-26T15:10:00.000Z') },
+          ]),
+        ])
+      ).status,
+    ).toBe(200)
+
+    agoraAtual = new Date('2026-12-26T15:11:00.000Z')
+    expect(
+      (
+        await enviarWebhookMeta([
+          mudancaMensagem(NUMERO_A, [
+            { id: 'wamid.atd2.iso-hora.a1', from: telCasoA, timestamp: unix('2026-12-26T15:05:00.000Z'), nomePerfil: 'Escola A' },
+          ]),
+        ])
+      ).status,
+    ).toBe(200)
+
+    const [opCasoA] = await banco.db
+      .select()
+      .from(oportunidades)
+      .where(and(eq(oportunidades.espacoId, DEMO_IDS.espacoA), eq(oportunidades.telefone, `+${telCasoA}`)))
+    expect(opCasoA).toBeDefined()
+    expect(opCasoA!.proximaAcao).toBe('responder')
+  })
+
+  it('revisão final item 2b: mensagem mais nova na escola B não impede eco na escola A para o mesmo telefone (0158 linha 278)', async () => {
+    const telCasoB = '5521988889702'
+    agoraAtual = new Date('2026-12-26T15:00:00.000Z')
+    expect(
+      (
+        await enviarWebhookMeta([
+          mudancaMensagem(NUMERO_A, [
+            { id: 'wamid.atd2.iso-hora.a2', from: telCasoB, timestamp: unix('2026-12-26T15:00:00.000Z'), nomePerfil: 'Eco A' },
+          ]),
+        ])
+      ).status,
+    ).toBe(200)
+    agoraAtual = new Date('2026-12-26T15:10:00.000Z')
+    expect(
+      (
+        await enviarWebhookMeta([
+          mudancaMensagem(NUMERO_B, [
+            { id: 'wamid.atd2.iso-hora.b2', from: telCasoB, timestamp: unix('2026-12-26T15:10:00.000Z'), nomePerfil: 'Msg B Mais Nova' },
+          ]),
+        ])
+      ).status,
+    ).toBe(200)
+    agoraAtual = new Date('2026-12-26T15:11:00.000Z')
+    expect(
+      (
+        await enviarWebhookMeta([
+          mudancaEco(NUMERO_A, [
+            { id: 'wamid.atd2.iso-hora.a2-eco', to: telCasoB, timestamp: unix('2026-12-26T15:05:00.000Z') },
+          ]),
+        ])
+      ).status,
+    ).toBe(200)
+
+    const [opEcoA] = await banco.db
+      .select()
+      .from(oportunidades)
+      .where(and(eq(oportunidades.espacoId, DEMO_IDS.espacoA), eq(oportunidades.telefone, `+${telCasoB}`)))
+    const [opEcoB] = await banco.db
+      .select()
+      .from(oportunidades)
+      .where(and(eq(oportunidades.espacoId, DEMO_IDS.espacoB), eq(oportunidades.telefone, `+${telCasoB}`)))
+    expect(opEcoA!.proximaAcao).toBe('marcar_experimental')
+    expect(opEcoB!.proximaAcao).toBe('responder')
+  })
+
+  it('revisão final item 3: irmãos com o mesmo telefone priorizam o interessado em etapa novo ao voltar para Responder', async () => {
+    const telefoneIrmaos = '+5521988889801'
+    const aulaId = gerarId()
+    await banco.db.insert(compromissos).values({
+      id: aulaId,
+      espacoId: DEMO_IDS.espacoA,
+      grupoId: DEMO_IDS.grupoA,
+      localId: DEMO_IDS.localColegioX,
+      dia: '2026-12-28',
+      horaInicio: '18:00',
+      duracaoMin: 60,
+      tipo: 'extra',
+    })
+    const idMaisAntigoExp = gerarId()
+    const idMaisNovoEtapaNovo = gerarId()
+    await banco.db.insert(oportunidades).values([
+      {
+        id: idMaisAntigoExp,
+        espacoId: DEMO_IDS.espacoA,
+        etapa: 'experimental_marcada',
+        criancaNome: 'Pedro Irmao',
+        responsavelNome: 'Mae Irmaos',
+        compromissoId: aulaId,
+        telefone: telefoneIrmaos,
+        origem: 'WhatsApp',
+        proximaAcao: null,
+        proximaAcaoEm: null,
+        criadoEm: new Date('2026-12-25T12:00:00.000Z'),
+      },
+      {
+        id: idMaisNovoEtapaNovo,
+        espacoId: DEMO_IDS.espacoA,
+        etapa: 'novo',
+        criancaNome: 'Sofia Irma',
+        responsavelNome: 'Mae Irmaos',
+        telefone: telefoneIrmaos,
+        origem: 'WhatsApp',
+        proximaAcao: 'marcar_experimental',
+        proximaAcaoEm: '2026-12-26',
+        criadoEm: new Date('2026-12-26T12:00:00.000Z'),
+      },
+    ])
+
+    agoraAtual = new Date('2026-12-27T14:00:00.000Z')
+    expect(
+      (
+        await enviarWebhookMeta([
+          mudancaMensagem(NUMERO_A, [
+            { id: 'wamid.atd2.irmaos.msg', from: '5521988889801', timestamp: unix('2026-12-27T14:00:00.000Z') },
+          ]),
+        ])
+      ).status,
+    ).toBe(200)
+
+    const [irmaoExp] = await banco.db.select().from(oportunidades).where(eq(oportunidades.id, idMaisAntigoExp))
+    const [irmaoNovo] = await banco.db.select().from(oportunidades).where(eq(oportunidades.id, idMaisNovoEtapaNovo))
+    expect(irmaoExp!.etapa).toBe('experimental_marcada')
+    expect(irmaoExp!.proximaAcao).toBeNull()
+    expect(irmaoNovo!.etapa).toBe('novo')
+    expect(irmaoNovo!.proximaAcao).toBe('responder')
+    expect(irmaoNovo!.proximaAcaoEm).toBe('2026-12-27')
+  })
 })

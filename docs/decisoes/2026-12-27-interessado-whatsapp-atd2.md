@@ -2,8 +2,8 @@
 
 - **Data:** 2026-12-27
 - **Card:** ATD.2 (`t_79fe257d`), integração entre `atendimento`, `vendas` e `integracoes`
-- **Status:** Implementado localmente sobre `609edfc169a52617263560cd8af24eb33b817ff3` com ajustes da revisão independente, aguardando conferência final local.
-- **Superfície sensível:** webhook do WhatsApp (`messages` e `smb_message_echoes`), nome de perfil fornecido por terceiros, migrations (`0157` e `0158` provisórias), funções `SECURITY DEFINER` para `app_sistema`, RLS, isolamento entre espaços e LGPD.
+- **Status:** Implementado localmente sobre `609edfc169a52617263560cd8af24eb33b817ff3` com ajustes da revisão independente.
+- **Superfície sensível:** webhook do WhatsApp (`messages` e `smb_message_echoes`), nome de perfil fornecido por terceiros, migrations (`0157` e `0158` definitivas), funções `SECURITY DEFINER` para `app_sistema`, RLS, isolamento entre espaços e LGPD.
 - **Relacionadas:** ATD.1 (contatos recebidos e eco do celular), VND.1 (interessados e experimental), COM.3 e COM.4 (webhook e janela de 24h), NUC.12 (LGPD). Fora deste card: resposta automática (ATD.3 e ATD.6), lista de pendentes (ATD.4), ação "Não é interessado", limpeza por prazo e chamada real à Meta.
 
 ## 1. Objetivo
@@ -36,7 +36,8 @@ O texto original do card falava em pedir ao bloco `vendas` "uma pessoa com o tel
 
 ## 4. Decisões técnicas
 
-- **Isolamento de falhas entre `atendimento` e `vendas` via savepoint e tarefa própria:** as duas chamadas do atendimento ao bloco vendas (`garantirInteressadoWhatsappNoBanco` e `marcarInteressadoRespondidoWhatsappNoBanco`) rodam dentro de `SAVEPOINT` PostgreSQL. Se o bloco `vendas` falhar, o contato recebido, a janela de 24 horas e a marcação `"respondido"` do ATD.1 são preservados, o erro é registrado em log apenas com identificadores e código técnico (sem telefone nem nome) e uma tarefa separada (`atendimento.garantir_interessado_whatsapp` ou `atendimento.marcar_interessado_respondido_whatsapp`) é enfileirada em `public.tarefas` com chave de idempotência e apenas IDs/horários nos dados. O executor dessa tarefa roda pelo agendador (até 4 tentativas com backoff, visível à operação, sem laço e sem duplicar). No caso de falha na criação, o nome do perfil permanece no corpo de `privado.avisos_recebidos` até a tarefa de recuperação concluir e removê-lo.
+- **Isolamento de falhas entre `atendimento` e `vendas` via savepoint e tarefa própria:** as duas chamadas do atendimento ao bloco vendas (`garantirInteressadoWhatsappNoBanco` e `marcarInteressadoRespondidoWhatsappNoBanco`) rodam dentro de `SAVEPOINT` PostgreSQL. Se o bloco `vendas` falhar, o contato recebido, a janela de 24 horas e a marcação `"respondido"` do ATD.1 são preservados, o erro é registrado em log apenas com identificadores e código técnico (sem telefone nem nome) e uma tarefa separada (`atendimento.garantir_interessado_whatsapp` ou `atendimento.marcar_interessado_respondido_whatsapp`) é enfileirada em `public.tarefas` com chave de idempotência e apenas IDs/horários nos dados. O executor dessa tarefa roda pelo agendador (até 4 tentativas com backoff, visível à operação, sem laço e sem duplicar) e descarta a repetição se já houver mensagem mais nova no contato (`ultima_mensagem_em > escrita_em`), evitando recriar ou reabrir interessado já tratado após uma mensagem posterior. No caso de falha na criação, o nome do perfil permanece no corpo de `privado.avisos_recebidos` até a tarefa de recuperação concluir (ou descartar por mensagem mais nova) e removê-lo.
+- **Prioridade para etapa `novo` entre irmãos com o mesmo telefone:** quando há mais de um interessado aberto para o mesmo telefone (irmãos), `privado.garantir_interessado_whatsapp_sistema` prioriza quem está na etapa `novo` ao reabrir `"Responder"`.
 - **Sem acesso direto de `app_sistema` a `public.oportunidades`:** `app_sistema` continua sem `SELECT`, `INSERT`, `UPDATE`, `DELETE` ou `TRUNCATE` em `public.oportunidades` (conferido por `tests/isolamento/papeis-sistema.test.ts`). Toda interação do webhook e das tarefas de recuperação ocorre por duas funções estreitas em `privado`, ambas `SECURITY DEFINER`, `SET search_path = ''`, com `EXECUTE` concedido exclusivamente a `app_sistema`, conferindo `app.espaco_id` e devolvendo apenas o identificador (e o sinal `criou` na criação):
   - `privado.garantir_interessado_whatsapp_sistema(uuid, text, text, timestamptz, timestamptz)`
   - `privado.marcar_interessado_respondido_whatsapp_sistema(text, timestamptz)`
@@ -52,20 +53,16 @@ O texto original do card falava em pedir ao bloco `vendas` "uma pessoa com o tel
 - **Limite da listagem de abertos (200 itens):** a tela `/interessados` mostra até 200 interessados abertos ordenados pelas próximas ações mais antigas primeiro (`proxima_acao_em ASC`). Em um espaço com mais de 200 interessados abertos acumulados com datas anteriores, um interessado novo do dia pode não aparecer até que parte dos antigos seja encerrada.
 - **Cadastro manual com nome da criança após entrada pelo WhatsApp:** se o dono cadastrar manualmente pela tela, informando o nome da criança, alguém que já havia entrado pelo WhatsApp (ainda sem nome da criança), o índice único `(espaco_id, telefone, lower(coalesce(crianca_nome, '')))` permite os dois registros e ficam dois cartões abertos (comportamento herdado do VND.1 para permitir irmãos com o mesmo telefone).
 - **Ordem inversa de travas entre eco e exclusão do titular:** o eco adquire trava em `contatos_recebidos` e depois em `oportunidades`, enquanto a exclusão LGPD (`apagar_dados_titular_bloco`) passa por `vendas` antes de `atendimento`. Em uma corrida simultânea entre eco e exclusão da mesma pessoa, o Postgres detecta o deadlock e cancela uma das transações (o eco é repetido pela tarefa do webhook).
+- **Mensagem escrita antes do clique em "Já respondi", mas entregue depois:** o botão **"Já respondi"** na tela altera `public.oportunidades` sem gravar `respondido_humano_em` em `public.contatos_recebidos`. Se uma mensagem escrita antes do clique só chegar pelo webhook depois, ela reabre `"Responder"`; um novo clique em **"Já respondi"** resolve.
+- **Única mensagem que falha e dono cadastra e encerra à mão antes da repetição:** a proteção contra recriação na repetição usa o avanço de `ultima_mensagem_em` por uma mensagem posterior. Se houver apenas uma mensagem, ela falhar na criação do interessado e o dono cadastrar e encerrar a pessoa manualmente antes da tarefa de repetição rodar, ela ainda pode voltar quando a repetição executar.
 - **Eco que chega antes do processamento da mensagem:** se a tarefa da mensagem recebida falhar e só rodar na próxima rodada do agendador, um eco chegado nesse intervalo não encontra o interessado ainda criado e não remove `"Responder"`. Nesse caso, o dono usa o botão **"Já respondi"** ou marca a experimental direto na tela `/interessados`.
 - **Eco em etapas posteriores:** se o interessado já saiu da etapa `novo` (por exemplo, está em `compareceu` com `"Perguntar como foi"`), um eco do celular não altera aquela próxima ação.
 - Mensagens sem telefone (`from_user_id` / BSUID) ou com telefone fora do formato E.164 (`^\+[1-9][0-9]{7,14}$`) não criam interessado.
 - A ação "Não é interessado", limpeza automática por prazo, resposta automática (ATD.3 e ATD.6) e lista de pendentes (ATD.4) continuam fora deste card.
 
-## 6. Migrations (`0157` e `0158` provisórias) e como renumerar
+## 6. Migrations (`0157` e `0158` definitivas)
 
-As migrations provisórias deste card são `0157_interessado_whatsapp_atd2.sql` e `0158_rls_interessado_whatsapp_atd2.sql` (os números definitivos `0157` e `0158` ficam reservados ao COM.6; quando o COM.6 entrar na base, estas duas migrations serão geradas novamente a partir da `0159`).
-
-Este card **não alterou** as funções de LGPD da `0156`. Ao renumerar sobre uma base mais nova, **gere de novo com o Drizzle, nunca só renomeie** (o Drizzle ignora silenciosamente migrations com `when` anterior ao último aplicado):
-1. Restaurar `drizzle/meta` da base nova e remover os arquivos `.sql` e snapshots antigos deste card.
-2. Rodar `mise exec -- pnpm db:gerar --name interessado_whatsapp_atd2`.
-3. Rodar `mise exec -- pnpm exec drizzle-kit generate --custom --name rls_interessado_whatsapp_atd2` e copiar o conteúdo da migration custom `0158`.
-4. Atualizar o número do snapshot e a verificação de ordem de `when` em `tests/banco/esquema.test.ts`.
+O ATD.2 entra antes do COM.6, tornando `0157_interessado_whatsapp_atd2.sql` e `0158_rls_interessado_whatsapp_atd2.sql` os números definitivos deste card. Este card **não alterou** as funções de LGPD da `0156`. Caso um card futuro precise renumerar migrations sobre outra base, gere de novo com o Drizzle (`pnpm db:gerar`), nunca só renomeie, porque o Drizzle ignora silenciosamente migrations com `when` anterior ao último aplicado.
 
 ## 7. Como testar
 

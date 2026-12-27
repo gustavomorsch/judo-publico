@@ -127,7 +127,7 @@ BEGIN
     AND o.etapa NOT IN ('matriculado', 'perdido')
     AND o.telefone IN (v_tel_canonico, v_tel_sem_nove)
     AND privado.telefone_whatsapp(o.telefone) = v_tel_canonico
-  ORDER BY (o.crianca_nome IS NULL) DESC, o.criado_em ASC, o.id ASC
+  ORDER BY (o.etapa = 'novo') DESC, (o.crianca_nome IS NULL) DESC, o.criado_em ASC, o.id ASC
   LIMIT 1
   FOR NO KEY UPDATE;
 
@@ -196,7 +196,7 @@ BEGIN
       AND o.etapa NOT IN ('matriculado', 'perdido')
       AND o.telefone IN (v_tel_canonico, v_tel_sem_nove)
       AND privado.telefone_whatsapp(o.telefone) = v_tel_canonico
-    ORDER BY (o.crianca_nome IS NULL) DESC, o.criado_em ASC, o.id ASC
+    ORDER BY (o.etapa = 'novo') DESC, (o.crianca_nome IS NULL) DESC, o.criado_em ASC, o.id ASC
     LIMIT 1;
 
     IF v_existente_id IS NOT NULL THEN

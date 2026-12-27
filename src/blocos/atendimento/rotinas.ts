@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, gt } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   extrairNomePerfilDoCorpoAviso,
@@ -38,16 +38,42 @@ export const executarGarantirInteressadoWhatsapp: ExecutorTarefa = async ({ tx, 
   if (!validado.success) throw new ErroTarefaCodigo('DADOS_TAREFA_INVALIDOS')
 
   const { contatoId, avisoId, escritaEm, recebidaEm } = validado.data
+  const escritaEmData = new Date(escritaEm)
   const [contato] = await tx
     .select({
       telefone: contatosRecebidos.telefone,
       tipoReconhecido: contatosRecebidos.tipoReconhecido,
+      ultimaMensagemEm: contatosRecebidos.ultimaMensagemEm,
     })
     .from(contatosRecebidos)
     .where(and(eq(contatosRecebidos.espacoId, tarefa.espacoId), eq(contatosRecebidos.id, contatoId)))
     .limit(1)
 
-  if (!contato || contato.tipoReconhecido !== 'desconhecido') {
+  // Não repete quando já houve mensagem mais nova no contato (ou em contato posterior do mesmo telefone),
+  // porque a mensagem mais nova já teve a própria tentativa ou tem a própria tarefa.
+  if (
+    !contato ||
+    contato.tipoReconhecido !== 'desconhecido' ||
+    contato.ultimaMensagemEm.getTime() > escritaEmData.getTime()
+  ) {
+    if (avisoId) await limparPerfilDoAvisoWhatsappNoBanco(tx, tarefa.espacoId, avisoId)
+    return
+  }
+
+  const [contatoMaisNovo] = await tx
+    .select({ id: contatosRecebidos.id })
+    .from(contatosRecebidos)
+    .where(
+      and(
+        eq(contatosRecebidos.espacoId, tarefa.espacoId),
+        eq(contatosRecebidos.canal, 'whatsapp'),
+        eq(contatosRecebidos.telefone, contato.telefone),
+        gt(contatosRecebidos.ultimaMensagemEm, escritaEmData),
+      ),
+    )
+    .limit(1)
+
+  if (contatoMaisNovo) {
     if (avisoId) await limparPerfilDoAvisoWhatsappNoBanco(tx, tarefa.espacoId, avisoId)
     return
   }
@@ -67,7 +93,7 @@ export const executarGarantirInteressadoWhatsapp: ExecutorTarefa = async ({ tx, 
   await garantirInteressadoWhatsappNoBanco(tx, tarefa.espacoId, {
     telefone: contato.telefone,
     nomePerfil,
-    escritaEm: new Date(escritaEm),
+    escritaEm: escritaEmData,
     recebidaEm: new Date(recebidaEm),
   })
 
