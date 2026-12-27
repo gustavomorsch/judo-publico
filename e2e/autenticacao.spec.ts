@@ -58,7 +58,7 @@ async function servirArquivoEstatico(caminhoUrl: string, res: ServerResponse): P
   }
 }
 
-test('fluxo completo no celular (375 x 812): /entrar, código, /hoje e Sair limpando sessão, IndexedDB e caches', async ({ page }, testInfo) => {
+async function subirServidor({ pausarPrecache = false } = {}) {
   const banco: BancoTeste = await prepararBanco()
   await semearEspacosDemo(banco.db, { ambiente: 'teste' })
 
@@ -91,6 +91,12 @@ test('fluxo completo no celular (375 x 812): /entrar, código, /hoje e Sair limp
     },
   })
 
+  // Com a pausa, o precache para depois do quinto arquivo e só continua quando o "Sair" é respondido.
+  let liberarPrecache = () => {}
+  const precacheLiberado = new Promise<void>((resolver) => { liberarPrecache = resolver })
+  if (!pausarPrecache) liberarPrecache()
+  let arquivosPrecache = 0
+
   const servidor = createServer(async (req, res) => {
     const urlPath = req.url ?? '/'
     if (urlPath.startsWith('/api/')) {
@@ -120,8 +126,11 @@ test('fluxo completo no celular (375 x 812): /entrar, código, /hoje e Sair limp
       res.writeHead(resposta.status)
       const bytes = Buffer.from(await resposta.arrayBuffer())
       res.end(bytes)
+      if (urlPath === '/api/auth/sair') liberarPrecache()
       return
     }
+    // Só o service worker busca arquivo estático com destino vazio; a página usa script, style e image.
+    if (req.headers['sec-fetch-dest'] === 'empty' && ++arquivosPrecache > 5) await precacheLiberado
     await servirArquivoEstatico(urlPath, res)
   })
 
@@ -131,6 +140,18 @@ test('fluxo completo no celular (375 x 812): /entrar, código, /hoje e Sair limp
     throw new Error('Falha ao abrir servidor local de E2E.')
   }
   const baseUrl = `http://127.0.0.1:${endereco.port}`
+
+  async function fechar() {
+    liberarPrecache()
+    await new Promise<void>((resolver) => servidor.close(() => resolver()))
+    await banco.fechar()
+  }
+
+  return { banco, codigosEnviados, tarefas, baseUrl, fechar }
+}
+
+test('fluxo completo no celular (375 x 812): /entrar, código, /hoje e Sair limpando sessão, IndexedDB e caches', async ({ page }, testInfo) => {
+  const { banco, codigosEnviados, tarefas, baseUrl, fechar } = await subirServidor()
 
   try {
     // 1. Sem sessão, /hoje redireciona para /entrar.
@@ -222,7 +243,45 @@ test('fluxo completo no celular (375 x 812): /entrar, código, /hoje e Sair limp
     await page.goto(`${baseUrl}/hoje`)
     await expect(page).toHaveURL(/\/entrar$/)
   } finally {
-    await new Promise<void>((resolver) => servidor.close(() => resolver()))
-    await banco.fechar()
+    await fechar()
+  }
+})
+
+test('Sair durante a instalação do service worker não deixa cache, e o app abre sem rede depois de entrar de novo', async ({ page, context }) => {
+  const { codigosEnviados, tarefas, baseUrl, fechar } = await subirServidor({ pausarPrecache: true })
+
+  async function entrar(email: string) {
+    await page.getByLabel('E-mail').fill(email)
+    await page.getByRole('button', { name: 'Enviar código' }).click()
+    await expect(page.getByText(MENSAGEM_ENVIO_CODIGO)).toBeVisible()
+    await Promise.all(tarefas.splice(0))
+    await page.getByLabel('Código de 6 dígitos').fill(codigosEnviados.at(-1)!.codigo)
+    await page.getByRole('button', { name: 'Entrar' }).click()
+    await expect(page).toHaveURL(/\/hoje$/)
+    await expect(page.getByRole('heading', { name: 'Hoje', exact: true })).toBeVisible()
+  }
+
+  try {
+    await page.goto(`${baseUrl}/entrar`)
+    await entrar(DEMO_EMAILS.donoA)
+
+    // O service worker está no meio da instalação, com parte do precache gravada.
+    await page.waitForFunction(async () => (await caches.keys()).length > 0)
+    expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.installing?.state)).toBe('installing')
+
+    await page.getByRole('button', { name: 'Sair' }).click()
+    await expect(page).toHaveURL(/\/entrar$/)
+    await page.waitForFunction(async () => !(await navigator.serviceWorker.getRegistration())?.installing)
+    expect(await page.evaluate(() => caches.keys())).toEqual([])
+
+    // Entra de novo na mesma página: o service worker volta a ser instalado, com o precache inteiro.
+    await entrar(DEMO_EMAILS.equipeA)
+    await page.evaluate(async () => { await navigator.serviceWorker.ready })
+    await context.setOffline(true)
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Hoje', exact: true })).toBeVisible()
+  } finally {
+    await context.setOffline(false)
+    await fechar()
   }
 })

@@ -166,6 +166,13 @@ function apagarBancoIndexedDb(nome: string): Promise<void> {
   })
 }
 
+let appLocalRemovido = false
+
+/** Depois do Sair, só uma carga completa da página instala o service worker de novo, com o precache inteiro. */
+export function precisaRecarregarParaInstalar(): boolean {
+  return appLocalRemovido
+}
+
 export async function limparDadosLocais(): Promise<void> {
   await fecharBancoLocal()
 
@@ -182,6 +189,17 @@ export async function limparDadosLocais(): Promise<void> {
       }
     }
     await Promise.all([...nomes].map((nome) => apagarBancoIndexedDb(nome)))
+  }
+
+  // Um service worker em instalação gravaria o precache de novo depois da limpeza: `unregister` espera a instalação
+  // terminar. Sem remover o registro, o precache apagado também nunca seria refeito.
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    try {
+      const registro = await navigator.serviceWorker.getRegistration()
+      if (registro) appLocalRemovido = await registro.unregister()
+    } catch {
+      // Ignora falha de service worker em contextos sem suporte.
+    }
   }
 
   if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
