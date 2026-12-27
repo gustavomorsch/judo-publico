@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DetalheVisitantePresencaDto, SituacaoVisitantePresenca } from '../../lib/presencas.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
@@ -62,6 +62,8 @@ export async function listarVisitantesPendentesNoBanco(
     where p.espaco_id = ${espacoId}::uuid
       and p.pessoa_id is null
       and p.nome_visitante is not null
+      -- Interessado (VND.1) tem a própria tela e o próprio cartão.
+      and p.oportunidade_id is null
       and not exists (
         select 1
         from public.presencas_ligacoes pl
@@ -134,6 +136,7 @@ export async function obterVisitantePresenca(
         and p.id = ${presencaId}::uuid
         and p.pessoa_id is null
         and p.nome_visitante is not null
+        and p.oportunidade_id is null
       limit 1
     `)
     return res.rows[0] ?? null
@@ -195,7 +198,7 @@ export async function ligarPresencaVisitanteNaTransacao(
       pessoaId: presencas.pessoaId,
     })
     .from(presencas)
-    .where(and(eq(presencas.espacoId, contexto.espacoId), eq(presencas.id, presencaId)))
+    .where(and(eq(presencas.espacoId, contexto.espacoId), eq(presencas.id, presencaId), isNull(presencas.oportunidadeId)))
     .limit(1)
 
   if (!existente) {
@@ -246,4 +249,21 @@ export async function ligarPresencaVisitanteNaTransacao(
     }
     throw erro
   }
+}
+
+// Interessado que virou cadastro (VND.1): todas as marcações da experimental passam a ser da pessoa, inclusive a "não veio",
+// para que a mais recente continue valendo. Quem chama já conferiu o papel e travou o interessado.
+export async function ligarPresencasDaOportunidadeNaTransacao(
+  tx: TransacaoNodePg,
+  contexto: ContextoSessao,
+  oportunidadeId: string,
+  pessoaId: string,
+): Promise<void> {
+  await tx.execute(sql`
+    insert into public.presencas_ligacoes (espaco_id, presenca_id, pessoa_id, ligado_por)
+    select p.espaco_id, p.id, ${pessoaId}::uuid, ${contexto.usuarioId}::uuid
+    from public.presencas p
+    where p.espaco_id = ${contexto.espacoId}::uuid and p.oportunidade_id = ${oportunidadeId}::uuid
+    on conflict (espaco_id, presenca_id) do nothing
+  `)
 }

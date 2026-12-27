@@ -1,3 +1,4 @@
+export type { FuncaoLigarOportunidadeCadastro } from './servico.ts'
 export { criarTabelaObservacoes, observacoes, leiturasSaude } from './observacoes-esquema.ts'
 export { consultarContatosImportacao } from './importacao.ts'
 export { PASSOS_IMPLANTACAO_PESSOAS } from './config.ts'

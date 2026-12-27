@@ -48,6 +48,7 @@ export {
 } from './pendentes.ts'
 export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
 export {
+  ligarPresencasDaOportunidadeNaTransacao,
   ligarPresencaVisitanteNaTransacao,
   obterVisitantePresenca,
   type ResultadoLigacaoVisitante,

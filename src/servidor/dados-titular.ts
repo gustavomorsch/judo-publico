@@ -10,6 +10,7 @@ import { dadosDaPessoa as dadosComunicacao, apagarDadosDaPessoa as apagarComunic
 import { dadosDaPessoa as dadosRetencao, apagarDadosDaPessoa as apagarRetencao } from '../blocos/retencao/index.ts'
 import { dadosDaPessoa as dadosReputacao, apagarDadosDaPessoa as apagarReputacao } from '../blocos/reputacao/index.ts'
 import { dadosDaPessoa as dadosEventos, apagarDadosDaPessoa as apagarEventos } from '../blocos/eventos/index.ts'
+import { dadosDaPessoa as dadosVendas, apagarDadosDaPessoa as apagarVendas } from '../blocos/vendas/index.ts'
 import type { ColecoesTitular, ExportacaoTitular, PreviaTitular } from '../lib/dados-titular.ts'
 import type { BlocoId } from '../pacotes/tipos.ts'
 import type { ContextoSessao, TransacaoNodePg } from './transacao.ts'
@@ -20,6 +21,7 @@ const BLOCOS_TITULAR = {
   nucleo: { dadosDaPessoa: dadosNucleo, apagarDadosDaPessoa: apagarNucleo },
   comunicacao: { dadosDaPessoa: dadosComunicacao, apagarDadosDaPessoa: apagarComunicacao },
   retencao: { dadosDaPessoa: dadosRetencao, apagarDadosDaPessoa: apagarRetencao },
+  vendas: { dadosDaPessoa: dadosVendas, apagarDadosDaPessoa: apagarVendas },
   documentos: { dadosDaPessoa: dadosDocumentos, apagarDadosDaPessoa: apagarDocumentos },
   presenca: { dadosDaPessoa: dadosPresenca, apagarDadosDaPessoa: apagarPresenca },
   niveis: { dadosDaPessoa: dadosNiveis, apagarDadosDaPessoa: apagarNiveis },
@@ -57,7 +59,7 @@ export async function exportarTitular(tx: TransacaoNodePg, contexto: ContextoSes
       for (const [tipo, linhas] of Object.entries(dados)) resumo[tipo] = linhas.length
       continue
     }
-    const blocoDono = nome === 'comunicacao' || nome === 'reputacao' || nome === 'eventos' ? 'nucleo' : nome
+    const blocoDono = nome === 'comunicacao' || nome === 'reputacao' || nome === 'eventos' ? 'nucleo' : nome === 'vendas' ? 'pessoas' : nome
     if (!ligados.includes(blocoDono as BlocoId)) continue
     const dados = await bloco.dadosDaPessoa(tx, contexto, pessoaId)
     blocos[nome] = dados

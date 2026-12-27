@@ -126,11 +126,18 @@ function classeSeloVisitante(situacao: SituacaoVisitantePresenca): string {
 function calcularCarimboFechamento(
   pessoas: ListaPresencaCompromissoDto['pessoas'],
   visitantes: ListaPresencaCompromissoDto['visitantes'] = [],
+  experimentais: ListaPresencaCompromissoDto['experimentais'] = [],
 ): string {
   let maximoMs = 0
   for (const pessoa of pessoas) {
     if (!pessoa.marcadoEm) continue
     const parsed = Date.parse(pessoa.marcadoEm)
+    if (Number.isFinite(parsed) && parsed > maximoMs) {
+      maximoMs = parsed
+    }
+  }
+  for (const experimental of experimentais) {
+    const parsed = Date.parse(experimental.marcadoEm ?? '')
     if (Number.isFinite(parsed) && parsed > maximoMs) {
       maximoMs = parsed
     }
@@ -159,6 +166,7 @@ export default function TelaChamada({
   const { adicionarEmLote, enviarAgora, recarregarResumo, descartarRecusados, itensEspaco } = fila
 
   const [alteracoes, setAlteracoes] = useState<Record<string, SituacaoCicloPresenca>>({})
+  const [escolhasExperimentais, setEscolhasExperimentais] = useState<Record<string, boolean>>({})
   const [visitantesNovos, setVisitantesNovos] = useState<VisitanteRascunho[]>([])
   const [formularioVisitanteAberto, setFormularioVisitanteAberto] = useState(false)
   const [nomeVisitante, setNomeVisitante] = useState('')
@@ -212,6 +220,15 @@ export default function TelaChamada({
   }, [dados, alteracoes])
 
   const visitantesSalvos = useMemo(() => dados?.visitantes ?? [], [dados?.visitantes])
+  // Interessados com experimental marcada (VND.1): quem ainda não foi marcado conta como "não veio".
+  const experimentais = useMemo(
+    () =>
+      (dados?.experimentais ?? []).map((e) => ({
+        ...e,
+        veioAgora: escolhasExperimentais[e.oportunidadeId] ?? e.veio ?? false,
+      })),
+    [dados?.experimentais, escolhasExperimentais],
+  )
 
   const notasNaFilaPorPessoa = useMemo(() => {
     const mapa = new Map<string, number>()
@@ -234,9 +251,10 @@ export default function TelaChamada({
       ...Object.values(escolhasAtuais),
       ...visitantesSalvos.map((v) => v.situacao),
       ...visitantesNovos.map((v) => v.situacao),
+      ...experimentais.filter((e) => e.veioAgora).map(() => 'experimental' as const),
     ]
     return contarSituacoesPresenca(situacoes)
-  }, [escolhasAtuais, visitantesSalvos, visitantesNovos])
+  }, [escolhasAtuais, visitantesSalvos, visitantesNovos, experimentais])
   const textoContador = formatarContadorPresenca(contagem)
 
   const termoPresenca = t('presenca')
@@ -433,12 +451,18 @@ export default function TelaChamada({
     }))
   }
 
+  function aoTocarExperimental(oportunidadeId: string, veio: boolean) {
+    if (salvando || bloqueadoPorCompromisso) return
+    setResultadoEnvio(null)
+    setEscolhasExperimentais((anterior) => ({ ...anterior, [oportunidadeId]: veio }))
+  }
+
   async function aoFecharChamada() {
     if (
       !dados ||
       salvando ||
       bloqueadoPorCompromisso ||
-      (dados.pessoas.length === 0 && visitantesNovos.length === 0)
+      (dados.pessoas.length === 0 && visitantesNovos.length === 0 && experimentais.length === 0)
     ) {
       return
     }
@@ -450,7 +474,8 @@ export default function TelaChamada({
       padraoSituacao: dados.padraoSituacao,
     })
 
-    const totalItens = itensPessoas.length + visitantesNovos.length
+    const itensExperimentais = experimentais.filter((e) => e.veio !== e.veioAgora)
+    const totalItens = itensPessoas.length + visitantesNovos.length + itensExperimentais.length
     if (totalItens === 0) {
       setResultadoEnvio({
         tipo: 'sem_mudanca',
@@ -463,7 +488,7 @@ export default function TelaChamada({
     setResultadoEnvio(null)
 
     try {
-      const marcadoEm = calcularCarimboFechamento(dados.pessoas, visitantesSalvos)
+      const marcadoEm = calcularCarimboFechamento(dados.pessoas, visitantesSalvos, dados.experimentais)
       const nomesLote: string[] = []
       const payloadLote: Array<Record<string, unknown>> = []
 
@@ -485,6 +510,18 @@ export default function TelaChamada({
           pessoaId: null,
           nomeVisitante: visitante.nome,
           situacao: visitante.situacao,
+          marcadoEm,
+        })
+      }
+
+      for (const experimental of itensExperimentais) {
+        nomesLote.push(experimental.nome)
+        payloadLote.push({
+          compromissoId: dados.compromisso.id,
+          oportunidadeId: experimental.oportunidadeId,
+          pessoaId: null,
+          nomeVisitante: experimental.nome,
+          situacao: experimental.veioAgora ? 'experimental' : 'falta',
           marcadoEm,
         })
       }
@@ -572,6 +609,7 @@ export default function TelaChamada({
       }
 
       setAlteracoes({})
+      setEscolhasExperimentais({})
       setVisitantesNovos([])
       await Promise.all([
         queryClient.invalidateQueries({
@@ -882,6 +920,7 @@ export default function TelaChamada({
 
           {dados.pessoas.length === 0 &&
           visitantesSalvos.length === 0 &&
+          experimentais.length === 0 &&
           visitantesNovos.length === 0 ? (
             <Card>
               <CardContent className="flex min-w-0 flex-col gap-3 pt-6">
@@ -904,7 +943,7 @@ export default function TelaChamada({
                 <p role="status" className="font-medium text-secondary-foreground wrap-anywhere">
                   {textoContador}
                 </p>
-                {!bloqueadoPorCompromisso && dados.pessoas.length > 0 ? (
+                {!bloqueadoPorCompromisso && (dados.pessoas.length > 0 || experimentais.length > 0) ? (
                   <span className="text-xs text-muted-foreground wrap-anywhere">
                     Toque no nome para mudar
                   </span>
@@ -1083,6 +1122,33 @@ export default function TelaChamada({
                   )
                 })}
 
+                {experimentais.map((experimental) => (
+                  <li key={experimental.oportunidadeId} className="min-w-0">
+                    <button
+                      type="button"
+                      disabled={salvando || bloqueadoPorCompromisso}
+                      aria-pressed={experimental.veioAgora}
+                      aria-label={`${experimental.nome}, ${ROTULOS_SITUACAO_PRESENCA.experimental}: ${experimental.veioAgora ? 'veio' : 'não veio'}. Toque para marcar que ${experimental.veioAgora ? 'não veio' : 'veio'}`}
+                      onClick={() => aoTocarExperimental(experimental.oportunidadeId, !experimental.veioAgora)}
+                      className={`flex min-h-12 w-full min-w-0 cursor-pointer flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60 ${classeBordaLinha(experimental.veioAgora ? 'experimental' : 'presente')}`}
+                    >
+                      <span className="flex min-w-0 flex-1 basis-32 flex-col gap-0.5">
+                        <span className="text-base font-medium leading-snug text-foreground wrap-anywhere">
+                          {experimental.nome}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {experimental.veioAgora ? 'Veio' : experimental.veio === null ? 'Ainda não veio' : 'Não veio'}
+                        </span>
+                      </span>
+                      <span
+                        className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-medium ${classeSeloVisitante('experimental')}`}
+                      >
+                        {ROTULOS_SITUACAO_PRESENCA.experimental}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+
                 {visitantesSalvos.map((visitante) => (
                   <li
                     key={visitante.id}
@@ -1128,7 +1194,7 @@ export default function TelaChamada({
                 ))}
               </ul>
 
-              {!bloqueadoPorCompromisso && (dados.pessoas.length > 0 || visitantesNovos.length > 0) ? (
+              {!bloqueadoPorCompromisso && (dados.pessoas.length > 0 || visitantesNovos.length > 0 || experimentais.length > 0) ? (
                 <div className="pt-2">
                   <Button
                     type="button"

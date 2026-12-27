@@ -61,6 +61,7 @@ function montarApp({
   responderTelefone = () => new Response(JSON.stringify({ responsaveis: [] }), { status: 200 }),
   responderCadastro = () => new Response(JSON.stringify(RESPOSTA_SUCESSO), { status: 201 }),
   responderVisitante,
+  responderInteressado,
   responderAssinatura,
   espaco = {},
   initialEntry = '/clientes/novo',
@@ -68,6 +69,7 @@ function montarApp({
   responderTelefone?: (url: string) => Response
   responderCadastro?: (corpo: unknown) => Response
   responderVisitante?: (url: string) => Response
+  responderInteressado?: (metodo: string, url: string) => Response
   responderAssinatura?: (corpo: Record<string, unknown>) => Response
   espaco?: Partial<RespostaEspacoAtivo['espaco']>
   initialEntry?: string
@@ -84,6 +86,7 @@ function montarApp({
     if (url === '/api/teste/papeis') return new Response(JSON.stringify({ error: { code: 'NOT_FOUND' } }), { status: 404 })
     if (url === '/api/grupos') return new Response(JSON.stringify({ grupos: GRUPOS }), { status: 200 })
     if (url.startsWith('/api/presencas/visitantes/') && responderVisitante) return responderVisitante(url)
+    if (url.startsWith('/api/interessados/') && responderInteressado) return responderInteressado(init?.method ?? 'GET', url)
     if (url.startsWith('/api/pessoas/responsavel-por-telefone')) return responderTelefone(url)
     if (url === '/api/pessoas/cadastro-rapido' && init?.method === 'POST') {
       const corpo = JSON.parse(String(init.body))
@@ -373,6 +376,72 @@ describe('TelaClienteNovo (/clientes/novo, PES.4)', () => {
     expect(await screen.findByText('Presença da aula vinculada ao cadastro.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Voltar para Hoje' })).toBeInTheDocument()
     expect(cadastros[0]).toMatchObject({ nome: 'Lucas', presencaId })
+  })
+
+  const OPORTUNIDADE_ID = '019a0000-0000-7000-8000-000000002999'
+  const interessadoLucas = (mudancas: Record<string, unknown> = {}) => Response.json({
+    id: OPORTUNIDADE_ID, etapa: 'compareceu', responsavelNome: 'Marina Souza', telefone: '+5521988887777', tipoRelacao: 'mae',
+    criancaNome: 'Lucas', criancaIdade: 7, origem: 'Indicação', proximaAcao: null, proximaAcaoEm: null, pessoaId: null,
+    criadoEm: '2026-12-26T12:00:00.000Z',
+    experimental: { compromissoId: 'c1', grupoId: GRUPO_INFANTIL_ID, grupoNome: 'Infantil', dia: '2026-12-26', horaInicio: '18:00', semRegistro: false },
+    ...mudancas,
+  })
+
+  it('VND.1 CA4: "Matricular" abre com a criança e a responsável preenchidas e envia o interessado ao salvar', async () => {
+    const { cadastros } = montarApp({
+      espaco: { papel: 'dono' },
+      initialEntry: `/clientes/novo?oportunidadeId=${OPORTUNIDADE_ID}`,
+      responderInteressado: () => interessadoLucas(),
+      responderCadastro: () => Response.json({ ...RESPOSTA_SUCESSO, oportunidadeId: OPORTUNIDADE_ID }, { status: 201 }),
+    })
+    await waitFor(() => expect(screen.getByLabelText('Nome')).toHaveValue('Lucas'))
+    expect(await screen.findByLabelText('Nome do responsável', {}, { timeout: 2000 })).toHaveValue('Marina Souza')
+    expect(screen.getByLabelText('Telefone')).toHaveValue('+5521988887777')
+    expect(screen.getByLabelText('Relação')).toHaveValue('mae')
+    await waitFor(() => expect(screen.getByLabelText('Turma')).toHaveValue(GRUPO_INFANTIL_ID))
+    fireEvent.change(screen.getByLabelText('Data de nascimento'), { target: { value: NASCIMENTO_8_ANOS } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    expect(await screen.findByRole('link', { name: 'Ver interessados' })).toBeInTheDocument()
+    expect(cadastros).toEqual([expect.objectContaining({
+      nome: 'Lucas', veioDe: 'Indicação', oportunidadeId: OPORTUNIDADE_ID,
+      responsavel: { nome: 'Marina Souza', telefone: '+5521988887777', tipo: 'mae' },
+    })])
+  })
+
+  it('VND.1: quando a criança já tem cadastro, oferece usar o que existe, sem unir sozinho', async () => {
+    const pedidos: string[] = []
+    const { cadastros, history } = montarApp({
+      espaco: { papel: 'dono' },
+      initialEntry: `/clientes/novo?oportunidadeId=${OPORTUNIDADE_ID}`,
+      responderInteressado: (metodo, url) => {
+        if (metodo === 'POST') pedidos.push(url)
+        return interessadoLucas()
+      },
+      responderTelefone: () => Response.json({
+        responsaveis: [{ id: CLARA_ID, nome: 'Marina Souza', dependentes: [{ id: 'p-lucas', nome: 'Lucas Souza', tipo: 'mae' }, { id: 'p-bia', nome: 'Bia', tipo: 'mae' }] }],
+      }),
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Usar o cadastro de Lucas Souza' }, { timeout: 2000 }))
+    expect(screen.queryByRole('button', { name: 'Usar o cadastro de Bia' })).not.toBeInTheDocument()
+    await waitFor(() => expect(history.location.pathname).toBe('/clientes/p-lucas'))
+    expect(pedidos).toEqual([`/api/interessados/${OPORTUNIDADE_ID}/usar-cadastro`])
+    expect(cadastros).toEqual([])
+  })
+
+  it('VND.1: trata erro ao carregar e interessado que já virou cadastro', async () => {
+    let falhar = true
+    montarApp({
+      espaco: { papel: 'dono' },
+      initialEntry: `/clientes/novo?oportunidadeId=${OPORTUNIDADE_ID}`,
+      responderInteressado: () => falhar
+        ? Response.json({ error: { message: 'Falha ao buscar.' } }, { status: 500 })
+        : interessadoLucas({ etapa: 'matriculado', pessoaId: 'p-lucas' }),
+    })
+    expect(await screen.findByText('Falha ao buscar.')).toBeInTheDocument()
+    falhar = false
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    expect(await screen.findByText('Este cadastro já foi feito.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Salvar' })).not.toBeInTheDocument()
   })
 
   it('PRE.4: exibe aviso quando o visitante da URL já teve o cadastro completado', async () => {

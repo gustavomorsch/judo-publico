@@ -19,7 +19,11 @@ type ReferenciaEspaco = { espacoId: AnyPgColumn; id: AnyPgColumn }
 
 // Cada marcação de presença, só de acréscimo. O id é UUID v7 gerado no celular.
 // As chaves para compromissos e pessoas são ligadas em src/servidor/esquema.ts (sem importar outros blocos).
-export const criarTabelaPresencas = (refs?: { compromisso?: ReferenciaEspaco; pessoa?: ReferenciaEspaco }) =>
+export const criarTabelaPresencas = (refs?: {
+  compromisso?: ReferenciaEspaco
+  pessoa?: ReferenciaEspaco
+  oportunidade?: ReferenciaEspaco
+}) =>
   pgTable(
     'presencas',
     {
@@ -28,6 +32,8 @@ export const criarTabelaPresencas = (refs?: { compromisso?: ReferenciaEspaco; pe
       compromissoId: uuid('compromisso_id').notNull(),
       pessoaId: uuid('pessoa_id'),
       nomeVisitante: text('nome_visitante'),
+      // Interessado com experimental marcada nesta aula (VND.1): "experimental" veio, "falta" não veio.
+      oportunidadeId: uuid('oportunidade_id'),
       situacao: text('situacao').$type<SituacaoPresenca>().notNull(),
       marcadoEm: timestamp('marcado_em', { withTimezone: true }).notNull(),
       marcadoPor: uuid('marcado_por'),
@@ -58,6 +64,15 @@ export const criarTabelaPresencas = (refs?: { compromisso?: ReferenciaEspaco; pe
             }).onDelete('restrict'),
           ]
         : []),
+      ...(refs?.oportunidade
+        ? [
+            foreignKey({
+              name: 'presencas_espaco_oportunidade_fk',
+              columns: [t.espacoId, t.oportunidadeId],
+              foreignColumns: [refs.oportunidade.espacoId, refs.oportunidade.id],
+            }).onDelete('restrict'),
+          ]
+        : []),
       foreignKey({
         name: 'presencas_espaco_marcado_por_fk',
         columns: [t.espacoId, t.marcadoPor],
@@ -65,6 +80,9 @@ export const criarTabelaPresencas = (refs?: { compromisso?: ReferenciaEspaco; pe
       }).onDelete('restrict'),
       index('presencas_espaco_compromisso_pessoa_idx').on(t.espacoId, t.compromissoId, t.pessoaId, t.marcadoEm),
       index('presencas_espaco_pessoa_compromisso_idx').on(t.espacoId, t.pessoaId, t.compromissoId),
+      index('presencas_espaco_oportunidade_idx')
+        .on(t.espacoId, t.oportunidadeId)
+        .where(sql`${t.oportunidadeId} is not null`),
       check(
         'presencas_id_v7',
         sql`substring(${t.id}::text from 15 for 1) = '7' and substring(${t.id}::text from 20 for 1) in ('8', '9', 'a', 'b')`,
@@ -75,7 +93,11 @@ export const criarTabelaPresencas = (refs?: { compromisso?: ReferenciaEspaco; pe
       ),
       check(
         'presencas_visitante_ou_pessoa',
-        sql`(${t.situacao} in ('visitante', 'experimental') and ${t.pessoaId} is null and ${t.nomeVisitante} is not null and btrim(${t.nomeVisitante}) = ${t.nomeVisitante} and char_length(${t.nomeVisitante}) between 1 and 120) or (${t.situacao} <> 'visitante' and ${t.pessoaId} is not null and ${t.nomeVisitante} is null)`,
+        sql`((${t.situacao} in ('visitante', 'experimental') or (${t.situacao} = 'falta' and ${t.oportunidadeId} is not null)) and ${t.pessoaId} is null and ${t.nomeVisitante} is not null and btrim(${t.nomeVisitante}) = ${t.nomeVisitante} and char_length(${t.nomeVisitante}) between 1 and 120) or (${t.situacao} <> 'visitante' and ${t.pessoaId} is not null and ${t.nomeVisitante} is null)`,
+      ),
+      check(
+        'presencas_oportunidade_valida',
+        sql`${t.oportunidadeId} is null or (${t.situacao} in ('experimental', 'falta') and ${t.pessoaId} is null)`,
       ),
     ],
   )

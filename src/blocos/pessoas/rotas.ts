@@ -28,6 +28,7 @@ import {
   listarOrganizacoes,
   obter,
   obterOrganizacao,
+  type FuncaoLigarOportunidadeCadastro,
   type FuncaoVincularPresencaCadastro,
 } from './servico.ts'
 import {
@@ -119,6 +120,7 @@ export function criarRotasPessoas(dependencias: {
   executarTransacaoLeitura?: ExecutorTransacaoComEnv
   filtrosExternos?: readonly FiltroListaPessoas[]
   aoVincularPresenca?: FuncaoVincularPresencaCadastro
+  aoLigarOportunidade?: FuncaoLigarOportunidadeCadastro
   agora?: () => Date
 }) {
   const rotas = new Hono<{ Bindings: Bindings; Variables: VariaveisRotasPessoas }>()
@@ -294,6 +296,7 @@ export function criarRotasPessoas(dependencias: {
           pacoteId: espacoAtivo?.pacoteId,
           agora: dependencias.agora,
           aoVincularPresenca: blocoPresencaAtivo ? dependencias.aoVincularPresenca : undefined,
+          aoLigarOportunidade: dependencias.aoLigarOportunidade,
         })
         if (!resultado.ok) {
           return c.json(

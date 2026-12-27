@@ -15,6 +15,7 @@ import { criarTabelaAceites } from '../blocos/documentos/index.ts'
 import { criarTabelaEventos, criarTabelaLinksAcesso } from '../blocos/nucleo/index.ts'
 import { criarTabelaObservacoes, criarTabelaVinculos, organizacoes, pessoas, relacoes } from '../blocos/pessoas/index.ts'
 import { criarTabelaPresencas, criarTabelaPresencasLigacoes } from '../blocos/presenca/index.ts'
+import { oportunidades } from '../blocos/vendas/index.ts'
 export {
   acessosSuporte, alertasOperacao, authAccounts, authLimitesLogin, authSessions, authTwoFactors, authUsers,
   authVerifications, avisosIgnorados, avisosRecebidos, demoMarcacoes, espacos, membros, importacoes,
@@ -39,7 +40,7 @@ export const cobrancaItens = criarTabelaCobrancaItens({ cobranca: cobrancas, ass
 export const recebimentos = criarTabelaRecebimentos({ cobranca: cobrancas })
 export const acordos = criarTabelaAcordos({ cobranca: cobrancas, pessoa: pessoas })
 export const pausas = criarTabelaPausas({ assinatura: assinaturas })
-export const presencas = criarTabelaPresencas({ compromisso: compromissos, pessoa: pessoas })
+export const presencas = criarTabelaPresencas({ compromisso: compromissos, pessoa: pessoas, oportunidade: oportunidades })
 export const presencasLigacoes = criarTabelaPresencasLigacoes({ presenca: presencas, pessoa: pessoas })
 export const aceites = criarTabelaAceites({ relacao: relacoes })
 
@@ -60,3 +61,4 @@ import { criarTabelaAvaliacoes, criarTabelaPedidosAvaliacao } from '../blocos/re
 export const pedidosAvaliacao = criarTabelaPedidosAvaliacao(linksAcesso)
 export const avaliacoes = criarTabelaAvaliacoes(pedidosAvaliacao)
 export { eventosEspaco, inscricoes } from '../blocos/eventos/index.ts'
+export { oportunidades } from '../blocos/vendas/index.ts'

@@ -12,7 +12,9 @@ import {
   SITUACOES_AUSENCIA,
   SITUACOES_PRESENCA,
   TIPO_EVENTO_AUSENCIA_REGISTRADA,
+  TIPO_EVENTO_EXPERIMENTAL_REGISTRADA,
   TIPO_EVENTO_REGISTRO_DA_AULA,
+  type ExperimentalListaPresencaDto,
   type ListaPresencaCompromissoDto,
   type PessoaListaPresencaDto,
   type PresencaAtualDto,
@@ -35,6 +37,8 @@ const PADRAO_UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-
 export const esquemaDadosPresenca = z
   .object({
     compromissoId: z.string().uuid('Identificador da aula inválido.'),
+    // Interessado com experimental marcada (VND.1): "experimental" veio, "falta" não veio.
+    oportunidadeId: z.string().uuid('Identificador do interessado inválido.').optional(),
     pessoaId: z.union([z.null(), z.string().uuid('Identificador da pessoa inválido.')]),
     nomeVisitante: z.union([z.null(), z.string().trim().min(1).max(120)]).optional(),
     situacao: z.enum(SITUACOES_PRESENCA),
@@ -45,6 +49,9 @@ export const esquemaDadosPresenca = z
     (dados) => {
       const temNome = typeof dados.nomeVisitante === 'string'
       const semNome = dados.nomeVisitante === undefined || dados.nomeVisitante === null
+      if (dados.oportunidadeId) {
+        return dados.pessoaId === null && temNome && (dados.situacao === 'experimental' || dados.situacao === 'falta')
+      }
       if (dados.situacao === 'visitante') {
         return dados.pessoaId === null && temNome
       }
@@ -93,6 +100,7 @@ export async function gravarPresencaFila(
         compromissoId: dados.compromissoId,
         pessoaId: dados.pessoaId,
         nomeVisitante: dados.pessoaId === null ? (dados.nomeVisitante ?? null) : null,
+        oportunidadeId: dados.oportunidadeId ?? null,
         situacao: dados.situacao,
         marcadoEm: new Date(dados.marcadoEm),
       })
@@ -126,6 +134,16 @@ export async function gravarPresencaFila(
       alvoTipo: 'presenca',
       alvoId: item.id,
       dados: { compromissoId: dados.compromissoId, situacao: dados.situacao },
+    })
+  }
+
+  if (dados.oportunidadeId) {
+    await registrarEvento(tx, contexto, {
+      tipo: TIPO_EVENTO_EXPERIMENTAL_REGISTRADA,
+      pessoaId: null,
+      alvoTipo: 'oportunidade',
+      alvoId: dados.oportunidadeId,
+      dados: { presencaId: item.id, compromissoId: dados.compromissoId, veio: dados.situacao === 'experimental' },
     })
   }
 
@@ -194,6 +212,7 @@ type LinhaListaPresencaCompromisso = {
   ja_registrada: boolean
   pessoas: unknown
   visitantes: unknown
+  experimentais: unknown
 }
 
 function ordenarPessoasAlfabeticamente(lista: PessoaListaPresencaDto[]): PessoaListaPresencaDto[] {
@@ -357,6 +376,10 @@ export async function obterListaPresencaCompromisso(
             where pa.espaco_id = a.espaco_id
               and pa.compromisso_id = a.id
               and pa.nome_visitante is not null
+              and not exists (
+                select 1 from privado.experimentais_dos_compromissos(array[a.id]) ex
+                where ex.oportunidade_id = pa.oportunidade_id
+              )
               and (
                 pa.pessoa_id is null
                 or not exists (
@@ -367,7 +390,16 @@ export async function obterListaPresencaCompromisso(
               )
           ),
           '[]'::jsonb
-        ) as visitantes
+        ) as visitantes,
+        coalesce((
+            select jsonb_agg(jsonb_build_object(
+              'oportunidadeId', ex.oportunidade_id::text,
+              'nome', ex.nome,
+              'veio', ex.situacao = 'experimental',
+              'marcadoEm', to_char(ex.marcado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+            ) order by lower(ex.nome), ex.oportunidade_id)
+            from privado.experimentais_dos_compromissos(array[a.id]) ex
+          ), '[]'::jsonb) as experimentais
       from compromisso_alvo a
     `)
     return res.rows[0] ?? null
@@ -411,6 +443,7 @@ export async function obterListaPresencaCompromisso(
       padraoSituacao,
       pessoas: ordenarPessoasAlfabeticamente(pessoasBrutas),
       visitantes: visitantesBrutos,
+      experimentais: Array.isArray(linha.experimentais) ? (linha.experimentais as ExperimentalListaPresencaDto[]) : [],
     },
   }
 }

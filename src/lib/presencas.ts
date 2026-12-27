@@ -28,6 +28,9 @@ export const TIPO_FILA_PRESENCA = 'presenca'
 export const TIPO_EVENTO_REGISTRO_DA_AULA = 'presenca.chamada_registrada'
 export const TIPO_EVENTO_AUSENCIA_REGISTRADA = 'presenca.ausencia_registrada'
 
+// Presença da experimental de um interessado (VND.1). Alvo: a oportunidade, só com identificadores.
+export const TIPO_EVENTO_EXPERIMENTAL_REGISTRADA = 'presenca.experimental_registrada'
+
 export const MENSAGEM_PRAZO_ENCERRADO = 'Prazo de correção encerrado'
 export const MENSAGEM_SEM_VINCULO = 'Sem vínculo ativo na data da aula'
 export const MENSAGEM_AULA_CANCELADA = 'Cancelado na agenda'
@@ -80,6 +83,15 @@ export interface VisitanteListaPresencaDto {
   pessoaId: string | null
 }
 
+// Interessado com experimental marcada nesta aula (VND.1). Só o nome da criança: a equipe não vê o responsável.
+export interface ExperimentalListaPresencaDto {
+  oportunidadeId: string
+  nome: string
+  // Nulo enquanto ninguém marcou.
+  veio: boolean | null
+  marcadoEm: string | null
+}
+
 export interface DetalheVisitantePresencaDto {
   id: string
   nome: string
@@ -100,6 +112,7 @@ export interface ListaPresencaCompromissoDto {
   padraoSituacao: SituacaoCicloPresenca
   pessoas: PessoaListaPresencaDto[]
   visitantes?: VisitanteListaPresencaDto[]
+  experimentais?: ExperimentalListaPresencaDto[]
 }
 
 export interface ContagemPresenca {

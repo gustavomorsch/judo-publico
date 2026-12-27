@@ -26,7 +26,7 @@ function appPara(contexto: ContextoSessao) {
 
 it('CA1: exporta todos os blocos ligados sem hashes e audita exportação e saúde, com data e dono confiáveis', async () => {
   const exportado = await executar(dono, (tx) => exportarTitular(tx, dono, DEMO_IDS.pessoaA1, todos))
-  expect(Object.keys(exportado.blocos).sort()).toEqual(['comunicacao', 'documentos', 'equipe', 'eventos', 'niveis', 'nucleo', 'pessoas', 'presenca', 'reputacao', 'retencao'])
+  expect(Object.keys(exportado.blocos).sort()).toEqual(['comunicacao', 'documentos', 'equipe', 'eventos', 'niveis', 'nucleo', 'pessoas', 'presenca', 'reputacao', 'retencao', 'vendas'])
   expect(exportado.blocos.pessoas!.cadastro![0]).toMatchObject({
     nome: 'Lucas Exemplo',
     telefone: '+5521999990001',
@@ -45,7 +45,7 @@ it('CA1: exporta todos os blocos ligados sem hashes e audita exportação e saú
   const leituras = await banco.pglite.query('select count(*)::int as total from public.leituras_saude')
   expect(leituras.rows).toEqual([{ total: 3 }])
   const parcial = await executar(dono, (tx) => exportarTitular(tx, dono, DEMO_IDS.filhoA1, ['nucleo', 'pessoas']))
-  expect(Object.keys(parcial.blocos).sort()).toEqual(['comunicacao', 'eventos', 'nucleo', 'pessoas', 'reputacao', 'retencao'])
+  expect(Object.keys(parcial.blocos).sort()).toEqual(['comunicacao', 'eventos', 'nucleo', 'pessoas', 'reputacao', 'retencao', 'vendas'])
   expect(Object.keys(parcial.blocos.retencao!)).toEqual(['respostas_saida'])
 })
 

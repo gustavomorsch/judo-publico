@@ -82,3 +82,20 @@ it('PRE.4: listaLocal mescla visitantes e experimentais enfileirados sem sinal p
     pessoaId: null,
   })
 })
+
+it('VND.1: sem sinal, a experimental mostra a marcação mais recente da fila e não vira visitante', async () => {
+  const comExperimental = structuredClone(dia)
+  comExperimental.listas[0]!.experimentais = [{ oportunidadeId: 'o1', nome: 'Lucas', veio: null, marcadoEm: null }]
+  await salvarDiaLocal('e', 'u', comExperimental)
+  expect((await listaLocal('e', 'c')).experimentais).toEqual(comExperimental.listas[0]!.experimentais)
+  for (const [situacao, marcadoEm] of [['experimental', '2026-12-02T01:00:00.000Z'], ['falta', '2026-12-02T01:01:00.000Z']]) {
+    await adicionarNaFila({
+      usuarioId: 'u', espacoId: 'e', tipo: 'presenca',
+      dados: { compromissoId: 'c', oportunidadeId: 'o1', pessoaId: null, nomeVisitante: 'Lucas', situacao, marcadoEm },
+    })
+  }
+  const lista = await listaLocal('e', 'c')
+  expect(lista.experimentais).toEqual([{ oportunidadeId: 'o1', nome: 'Lucas', veio: false, marcadoEm: '2026-12-02T01:01:00.000Z' }])
+  expect(lista.visitantes ?? []).toEqual([])
+  expect(lista.jaRegistrada).toBe(true)
+})

@@ -521,6 +521,9 @@ async function verificarEscritaTabela(
         order by p.id limit 1
       `)
       dadosBaseA = { ...amostraA.dados, pessoa_id: livre.rows[0]!.id }
+    } else if (item.tabela === 'oportunidades') {
+      // Um interessado aberto por telefone e nome: o clone é de outra criança.
+      dadosBaseA = { ...amostraA.dados, crianca_nome: 'Clone Isolamento' }
     } else if (item.tabela === 'inscricoes') {
       // Uma inscrição por pessoa em cada evento: o clone usa alguém do espaço que ainda não está nele.
       const livre = await banco.db.execute<{ id: string }>(sql`

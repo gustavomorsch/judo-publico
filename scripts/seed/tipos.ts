@@ -223,6 +223,9 @@ export const DEMO_IDS = {
   inscricaoA2: '019a0000-0000-7000-8000-000000002812',
   inscricaoA3: '019a0000-0000-7000-8000-000000002813',
   inscricaoB1: '019a0000-0000-7000-8000-000000002814',
+  oportunidadeA1: '019a0000-0000-7000-8000-000000002901',
+  oportunidadeA2: '019a0000-0000-7000-8000-000000002902',
+  oportunidadeB1: '019a0000-0000-7000-8000-000000002903',
   // Calculado em documentos.ts: termo de índice 3 do pacote no espaço A.
   termoViagemA: '019a0000-0000-7000-8000-000000008106',
 } as const

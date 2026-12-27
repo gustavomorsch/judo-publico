@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useRouterState } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -16,6 +16,7 @@ import {
   type PagadorOpcaoFichaDto,
 } from '@/lib/dinheiro'
 import { formatarFaixaEtaria, formatarHorarioGrupo, type GrupoListadoDto } from '@/lib/grupos'
+import { mesmoPrimeiroNome, type InteressadoDto } from '@/lib/interessados'
 import { formatarDiaCurtoIso, type DetalheVisitantePresencaDto } from '@/lib/presencas'
 import { ROTULOS_TIPO_RELACAO } from '@/lib/relacoes'
 import { obterCamposExtrasPessoaPacote, obterPacote, obterTiposRelacaoPacote } from '@/pacotes'
@@ -54,6 +55,23 @@ async function buscarVisitantePresencaApi(
     throw new Error(await lerMensagemErro(resposta, 'Não foi possível carregar os dados do visitante.'))
   }
   return (await resposta.json()) as DetalheVisitantePresencaDto
+}
+
+async function buscarInteressadoApi(id: string, signal?: AbortSignal): Promise<InteressadoDto> {
+  const resposta = await fetch(`/api/interessados/${encodeURIComponent(id)}`, { credentials: 'same-origin', signal })
+  if (!resposta.ok) throw new Error(await lerMensagemErro(resposta, 'Não foi possível carregar os dados do interessado.'))
+  return (await resposta.json()) as InteressadoDto
+}
+
+// Usa um cadastro que já existe em vez de criar outro (VND.1).
+async function usarCadastroApi(id: string, pessoaId: string): Promise<void> {
+  const resposta = await fetch(`/api/interessados/${encodeURIComponent(id)}/usar-cadastro`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pessoaId }),
+  })
+  if (!resposta.ok) throw new Error(await lerMensagemErro(resposta, 'Não foi possível usar este cadastro.'))
 }
 
 async function listarGruposApi(signal?: AbortSignal): Promise<GrupoListadoDto[]> {
@@ -117,6 +135,7 @@ const FORMULARIO_VAZIO: EstadoFormulario = {
 
 export default function TelaClienteNovo({ espaco }: { espaco: EspacoUsuario }) {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const { t, dicionario } = useTermos(espaco)
   const { pode } = usePapel(espaco)
   const podeCamposExtras = pode('dono')
@@ -137,8 +156,16 @@ export default function TelaClienteNovo({ espaco }: { espaco: EspacoUsuario }) {
     },
   })
 
+  const oportunidadeIdUrl = useRouterState({
+    select: (estado) => {
+      const valor = new URLSearchParams(estado.location.searchStr ?? '').get('oportunidadeId')?.trim()
+      return valor && PADRAO_UUID.test(valor) ? valor : null
+    },
+  })
+
   const [presencaDescartada, setPresencaDescartada] = useState(false)
   const presencaIdAtiva = presencaDescartada ? null : presencaIdUrl
+  const oportunidadeIdAtiva = presencaDescartada ? null : oportunidadeIdUrl
 
   const [form, setForm] = useState<EstadoFormulario>(FORMULARIO_VAZIO)
   const [errosCamposExtras, setErrosCamposExtras] = useState<Record<string, string>>({})
@@ -173,6 +200,29 @@ export default function TelaClienteNovo({ espaco }: { espaco: EspacoUsuario }) {
     }))
   }, [consultaVisitante.data])
 
+  const consultaInteressado = useQuery({
+    queryKey: ['interessado', espaco.id, oportunidadeIdAtiva],
+    queryFn: ({ signal }) => buscarInteressadoApi(oportunidadeIdAtiva!, signal),
+    enabled: oportunidadeIdAtiva !== null,
+    retry: false,
+  })
+  const interessado = oportunidadeIdAtiva ? (consultaInteressado.data ?? null) : null
+
+  useEffect(() => {
+    const dados = consultaInteressado.data
+    if (!dados || dados.etapa === 'matriculado' || presencaAplicadaRef.current === dados.id) return
+    presencaAplicadaRef.current = dados.id
+    setForm((atual) => ({
+      ...atual,
+      nome: atual.nome.trim() ? atual.nome : (dados.criancaNome ?? ''),
+      grupoId: atual.grupoId || (dados.experimental?.grupoId ?? ''),
+      telefone: atual.telefone.trim() ? atual.telefone : dados.telefone,
+      responsavelNome: atual.responsavelNome.trim() ? atual.responsavelNome : (dados.responsavelNome ?? ''),
+      tipo: atual.tipo || (dados.tipoRelacao ?? ''),
+      veioDe: atual.veioDe.trim() ? atual.veioDe : dados.origem,
+    }))
+  }, [consultaInteressado.data])
+
   useEffect(() => {
     if (!enviando && focoCampoExtraPendenteRef.current) {
       const chave = focoCampoExtraPendenteRef.current
@@ -202,7 +252,9 @@ export default function TelaClienteNovo({ espaco }: { espaco: EspacoUsuario }) {
     retry: false,
   })
 
-  const idade = form.dataNascimento ? calcularIdadeEmAnos(form.dataNascimento, hojeLocal()) : null
+  const idade = form.dataNascimento
+    ? calcularIdadeEmAnos(form.dataNascimento, hojeLocal())
+    : (interessado?.criancaIdade ?? null)
   const grupos = ordenarGruposPorIdade(consultaGrupos.data ?? [], idade)
   const encontrados = telefoneValido ? (consultaTelefone.data ?? []) : []
   const responsavelExistente = encontrados.find((r) => r.id === form.responsavelExistenteId) ?? null
@@ -276,6 +328,7 @@ export default function TelaClienteNovo({ espaco }: { espaco: EspacoUsuario }) {
           veioDe: form.veioDe.trim() || null,
           ...(camposExtrasPayload ? { camposExtras: camposExtrasPayload } : {}),
           ...(presencaIdAtiva ? { presencaId: presencaIdAtiva } : {}),
+          ...(oportunidadeIdAtiva ? { oportunidadeId: oportunidadeIdAtiva } : {}),
           responsavel,
         }),
       })
@@ -312,10 +365,35 @@ export default function TelaClienteNovo({ espaco }: { espaco: EspacoUsuario }) {
           queryClient.invalidateQueries({ queryKey: ['presenca-compromisso', espaco.id] }),
         ])
       }
+      if (salvo.oportunidadeId) await atualizarInteressados()
       setEstadoPassoPlano({ tipo: 'pendente' })
       setConcluido(salvo)
     } catch {
       setErro('Sem conexão com o servidor. Confira o sinal e tente de novo; o que foi digitado continua aqui.')
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function atualizarInteressados() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['interessados', espaco.id] }),
+      queryClient.invalidateQueries({ queryKey: ['interessado', espaco.id] }),
+      queryClient.invalidateQueries({ queryKey: ['hoje', espaco.id] }),
+      queryClient.invalidateQueries({ queryKey: ['presenca-compromisso', espaco.id] }),
+    ])
+  }
+
+  async function aoUsarCadastro(pessoaId: string) {
+    if (!interessado || enviando) return
+    setErro(null)
+    setEnviando(true)
+    try {
+      await usarCadastroApi(interessado.id, pessoaId)
+      await atualizarInteressados()
+      await navigate({ to: '/clientes/$id', params: { id: pessoaId } })
+    } catch (falha) {
+      setErro(falha instanceof Error ? falha.message : 'Não foi possível usar este cadastro.')
     } finally {
       setEnviando(false)
     }
@@ -397,6 +475,11 @@ export default function TelaClienteNovo({ espaco }: { espaco: EspacoUsuario }) {
               {concluido.presencaLigadaId ? (
                 <Link to="/hoje" className="inline-flex min-h-11 items-center text-sm text-primary underline">
                   Voltar para Hoje
+                </Link>
+              ) : null}
+              {concluido.oportunidadeId ? (
+                <Link to="/interessados" className="inline-flex min-h-11 items-center text-sm text-primary underline">
+                  Ver {t('oportunidade', { plural: true })}
                 </Link>
               ) : null}
               <Link
@@ -530,6 +613,49 @@ export default function TelaClienteNovo({ espaco }: { espaco: EspacoUsuario }) {
     )
   }
 
+  if (oportunidadeIdAtiva && (consultaInteressado.isPending || consultaInteressado.isError || interessado?.etapa === 'matriculado')) {
+    return (
+      <div className="flex min-w-0 flex-col gap-4">
+        <h1 className="text-2xl font-semibold wrap-anywhere">{titulo}</h1>
+        {consultaInteressado.isPending ? (
+          <Card aria-busy="true" aria-label={`Carregando ${t('oportunidade')}`}>
+            <CardContent className="flex flex-col gap-3 pt-6">
+              <div className="h-5 w-48 max-w-full animate-pulse rounded bg-muted" />
+              <div className="h-11 w-full animate-pulse rounded bg-muted" />
+              <div className="h-11 w-full animate-pulse rounded bg-muted" />
+            </CardContent>
+          </Card>
+        ) : (
+          <Card>
+            <CardContent role={consultaInteressado.isError ? 'alert' : 'status'} className="flex min-w-0 flex-col gap-3 pt-6">
+              <p className="text-base font-medium text-foreground wrap-anywhere">
+                {consultaInteressado.isError ? consultaInteressado.error.message : 'Este cadastro já foi feito.'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {consultaInteressado.isError ? (
+                  <Button type="button" className="min-h-11" onClick={() => void consultaInteressado.refetch()}>
+                    Tentar de novo
+                  </Button>
+                ) : interessado?.pessoaId ? (
+                  <Link
+                    to="/clientes/$id"
+                    params={{ id: interessado.pessoaId }}
+                    className="inline-flex min-h-11 items-center text-sm text-primary underline"
+                  >
+                    Abrir ficha
+                  </Link>
+                ) : null}
+                <Link to="/interessados" className="inline-flex min-h-11 items-center text-sm text-primary underline">
+                  Voltar para {t('oportunidade', { plural: true })}
+                </Link>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    )
+  }
+
   const visitanteAtivo = presencaIdAtiva ? consultaVisitante.data ?? null : null
   const rotuloTipoVisitante = visitanteAtivo
     ? visitanteAtivo.situacao === 'experimental'
@@ -546,6 +672,18 @@ export default function TelaClienteNovo({ espaco }: { espaco: EspacoUsuario }) {
           className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-foreground wrap-anywhere"
         >
           Completando cadastro de {visitanteAtivo.nome} ({rotuloTipoVisitante} em {formatarDiaCurtoIso(visitanteAtivo.dia)}).
+        </p>
+      ) : null}
+      {interessado ? (
+        <p
+          role="status"
+          className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-foreground wrap-anywhere"
+        >
+          Dados trazidos de {t('oportunidade', { plural: true })}. Confira e informe a data de nascimento
+          {interessado.criancaIdade !== null
+            ? ` (${interessado.criancaIdade === 1 ? '1 ano' : `${interessado.criancaIdade} anos`} no primeiro contato)`
+            : ''}
+          .
         </p>
       ) : null}
       <Card className="min-w-0">
@@ -656,6 +794,28 @@ export default function TelaClienteNovo({ espaco }: { espaco: EspacoUsuario }) {
                         {ligado ? `Ligado a ${pessoa.nome}` : `Ligar a ${pessoa.nome}`}
                       </Button>
                     </div>
+                    {interessado
+                      ? pessoa.dependentes
+                          .filter((d) => mesmoPrimeiroNome(d.nome, form.nome))
+                          .map((d) => (
+                            <div key={d.id} className="flex min-w-0 flex-col gap-2 border-t border-border pt-2">
+                              <p className="text-sm text-foreground wrap-anywhere">
+                                {d.nome} já tem cadastro. Se for a mesma pessoa, use o que existe.
+                              </p>
+                              <div>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  className="h-auto min-h-11 max-w-full whitespace-normal"
+                                  disabled={enviando}
+                                  onClick={() => void aoUsarCadastro(d.id)}
+                                >
+                                  Usar o cadastro de {d.nome}
+                                </Button>
+                              </div>
+                            </div>
+                          ))
+                      : null}
                   </div>
                 )
               })}

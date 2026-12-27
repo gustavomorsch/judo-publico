@@ -54,6 +54,7 @@ type RotaBloco = {
     | 'painel-clientes'
     | 'metas'
     | 'campanha-avaliacoes'
+    | 'interessados'
   demo?: boolean
   disponibilidade?: 'papeis'
 } & (
@@ -83,6 +84,7 @@ export const REGISTRO_BLOCOS = {
   ] },
   pessoas: { rotas: [
     { caminho: '/clientes', termoLabel: 'cliente', termoPlural: true, papelMinimo: 'equipe', tela: 'clientes' },
+    { caminho: '/interessados', termoLabel: 'oportunidade', termoPlural: true, papelMinimo: 'dono', tela: 'interessados' },
     { caminho: '/painel/clientes', termoLabel: 'cliente', termoPlural: true, termoPrefixo: 'Painel de', papelMinimo: 'dono', tela: 'painel-clientes' },
     { caminho: '/organizacoes', termoLabel: 'organizacao', termoPlural: true, papelMinimo: 'dono', tela: 'organizacoes' },
   ] },

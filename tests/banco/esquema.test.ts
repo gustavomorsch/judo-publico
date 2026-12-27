@@ -9,7 +9,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0147_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0149_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
   expect(atual.tables['public.espacos']?.columns.apelido).toBeDefined()
   expect(atual.tables['public.espacos']?.columns.url_avaliacao_google).toBeDefined()
@@ -60,6 +60,10 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.inscricoes']?.foreignKeys.inscricoes_espaco_evento_fk).toBeDefined()
   expect(atual.tables['public.inscricoes']?.foreignKeys.inscricoes_espaco_pessoa_fk).toBeDefined()
   expect(atual.tables['public.inscricoes']?.uniqueConstraints.inscricoes_espaco_evento_pessoa_unique).toBeDefined()
+  expect(atual.tables['public.oportunidades']?.foreignKeys.oportunidades_espaco_compromisso_fk).toBeDefined()
+  expect(atual.tables['public.oportunidades']?.foreignKeys.oportunidades_espaco_pessoa_fk).toBeDefined()
+  expect(atual.tables['public.oportunidades']?.indexes.oportunidades_aberta_unica_uidx).toBeDefined()
+  expect(atual.tables['public.presencas']?.foreignKeys.presencas_espaco_oportunidade_fk).toBeDefined()
   expect(atual.tables['public.respostas_saida']).toBeDefined()
   expect(atual.tables['public.respostas_saida']?.uniqueConstraints.respostas_saida_espaco_id_id_unique).toBeDefined()
   expect(atual.tables['public.respostas_saida']?.uniqueConstraints.respostas_saida_espaco_vinculo_unique).toBeDefined()
