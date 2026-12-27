@@ -38,7 +38,7 @@ describe('AUT.4: tela de aprovação', () => {
   it('Aprovar todas transmite só os vistos, bloqueia clique duplo e mostra decisões e resultado da fila sem afirmar envio', async () => {
     let liberar!: (resposta: Response) => void
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.endsWith('/resultado')) return Response.json({ preparadas: 1, falhas: 1, ignoradas: 0, canceladas: 0, pendentes: 0 })
+      if (url.endsWith('/resultado')) return Response.json({ preparadas: 1, falhas: 1, ignoradas: 0, canceladas: 0, pendentes: 0, aguardandoAprovacao: 0 })
       if (init?.method === 'POST') return new Promise<Response>((resolve) => { liberar = resolve })
       return Response.json(dados)
     })
@@ -94,6 +94,8 @@ describe('AUT.4: tela de aprovação', () => {
     expect(within(formulario).getByText(/As que já esperam continuam pendentes/)).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: `Salvar ajustes de ${receita.nome}` }))
     expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(0)
+    expect(screen.getByRole('alert')).toHaveTextContent('Confirme a mudança para automático antes de salvar.')
+    expect(screen.getByRole('alert')).not.toHaveClass('text-success')
     fireEvent.click(screen.getByRole('checkbox', { name: 'Confirmo a mudança para automático' }))
     fireEvent.click(screen.getByRole('button', { name: `Salvar ajustes de ${receita.nome}` }))
     await waitFor(() => expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1))

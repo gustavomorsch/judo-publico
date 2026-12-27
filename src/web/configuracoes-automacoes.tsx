@@ -228,6 +228,7 @@ function FormularioReceita({ receita, espacoId }: { receita: ReceitaEspacoDto; e
   const [ligada, definirLigada] = useState(receita.ligada)
   const [modo, definirModo] = useState(receita.modo)
   const [confirmado, definirConfirmado] = useState(false)
+  const [erroConfirmacao, definirErroConfirmacao] = useState(false)
   const exigeConfirmacao = modo === 'automatico' && receita.modo !== 'automatico' && receita.exigeConfirmacaoAutomatico === true
   const [mensagem, definirMensagem] = useState('')
   const mutacao = useMutation({
@@ -248,6 +249,7 @@ function FormularioReceita({ receita, espacoId }: { receita: ReceitaEspacoDto; e
   const enviar = (evento: FormEvent) => {
     evento.preventDefault()
     if (mutacao.isPending) return
+    definirErroConfirmacao(false)
     definirMensagem('')
     const parametros = Object.fromEntries(Object.entries(valores).map(([chave, valor]) => [chave, valor.trim() === '' ? Number.NaN : Number(valor)]))
     const validacao = esquemaParametrosReceita(receita.campos).safeParse(parametros)
@@ -257,7 +259,7 @@ function FormularioReceita({ receita, espacoId }: { receita: ReceitaEspacoDto; e
       return
     }
     definirErros({})
-    if (exigeConfirmacao && !confirmado) { definirMensagem('Confirme a mudança para automático antes de salvar.'); return }
+    if (exigeConfirmacao && !confirmado) { definirErroConfirmacao(true); return }
     mutacao.mutate({ ligada, modo, parametros: validacao.data, ...(exigeConfirmacao && confirmado ? { confirmarAutomatico: true } : {}) })
   }
   return <li className="min-w-0">
@@ -274,14 +276,14 @@ function FormularioReceita({ receita, espacoId }: { receita: ReceitaEspacoDto; e
         </label>
         <Label htmlFor={`${receita.chave}-modo`}>Modo de {receita.nome}</Label>
         <select id={`${receita.chave}-modo`} value={modo} disabled={mutacao.isPending}
-          onChange={(evento) => { definirModo(evento.target.value as AjusteReceita['modo']); definirConfirmado(false); definirMensagem(''); mutacao.reset() }}
+          onChange={(evento) => { definirModo(evento.target.value as AjusteReceita['modo']); definirConfirmado(false); definirErroConfirmacao(false); definirMensagem(''); mutacao.reset() }}
           className="min-h-11 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-foreground">
           <option value="aprovacao">Pedir aprovação</option><option value="automatico">Automático</option>
         </select>
         {modo === 'automatico' && <p className="text-sm">Novas execuções poderão preparar mensagens sem aprovação. As que já esperam continuam pendentes.</p>}
         {exigeConfirmacao && <div className="flex min-w-0 flex-col gap-2 rounded-md border border-warning p-3">
           <p>Esta receita envolve dinheiro ou envio em massa. Confirme que deseja preparar as próximas mensagens automaticamente.</p>
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={confirmado} disabled={mutacao.isPending} onChange={(evento) => definirConfirmado(evento.target.checked)} />Confirmo a mudança para automático</label>
+          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={confirmado} disabled={mutacao.isPending} onChange={(evento) => { definirConfirmado(evento.target.checked); definirErroConfirmacao(false) }} />Confirmo a mudança para automático</label>
         </div>}
         {receita.campos.map((campo) => {
           const id = `${receita.chave}-${campo.chave}`
@@ -297,6 +299,7 @@ function FormularioReceita({ receita, espacoId }: { receita: ReceitaEspacoDto; e
           </div>
         })}
         {mutacao.isError && <p role="alert" className="text-sm text-destructive">{mutacao.error instanceof ErroSemRede ? 'Sem conexão. Seus ajustes continuam aqui. Tente salvar novamente.' : mutacao.error.message}</p>}
+        {erroConfirmacao && <p role="alert" className="text-sm text-warning">Confirme a mudança para automático antes de salvar.</p>}
         {mensagem && <p role="status" className="text-sm text-success">{mensagem}</p>}
         <Button type="submit" disabled={mutacao.isPending} aria-label={`Salvar ajustes de ${receita.nome}`} className="min-h-11 w-full whitespace-normal">
           {mutacao.isPending ? 'Salvando...' : 'Salvar ajustes'}

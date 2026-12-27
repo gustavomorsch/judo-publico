@@ -21,7 +21,7 @@ export interface DecisoesAprovacoesDto {
   itens: { id: string; resultado: string }[]
 }
 export interface ResultadoAprovacoesDto {
-  preparadas: number; falhas: number; ignoradas: number; canceladas: number; pendentes: number
+  preparadas: number; falhas: number; ignoradas: number; canceladas: number; pendentes: number; aguardandoAprovacao: number
 }
 export function tituloAprovacoes(total: number): string {
   return `${total.toLocaleString('pt-BR')} ${total === 1 ? 'mensagem' : 'mensagens'} para aprovar`

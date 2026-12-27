@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { LIMITE_APROVACOES, type AprovacoesDto, type DecisaoAprovacoes, type DecisoesAprovacoesDto, type ResultadoAprovacoesDto } from '../../lib/aprovacoes.ts'
 import { obterPacote } from '../../pacotes/index.ts'
+import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { criarTradutorDoEspaco, lerConfiguracaoEspacoNoBanco, listarMeusEspacosComContextoNoBanco, obterEventoNoBanco, papelAtendeMinimo } from '../nucleo/index.ts'
 import { execucoes, receitas } from './esquema.ts'
@@ -54,6 +55,7 @@ export async function listarAprovacoesNoBanco(
 // Uma transação por item: não mantém travas de receitas diferentes entre decisões do lote.
 export async function decidirAprovacoes(
   executar: <T>(fn: (tx: TransacaoNodePg) => Promise<T>) => Promise<T>, entrada: DecisaoAprovacoes,
+  contexto: Pick<ContextoSessao, 'espacoId'>,
 ): Promise<DecisoesAprovacoesDto> {
   const itens: DecisoesAprovacoesDto['itens'] = []
   for (const item of entrada.itens) {
@@ -63,7 +65,10 @@ export async function decidirAprovacoes(
         return String((rows[0] as { resultado: string }).resultado)
       })
       itens.push({ id: item.id, resultado })
-    } catch { itens.push({ id: item.id, resultado: 'FALHOU' }) }
+    } catch (erro) {
+      console.error(JSON.stringify({ codigo: extrairCodigoErroBanco(erro), espacoId: contexto.espacoId }))
+      itens.push({ id: item.id, resultado: 'FALHOU' })
+    }
   }
   const aceitas = itens.filter((item) => ['APROVADA', 'DESCARTADA'].includes(item.resultado)).length
   return { itens, aceitas, falhas: itens.length - aceitas }
@@ -77,6 +82,7 @@ export async function resultadoAprovacoesNoBanco(tx: TransacaoNodePg, contexto: 
     falhas: linhas.filter((item) => item.situacao === 'falhou').length,
     ignoradas: linhas.filter((item) => item.situacao === 'ignorada').length,
     canceladas: linhas.filter((item) => item.situacao === 'cancelada').length,
-    pendentes: linhas.filter((item) => ['agendada', 'aguardando_aprovacao'].includes(item.situacao)).length,
+    pendentes: linhas.filter((item) => item.situacao === 'agendada').length,
+    aguardandoAprovacao: linhas.filter((item) => item.situacao === 'aguardando_aprovacao').length,
   }
 }

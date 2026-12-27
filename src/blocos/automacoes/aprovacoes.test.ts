@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
 import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts'
 import { CENARIO_DEMO } from '../../../tests/isolamento/motor.ts'
@@ -40,7 +40,7 @@ describe('AUT.4: decisões, motor e fila reais com definições de teste', () =>
   const leitura = <T,>(fn: (tx: TransacaoNodePg) => Promise<T>) => comTransacaoLeituraNoBanco(banco.db, contexto, (tx) => fn(tx as unknown as TransacaoNodePg))
   const sistema = <T,>(fn: (tx: TransacaoNodePg) => Promise<T>) => comTransacaoSistemaNoBanco(banco.db, espacoId, (tx) => fn(tx as unknown as TransacaoNodePg))
   const lista = (definicoes: readonly DefinicaoReceita[] = [cuidado]) => leitura((tx) => listarAprovacoesNoBanco(tx, contexto, definicoes))
-  const decidir = (itens: { id: string; revisao?: string }[], decisao: 'aprovar' | 'descartar' = 'aprovar') => decidirAprovacoes(dono, { itens, decisao })
+  const decidir = (itens: { id: string; revisao?: string }[], decisao: 'aprovar' | 'descartar' = 'aprovar') => decidirAprovacoes(dono, { itens, decisao }, contexto)
   const pendentes = async (definicoes?: readonly DefinicaoReceita[]) => (await lista(definicoes)).grupos.flatMap((grupo) => grupo.execucoes)
   const itens = async (definicoes?: readonly DefinicaoReceita[]) => (await pendentes(definicoes)).map((item) => ({ id: item.id, revisao: item.revisao! }))
   const ver = async (id: string) => (await banco.db.select().from(execucoes).where(eq(execucoes.id, id)))[0]!
@@ -206,10 +206,12 @@ describe('AUT.4: decisões, motor e fila reais com definições de teste', () =>
     await rodar()
     expect(await ver(id)).toMatchObject({ situacao: 'aguardando_aprovacao', resultado: { motivo: 'PREVIA_ALTERADA' }, aguardandoDesde: desde, aprovacaoId: null })
     expect(await preparadas()).toHaveLength(0)
+    expect(await leitura((tx) => resultadoAprovacoesNoBanco(tx, contexto, [id]))).toMatchObject({ pendentes: 0, aguardandoAprovacao: 1 })
     await decidir(await itens())
     await banco.db.update(pessoas).set({ telefone: '+5511998765432' }).where(and(eq(pessoas.espacoId, espacoId), eq(pessoas.id, DEMO_IDS.maeA)))
     await rodar()
     expect((await ver(id)).situacao).toBe('aguardando_aprovacao')
+    expect(await leitura((tx) => resultadoAprovacoesNoBanco(tx, contexto, [id]))).toMatchObject({ pendentes: 0, aguardandoAprovacao: 1 })
     await decidir(await itens())
     await rodar()
     expect((await preparadas())[0]?.textoFinal).toContain('Outro texto')
@@ -241,7 +243,7 @@ describe('AUT.4: decisões, motor e fila reais com definições de teste', () =>
     expect(await preparadas()).toHaveLength(2)
     expect((await ver(falhar)).situacao).toBe('falhou')
     expect((await ver(chegouDepois)).situacao).toBe('cancelada') // Somente o vencimento, nunca a ação.
-    expect(await leitura((tx) => resultadoAprovacoesNoBanco(tx, contexto, vistos.map((item) => item.id)))).toEqual({ preparadas: 2, falhas: 1, ignoradas: 0, canceladas: 0, pendentes: 0 })
+    expect(await leitura((tx) => resultadoAprovacoesNoBanco(tx, contexto, vistos.map((item) => item.id)))).toEqual({ preparadas: 2, falhas: 1, ignoradas: 0, canceladas: 0, pendentes: 0, aguardandoAprovacao: 0 })
   })
 
   it('lista no máximo 20 prévias e não aceita duplicatas ou revisão ausente', async () => {
@@ -272,8 +274,13 @@ describe('AUT.4: decisões, motor e fila reais com definições de teste', () =>
     const segundo = await nova()
     const vistos = await itens()
     let chamada = 0
-    const resultado = await decidirAprovacoes((fn) => { chamada++; return chamada === 1 ? Promise.reject(new Error('FALHA_SINTETICA')) : dono(fn) }, { decisao: 'aprovar', itens: vistos })
-    expect(resultado).toMatchObject({ aceitas: 1, falhas: 1 })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const erro = Object.assign(new Error('conteudo_privado_sintetico'), { code: 'FALHA_SINTETICA' })
+      const resultado = await decidirAprovacoes((fn) => { chamada++; return chamada === 1 ? Promise.reject(erro) : dono(fn) }, { decisao: 'aprovar', itens: vistos }, contexto)
+      expect(resultado).toMatchObject({ aceitas: 1, falhas: 1 })
+      expect(log.mock.calls).toEqual([[JSON.stringify({ codigo: 'FALHA_SINTETICA', espacoId })]])
+    } finally { log.mockRestore() }
     expect([await ver(primeiro), await ver(segundo)].map((item) => item.situacao).sort()).toEqual(['agendada', 'aguardando_aprovacao'])
   })
 

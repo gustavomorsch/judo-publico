@@ -105,3 +105,11 @@ SELECT pg_catalog.gen_random_uuid(), espaco_id, 'automacoes.expirar_aprovacao',
   'automacoes.expirar_aprovacao:' || id::text, pg_catalog.jsonb_build_object('execucaoId', id), aguardando_desde + interval '48 hours'
 FROM public.execucoes WHERE situacao = 'aguardando_aprovacao'
 ON CONFLICT (espaco_id, chave_idempotencia) DO NOTHING;
+--> statement-breakpoint
+-- Decisões de automação ficam restritas ao dono e à rahz, como o registro de execuções.
+CREATE POLICY eventos_aut4_leitura_restrita ON public.eventos
+  AS RESTRICTIVE FOR SELECT TO app_usuario
+  USING (
+    tipo NOT IN ('automacoes.execucao_aprovada', 'automacoes.execucao_descartada')
+    OR privado.papel_atual() IN ('dono', 'rahz')
+  );

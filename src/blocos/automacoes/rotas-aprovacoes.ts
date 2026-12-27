@@ -28,7 +28,7 @@ export function criarRotasAprovacoes(dependencias: {
     const entrada = esquemaDecisaoAprovacoes.safeParse(await c.req.json().catch(() => null))
     if (!entrada.success) return c.json({ error: { code: 'VALIDATION_FAILED', message: 'Escolha até 20 mensagens vistas na tela. Atualize as prévias antes de aprovar.' } }, 400)
     const contexto = c.get('contexto')
-    return c.json(await decidirAprovacoes((fn) => dependencias.executarTransacao(c.env, contexto, fn), entrada.data))
+    return c.json(await decidirAprovacoes((fn) => dependencias.executarTransacao(c.env, contexto, fn), entrada.data, contexto))
   })
   rotas.post('/aprovacoes/resultado', semCache, exigirPapel('dono'), limite, async (c) => {
     const entrada = esquemaResultadoAprovacoes.safeParse(await c.req.json().catch(() => null))

@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DEMO_IDS, semearEspacosDemo } from '../../scripts/seed-demo.ts'
 import { execucoes, receitas, criarRotasAprovacoes, ENCAIXES_AUTOMACOES } from '../../src/blocos/automacoes/index.ts'
+import { gerarId } from '../../src/blocos/nucleo/index.ts'
 import { executarEncaixesHoje } from '../../src/encaixes/index.ts'
 import { extrairCodigoErroBanco } from '../../src/servidor/banco.ts'
 import { comTransacaoLeituraNoBanco, comTransacaoNoBanco, type ContextoSessao, type TransacaoNodePg } from '../../src/servidor/transacao.ts'
@@ -54,7 +55,7 @@ describe('AUT.4: função estreita e rotas com quatro usuários', () => {
       expect((await executar(contexto, (tx) => tx.execute(decisao))).rows).toEqual([{ resultado: 'NAO_ENCONTRADA' }])
       expect((await executar(contexto, (tx) => tx.select().from(execucoes).where(eq(execucoes.id, id))))).toEqual([])
       const resposta = await app(contexto).request('/aprovacoes/resultado', post({ ids: [id] }))
-      expect(await resposta.json()).toEqual({ preparadas: 0, falhas: 0, ignoradas: 0, canceladas: 0, pendentes: 0 })
+      expect(await resposta.json()).toEqual({ preparadas: 0, falhas: 0, ignoradas: 0, canceladas: 0, pendentes: 0, aguardandoAprovacao: 0 })
     }
     expect((await banco.db.select().from(execucoes).where(eq(execucoes.id, id)))[0]?.situacao).toBe('aguardando_aprovacao')
   })
@@ -105,6 +106,39 @@ describe('AUT.4: função estreita e rotas com quatro usuários', () => {
       expect(JSON.stringify(log.mock.calls)).not.toContain('conteudo_privado_sintetico')
       expect(log).toHaveBeenCalledTimes(1)
     } finally { log.mockRestore() }
+  })
+
+  it('lote misto decide só A e retorna NAO_ENCONTRADA para B sem alterar a execução de B', async () => {
+    const novos = await banco.db.insert(execucoes).values([
+      { espacoId: DEMO_IDS.espacoA, receitaId: DEMO_IDS.receitaTesteA, gatilhoTipo: 'horario', gatilhoId: gerarId(), chaveIdempotencia: gerarId(), situacao: 'aguardando_aprovacao' as const, executarEm: new Date() },
+      { espacoId: DEMO_IDS.espacoB, receitaId: DEMO_IDS.receitaTesteB, gatilhoTipo: 'horario', gatilhoId: gerarId(), chaveIdempotencia: gerarId(), situacao: 'aguardando_aprovacao' as const, executarEm: new Date() },
+    ]).returning()
+    const [doA, doB] = novos
+    const resposta = await app(CENARIO_DEMO.donoA).request('/aprovacoes', post({ decisao: 'descartar', itens: [{ id: doA!.id }, { id: doB!.id }] }))
+    expect(await resposta.json()).toEqual({ aceitas: 1, falhas: 1, itens: [{ id: doA!.id, resultado: 'DESCARTADA' }, { id: doB!.id, resultado: 'NAO_ENCONTRADA' }] })
+    expect((await banco.db.select().from(execucoes).where(eq(execucoes.id, doA!.id)))[0]?.situacao).toBe('cancelada')
+    expect((await banco.db.select().from(execucoes).where(eq(execucoes.id, doB!.id)))[0]).toEqual(doB)
+  })
+
+  it('eventos de aprovação e descarte são legíveis somente por dono e rahz no espaço ativo', async () => {
+    const novos = await banco.db.insert(execucoes).values(Array.from({ length: 2 }, () => ({
+      espacoId: DEMO_IDS.espacoA, receitaId: DEMO_IDS.receitaTesteA, gatilhoTipo: 'horario', gatilhoId: gerarId(), chaveIdempotencia: gerarId(), situacao: 'aguardando_aprovacao' as const, executarEm: new Date(),
+    }))).returning()
+    const [aprovada, descartada] = novos
+    const aprovar = await app(CENARIO_DEMO.donoA).request('/aprovacoes', post({ decisao: 'aprovar', itens: [{ id: aprovada!.id, revisao: 'a'.repeat(64) }] }))
+    expect(await aprovar.json()).toMatchObject({ aceitas: 1 })
+    const descartar = await app(ambos(DEMO_IDS.espacoA)).request('/aprovacoes', post({ decisao: 'descartar', itens: [{ id: descartada!.id }] }))
+    expect(await descartar.json()).toMatchObject({ aceitas: 1 })
+    const comando = sql`select tipo, ator_id::text from public.eventos where alvo_id in (${aprovada!.id}::uuid, ${descartada!.id}::uuid) order by tipo`
+    for (const contexto of [CENARIO_DEMO.donoA, ambos(DEMO_IDS.espacoA)]) {
+      expect((await executar(contexto, tx => tx.execute(comando))).rows).toEqual([
+        { tipo: 'automacoes.execucao_aprovada', ator_id: CENARIO_DEMO.donoA.usuarioId },
+        { tipo: 'automacoes.execucao_descartada', ator_id: DEMO_IDS.membroAmbos },
+      ])
+    }
+    for (const contexto of [CENARIO_DEMO.equipeA, CENARIO_DEMO.donoB, ambos(DEMO_IDS.espacoB)]) {
+      expect((await executar(contexto, tx => tx.execute(comando))).rows).toEqual([])
+    }
   })
 
 })
