@@ -2,8 +2,8 @@
 
 - **Data:** 2026-12-26
 - **Card:** EVT.2, blocos `eventos`, `dinheiro`, `niveis` e `documentos`
-- **Status:** Implementado localmente sobre `c31854a9a51927ac1f69d6ea0ac34761ff3a2874`, aguardando revisão independente local
-- **Superfície sensível:** dinheiro, migrations (`0148` e `0149`), gatilho da confirmação e RLS do histórico
+- **Status:** Revisado no `b4ae3ad`, com ajustes, e integrado com a `main` (`029e99c`, COM.4) e com o ATD.1 (`a6e5005`, que traz o AUT.4). Aguarda a revisão curta da diferença
+- **Superfície sensível:** dinheiro, migrations (`0153` e `0154`), gatilho da confirmação e RLS do histórico
 - **Relacionadas:** EVT.1 (`2026-12-26-eventos-e-inscricoes.md`), DIN.18 (`2026-12-26-taxa-do-evento.md`), NIV.3 (`2026-12-26-criterios-do-exame.md`)
 
 ## 1. Critérios
@@ -49,17 +49,20 @@ As três regras foram recomendadas e **aprovadas pelo Gustavo em 27/12/2026**.
 
 Evento já cancelado não confirma mais inscrição, também por regra do gatilho (`inscricoes_evento_nao_cancelado`). Nenhuma rota cancela evento hoje.
 
-## 6. Renumerar as migrations
+## 6. Migrations
 
-O COM.4 (PR 31) entra antes, com as migrations `0148` e `0149`: as deste card mudam de número na integração, e o revisor dá o número final. **Gere de novo, nunca só renomeie:** o Drizzle pula, sem erro, uma migration com data anterior à última aplicada.
+Na integração, as migrations deste card foram **geradas de novo**, sem renomear: o Drizzle pula, sem erro, uma migration com data anterior à última aplicada.
 
-1. guarde fora da pasta o SQL da `0149_rls_evento_isencao_e_devolucao_evt2` e apague só as duas migrations deste card (`*_evt2.sql`), os dois snapshots delas e as duas entradas do `_journal.json`;
-2. atualize a branch com a `main` nova e rode `pnpm exec drizzle-kit generate --name=evento_isencao_e_devolucao_evt2`;
-3. rode `pnpm exec drizzle-kit generate --custom --name=rls_evento_isencao_e_devolucao_evt2` e cole o SQL guardado;
-4. se outro card tiver mudado `privado.conferir_confirmacao_inscricao`, refaça a função a partir da versão mais nova da `main`;
-5. ajuste o número do snapshot em `tests/banco/esquema.test.ts`.
+| Migration | `when` |
+| --- | --- |
+| `0152_rls_atendimento_atd1` (última antes deste card) | 1798342772071 |
+| `0153_evento_isencao_e_devolucao_evt2` | 1798357090682 |
+| `0154_rls_evento_isencao_e_devolucao_evt2` | 1798357093587 |
 
-Nenhuma função da LGPD foi refeita aqui. Se a integração precisar refazer `previa_titular`, `apagar_dados_titular_bloco` ou `fixar_pedido_titular`, parta da versão da `0149` do COM.4. Partir da base deste card (`c31854a`) apagaria, sem erro, o trecho de `janelas_whatsapp`.
+- `drizzle/meta` partiu inteiro do `a6e5005`. Até a `0152`, nada mudou.
+- `privado.conferir_confirmacao_inscricao` parte da `0142`, a única versão anterior, conferida de novo depois dos merges.
+- Nenhuma função da LGPD foi refeita aqui.
+- Se os números mudarem outra vez, gere de novo do mesmo jeito: guarde o SQL da `0154`, apague só as duas migrations deste card com os snapshots e as entradas do `_journal.json`, rode `pnpm exec drizzle-kit generate --name=evento_isencao_e_devolucao_evt2` e depois `pnpm exec drizzle-kit generate --custom --name=rls_evento_isencao_e_devolucao_evt2`, cole o SQL e ajuste o snapshot em `tests/banco/esquema.test.ts`.
 
 ## 7. Limitações
 
