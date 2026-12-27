@@ -85,6 +85,9 @@ export {
   criarOrigemWebhookWhatsapp,
   NOME_ORIGEM_WEBHOOK_WHATSAPP,
   resumirIdentificadorMeta,
+  type EcoMensagemWhatsapp,
+  type MensagemRecebidaWhatsapp,
+  type OuvintesAvisoWhatsapp,
 } from './whatsapp/webhook.ts'
 export {
   criarRotasRahzTesteIntegracoes,

@@ -730,4 +730,85 @@ describe('webhook da Meta (COM.3)', () => {
     expect((await receberAviso([mudanca(NUMERO_A, { messages: [estranha, semId] })])).status).toBe(200)
     expect(await lerAvisosWhatsapp()).toHaveLength(1)
   })
+
+  it('ATD.1: aceita smb_message_echoes em lista fechada, descarta conteúdo e não abre janela de 24 horas', async () => {
+    await gravarConexao(DEMO_IDS.espacoA, NUMERO_A)
+    const { janelasWhatsapp } = await import('../../comunicacao/index.ts')
+    const janelasAntes = await banco.db.select().from(janelasWhatsapp)
+
+    const segredo = 'TEXTO-ECO-PROIBIDO'
+    const mudancaEco = {
+      field: 'smb_message_echoes',
+      value: {
+        messaging_product: 'whatsapp',
+        metadata: { display_phone_number: '5511900000001', phone_number_id: NUMERO_A },
+        contacts: [{ wa_id: CELULAR, profile: { name: segredo } }],
+        message_echoes: [
+          {
+            from: '5511900000001',
+            to: CELULAR,
+            to_user_id: 'BR.13491208655302741918',
+            id: 'wamid.eco-1',
+            timestamp: '1766750000',
+            type: 'text',
+            text: { body: segredo },
+            context: { id: segredo },
+            extra: segredo,
+          },
+          {
+            from: '5511900000001',
+            to: CELULAR,
+            id: 'wamid.eco-revoke',
+            timestamp: '1766750100',
+            type: 'revoke',
+            revoke: { original_message_id: 'wamid.eco-1' },
+          },
+          { semId: true },
+        ],
+        [segredo]: segredo,
+      },
+    }
+
+    expect((await receberAviso([mudancaEco])).status).toBe(200)
+    // Repetido: não cria aviso novo.
+    expect((await receberAviso([mudancaEco])).status).toBe(200)
+
+    const avisos = await lerAvisosWhatsapp()
+    expect(avisos).toHaveLength(2)
+    expect(
+      avisos.map((a) => (a.corpo as { entry: Array<{ changes: Array<{ field: string; value: unknown }> }> }).entry[0]!.changes[0]),
+    ).toEqual(
+      expect.arrayContaining([
+        {
+          field: 'smb_message_echoes',
+          value: {
+            metadata: { phone_number_id: NUMERO_A },
+            message_echoes: [
+              { id: 'wamid.eco-1', to: CELULAR, to_user_id: 'BR.13491208655302741918', timestamp: '1766750000', type: 'text' },
+            ],
+          },
+        },
+        {
+          field: 'smb_message_echoes',
+          value: {
+            metadata: { phone_number_id: NUMERO_A },
+            message_echoes: [
+              { id: 'wamid.eco-revoke', to: CELULAR, timestamp: '1766750100', type: 'revoke' },
+            ],
+          },
+        },
+      ]),
+    )
+
+    const gravado = JSON.stringify([
+      await banco.db.select().from(avisosRecebidos),
+      await banco.db.select().from(tarefas),
+      await banco.db.select().from(eventos),
+    ])
+    expect(gravado).not.toContain(segredo)
+    expect(logs.join('\n')).not.toContain(segredo)
+
+    // O eco não abre nem altera janelas de 24 horas.
+    expect(await banco.db.select().from(janelasWhatsapp)).toEqual(janelasAntes)
+  })
 })

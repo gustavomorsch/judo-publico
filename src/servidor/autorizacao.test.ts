@@ -332,3 +332,10 @@ it('EVT.1 e DIN.18: criar, inscrever, confirmar e cancelar exigem dono; a equipe
     ambientes: ['desenvolvimento', 'teste'],
   })
 })
+
+it('ATD.1: consulta de contatos recebidos exige bloco nucleo e papel mínimo dono', () => {
+  expect(CLASSIFICACAO_ROTAS['GET /api/atendimento/contatos']).toEqual({
+    bloco: 'nucleo',
+    papelMinimo: 'dono',
+  })
+})
