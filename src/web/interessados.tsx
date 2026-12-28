@@ -7,17 +7,20 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { formatarCabecalhoDia } from '@/lib/agenda'
 import { caminhoPresencaCompromisso } from '@/lib/agenda-hoje'
+import { formatarDataHoraLocalBr } from '@/lib/automacoes'
 import { flexaoGenero } from '@/lib/implantacao'
 import {
   ETAPAS_ENCERRADAS,
   ETAPAS_QUE_MARCAM,
   ORIGENS_SUGERIDAS,
+  podeMarcarNaoInteressado,
   ROTULOS_ETAPA_OPORTUNIDADE,
   ROTULOS_PROXIMA_ACAO,
   type AulaDisponivelDto,
   type EtapaOportunidade,
   type InteressadoDto,
   type ListaInteressadosDto,
+  type SituacaoListaInteressados,
 } from '@/lib/interessados'
 import { ROTULOS_TIPO_RELACAO } from '@/lib/relacoes'
 import { obterPacote, obterTiposRelacaoPacote } from '@/pacotes'
@@ -384,24 +387,35 @@ function FormularioInteressado({
   )
 }
 
+interface OpcoesAtualizacaoInteressados {
+  desfazerId?: string
+  focarAviso?: boolean
+}
+
 function CartaoInteressado({
   espaco,
+  fuso,
   interessado,
   aoAtualizar,
 }: {
   espaco: EspacoUsuario
+  fuso: string
   interessado: InteressadoDto
-  aoAtualizar: (mensagem: string) => Promise<void>
+  aoAtualizar: (mensagem: string, opcoes?: OpcoesAtualizacaoInteressados) => Promise<void>
 }) {
   const { t } = useTermos(espaco)
+  const plural = t('oportunidade', { plural: true })
   const [aberto, setAberto] = useState<'marcar' | 'editar' | 'apagar' | null>(null)
   const [compromissoId, setCompromissoId] = useState('')
   const [criancaNomeExperimental, setCriancaNomeExperimental] = useState('')
-  const nome = interessado.criancaNome ?? interessado.responsavelNome ?? formatarTelefone(interessado.telefone)
+  const telefoneFormatado = formatarTelefone(interessado.telefone)
+  const nome = interessado.criancaNome ?? interessado.responsavelNome ?? telefoneFormatado
   const nomeResponsavelNoTitulo = !interessado.criancaNome && Boolean(interessado.responsavelNome)
   const { experimental } = interessado
+  const marcadoNaoInteressado = interessado.naoInteressadoEm !== null
   const encerrado = ETAPAS_ENCERRADAS.includes(interessado.etapa)
-  const podeMarcar = ETAPAS_QUE_MARCAM.includes(interessado.etapa)
+  const podeMarcar = ETAPAS_QUE_MARCAM.includes(interessado.etapa) && !marcadoNaoInteressado
+  const podeDescartar = podeMarcarNaoInteressado(interessado)
 
   const acao = useMutation({
     mutationFn: ({
@@ -413,14 +427,105 @@ function CartaoInteressado({
       metodo?: 'POST' | 'PATCH'
       corpo?: unknown
       mensagem: string
+      desfazerId?: string
+      focarAviso?: boolean
     }) => chamarApi<unknown>(caminho ? `/${interessado.id}/${caminho}` : `/${interessado.id}`, { metodo, corpo }),
-    onSuccess: async (_, { mensagem }) => {
+    onSuccess: async (_, { mensagem, desfazerId, focarAviso }) => {
       setAberto(null)
       setCompromissoId('')
       setCriancaNomeExperimental('')
-      await aoAtualizar(mensagem)
+      await aoAtualizar(mensagem, { desfazerId, focarAviso })
     },
   })
+
+  if (marcadoNaoInteressado) {
+    return (
+      <Card className="min-w-0">
+        <CardContent className="flex min-w-0 flex-col gap-3 pt-6">
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+            <h2 className="min-w-0 flex-1 basis-40 text-lg font-semibold wrap-anywhere">
+              <a
+                href={`tel:${interessado.telefone}`}
+                className="inline-flex min-h-11 items-center text-primary underline"
+              >
+                {telefoneFormatado}
+              </a>
+            </h2>
+            <span className="shrink-0 rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground">
+              Não é interessado
+            </span>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1 text-sm text-muted-foreground">
+            <p className="wrap-anywhere">Origem: {interessado.origem}</p>
+            <p className="wrap-anywhere">
+              Marcado em: {formatarDataHoraLocalBr(interessado.naoInteressadoEm!, fuso)}
+            </p>
+          </div>
+
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="default"
+              className="min-h-11"
+              disabled={acao.isPending}
+              onClick={() =>
+                acao.mutate({
+                  caminho: 'voltar',
+                  mensagem: 'Contato voltou para a lista. Nome, relação e idade anteriores não são restaurados.',
+                  focarAviso: true,
+                })
+              }
+            >
+              Voltar para a lista
+            </Button>
+            {espaco.papel === 'dono' ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                aria-expanded={aberto === 'apagar'}
+                disabled={acao.isPending}
+                onClick={() => setAberto(aberto === 'apagar' ? null : 'apagar')}
+              >
+                Apagar dados
+              </Button>
+            ) : null}
+          </div>
+
+          {aberto === 'apagar' ? (
+            <div
+              role="group"
+              aria-label={`Apagar dados de ${telefoneFormatado}`}
+              className="flex min-w-0 flex-col gap-3 rounded-md border border-destructive/40 p-3"
+            >
+              <p className="text-sm text-foreground wrap-anywhere">
+                Apagar os dados de {telefoneFormatado}? Se este número escrever de novo no WhatsApp, ele poderá voltar para a lista de {plural}. Não dá para desfazer.
+              </p>
+              <div className="flex min-w-0 flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11 border-destructive/50 text-destructive"
+                  disabled={acao.isPending}
+                  onClick={() => acao.mutate({ caminho: 'apagar', mensagem: 'Dados apagados.', focarAviso: true })}
+                >
+                  {acao.isPending ? 'Apagando...' : 'Apagar'}
+                </Button>
+                <Button type="button" variant="ghost" className="min-h-11" onClick={() => setAberto(null)}>
+                  Cancelar
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          {acao.isError ? (
+            <p role="alert" className="text-sm text-destructive wrap-anywhere">
+              {acao.error.message}
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
+    )
+  }
 
   return (
     <Card className="min-w-0">
@@ -545,6 +650,24 @@ function CartaoInteressado({
               Matricular
             </Link>
           )}
+          {podeDescartar ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={acao.isPending}
+              onClick={() =>
+                acao.mutate({
+                  caminho: 'nao-interessado',
+                  mensagem: `Contato tirado da lista de ${plural}.`,
+                  desfazerId: interessado.id,
+                  focarAviso: true,
+                })
+              }
+            >
+              Não é interessado
+            </Button>
+          ) : null}
         </div>
 
         {interessado.pessoaId ? null : (
@@ -667,9 +790,11 @@ function CartaoInteressado({
 export default function TelaInteressados({ espaco }: { espaco: EspacoUsuario }) {
   const queryClient = useQueryClient()
   const { t } = useTermos(espaco)
-  const [situacao, setSituacao] = useState<'abertos' | 'encerrados'>('abertos')
+  const [situacao, setSituacao] = useState<SituacaoListaInteressados>('abertos')
   const [cadastrando, setCadastrando] = useState(false)
-  const [aviso, setAviso] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<{ mensagem: string; desfazerId?: string; focar?: boolean } | null>(null)
+  const [erroDesfazer, setErroDesfazer] = useState<string | null>(null)
+  const avisoRef = useRef<HTMLDivElement>(null)
   const plural = t('oportunidade', { plural: true })
 
   const consulta = useQuery({
@@ -678,8 +803,15 @@ export default function TelaInteressados({ espaco }: { espaco: EspacoUsuario }) 
     retry: false,
   })
 
-  async function aoAtualizar(mensagem: string) {
-    setAviso(mensagem)
+  useEffect(() => {
+    if (aviso?.focar) {
+      avisoRef.current?.focus()
+    }
+  }, [aviso])
+
+  async function aoAtualizar(mensagem: string, opcoes: OpcoesAtualizacaoInteressados = {}) {
+    setErroDesfazer(null)
+    setAviso({ mensagem, desfazerId: opcoes.desfazerId, focar: opcoes.focarAviso })
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['interessados', espaco.id] }),
       queryClient.invalidateQueries({ queryKey: ['interessado', espaco.id] }),
@@ -687,6 +819,21 @@ export default function TelaInteressados({ espaco }: { espaco: EspacoUsuario }) 
       queryClient.invalidateQueries({ queryKey: ['presenca-compromisso', espaco.id] }),
     ])
   }
+
+  const desfazer = useMutation({
+    mutationFn: (id: string) => chamarApi<InteressadoDto>(`/${id}/voltar`, { metodo: 'POST' }),
+    onSuccess: async () => {
+      await aoAtualizar('Contato voltou para a lista. Nome, relação e idade anteriores não são restaurados.', {
+        focarAviso: true,
+      })
+    },
+    onError: (falha) => {
+      setErroDesfazer(falha instanceof Error ? falha.message : 'Não foi possível desfazer agora.')
+    },
+  })
+
+  const contagens = consulta.data?.contagens
+  const fuso = consulta.data?.fuso ?? 'America/Sao_Paulo'
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -698,6 +845,7 @@ export default function TelaInteressados({ espaco }: { espaco: EspacoUsuario }) 
             className="min-h-11"
             onClick={() => {
               setAviso(null)
+              setErroDesfazer(null)
               setCadastrando(true)
             }}
           >
@@ -707,8 +855,35 @@ export default function TelaInteressados({ espaco }: { espaco: EspacoUsuario }) 
       </div>
 
       {aviso ? (
-        <p role="status" className="rounded-md border border-success/40 bg-success/10 px-3 py-2.5 text-sm text-foreground wrap-anywhere">
-          {aviso}
+        <div
+          ref={avisoRef}
+          tabIndex={-1}
+          role="status"
+          className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-success/40 bg-success/10 px-3 py-2.5 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="min-w-0 flex-1 wrap-anywhere">{aviso.mensagem}</span>
+          {aviso.desfazerId ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 shrink-0"
+              disabled={desfazer.isPending}
+              onClick={() => {
+                if (aviso.desfazerId && !desfazer.isPending) desfazer.mutate(aviso.desfazerId)
+              }}
+            >
+              {desfazer.isPending ? 'Desfazendo...' : 'Desfazer'}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {erroDesfazer ? (
+        <p
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-sm text-destructive wrap-anywhere"
+        >
+          {erroDesfazer}
         </p>
       ) : null}
 
@@ -729,22 +904,34 @@ export default function TelaInteressados({ espaco }: { espaco: EspacoUsuario }) 
       ) : null}
 
       <div role="group" aria-label="Mostrar" className="flex min-w-0 flex-wrap gap-2">
-        {(['abertos', 'encerrados'] as const).map((opcao) => (
+        {(
+          [
+            { chave: 'abertos', rotulo: 'Em andamento', total: contagens?.abertos },
+            { chave: 'encerrados', rotulo: 'Encerrados', total: contagens?.encerrados },
+            { chave: 'nao_interessados', rotulo: 'Não são interessados', total: contagens?.naoInteressados },
+          ] as const
+        ).map((opcao) => (
           <Button
-            key={opcao}
+            key={opcao.chave}
             type="button"
-            variant={situacao === opcao ? 'default' : 'outline'}
+            variant={situacao === opcao.chave ? 'default' : 'outline'}
             className="min-h-11"
-            aria-pressed={situacao === opcao}
-            onClick={() => setSituacao(opcao)}
+            aria-pressed={situacao === opcao.chave}
+            onClick={() => {
+              setSituacao(opcao.chave)
+              setErroDesfazer(null)
+            }}
           >
-            {opcao === 'abertos' ? 'Em andamento' : 'Encerrados'}
+            {opcao.total === undefined ? opcao.rotulo : `${opcao.rotulo} (${opcao.total})`}
           </Button>
         ))}
       </div>
 
       {consulta.isPending ? (
-        <Card aria-busy="true" aria-label={`Carregando ${plural}`}>
+        <Card
+          aria-busy="true"
+          aria-label={situacao === 'nao_interessados' ? 'Carregando contatos descartados' : `Carregando ${plural}`}
+        >
           <CardContent className="flex flex-col gap-3 pt-6">
             <div className="h-6 w-48 max-w-full animate-pulse rounded bg-muted" />
             <div className="h-16 w-full animate-pulse rounded bg-muted" />
@@ -753,7 +940,11 @@ export default function TelaInteressados({ espaco }: { espaco: EspacoUsuario }) 
       ) : consulta.isError ? (
         <Card>
           <CardContent role="alert" className="flex min-w-0 flex-col items-start gap-3 pt-6">
-            <p className="font-medium wrap-anywhere">Não foi possível carregar {t('oportunidade', { artigo: true, plural: true })}.</p>
+            <p className="font-medium wrap-anywhere">
+              {situacao === 'nao_interessados'
+                ? 'Não foi possível carregar os contatos descartados.'
+                : `Não foi possível carregar ${t('oportunidade', { artigo: true, plural: true })}.`}
+            </p>
             <p className="text-sm text-muted-foreground wrap-anywhere">{consulta.error.message}</p>
             <Button type="button" className="min-h-11" onClick={() => void consulta.refetch()}>
               Tentar de novo
@@ -764,28 +955,44 @@ export default function TelaInteressados({ espaco }: { espaco: EspacoUsuario }) 
         <Card>
           <CardContent className="flex min-w-0 flex-col gap-2 pt-6">
             <p className="font-medium wrap-anywhere">
-              {flexaoGenero(t, 'oportunidade', 'Nenhum', 'Nenhuma')} {t('oportunidade')}{' '}
-              {situacao === 'abertos' ? 'em andamento' : 'com atendimento encerrado'}.
+              {situacao === 'nao_interessados'
+                ? 'Nenhum contato marcado como não interessado.'
+                : `${flexaoGenero(t, 'oportunidade', 'Nenhum', 'Nenhuma')} ${t('oportunidade')} ${
+                    situacao === 'abertos' ? 'em andamento' : 'com atendimento encerrado'
+                  }.`}
             </p>
             {situacao === 'abertos' ? (
               <p className="text-sm text-muted-foreground wrap-anywhere">
                 Anote quem procurou {t('espaco', { artigo: true })} e marque {t('experiencia', { artigo: true })}.
+              </p>
+            ) : situacao === 'nao_interessados' ? (
+              <p className="text-sm text-muted-foreground wrap-anywhere">
+                Contatos do WhatsApp descartados ficam aqui para não voltarem à lista de {plural}.
               </p>
             ) : null}
           </CardContent>
         </Card>
       ) : (
         <>
-          <ul aria-label={t('oportunidade', { plural: true, maiuscula: true })} className="flex min-w-0 flex-col gap-3">
+          <ul
+            aria-label={
+              situacao === 'nao_interessados'
+                ? 'Não são interessados'
+                : t('oportunidade', { plural: true, maiuscula: true })
+            }
+            className="flex min-w-0 flex-col gap-3"
+          >
             {consulta.data.itens.map((interessado) => (
               <li key={interessado.id} className="min-w-0">
-                <CartaoInteressado espaco={espaco} interessado={interessado} aoAtualizar={aoAtualizar} />
+                <CartaoInteressado espaco={espaco} fuso={fuso} interessado={interessado} aoAtualizar={aoAtualizar} />
               </li>
             ))}
           </ul>
           {consulta.data.temMais ? (
             <p className="text-sm text-muted-foreground wrap-anywhere">
-              A lista mostra {consulta.data.itens.length}. Encerre os que já terminaram para ver os demais.
+              {situacao === 'nao_interessados'
+                ? `A lista mostra os ${consulta.data.itens.length} mais recentes.`
+                : `A lista mostra ${consulta.data.itens.length}. Encerre os que já terminaram para ver os demais.`}
             </p>
           ) : null}
         </>

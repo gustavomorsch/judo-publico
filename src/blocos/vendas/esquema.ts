@@ -30,6 +30,8 @@ export const oportunidades = pgTable(
     compromissoId: uuid('compromisso_id'),
     pessoaId: uuid('pessoa_id'),
     responsavelId: uuid('responsavel_id'),
+    // Marca de contato descartado como não interessado (ATD.8): evita voltar pelo WhatsApp.
+    naoInteressadoEm: timestamp('nao_interessado_em', { withTimezone: true }),
     criadoEm: momento('criado_em'),
     atualizadoEm: momento('atualizado_em'),
   },
@@ -59,6 +61,8 @@ export const oportunidades = pgTable(
     uniqueIndex('oportunidades_aberta_unica_uidx')
       .on(t.espacoId, t.telefone, sql`lower(coalesce(${t.criancaNome}, ''))`)
       .where(sql`${t.etapa} not in ('matriculado', 'perdido')`),
+    // Acha o registro mais recente por espaço e telefone (inclusive encerrados e marcados no ATD.8).
+    index('oportunidades_espaco_telefone_criado_idx').on(t.espacoId, t.telefone, t.criadoEm.desc(), t.id.desc()),
     index('oportunidades_espaco_compromisso_idx').on(t.espacoId, t.compromissoId),
     index('oportunidades_espaco_pessoa_idx').on(t.espacoId, t.pessoaId),
     index('oportunidades_espaco_responsavel_idx').on(t.espacoId, t.responsavelId),
@@ -74,6 +78,10 @@ export const oportunidades = pgTable(
     check(
       'oportunidades_responsavel_nome_a_confirmar_coerente',
       sql`not ${t.responsavelNomeAConfirmar} or ${t.responsavelNome} is not null`,
+    ),
+    check(
+      'oportunidades_nao_interessado_coerente',
+      sql`${t.naoInteressadoEm} is null or (${t.etapa} = 'perdido' and ${t.responsavelNome} is null)`,
     ),
     // 120 caracteres: o mesmo limite do nome em public.presencas, para onde ele é copiado.
     check(

@@ -6,5 +6,7 @@ export const TIPOS_EVENTO_VENDAS = {
   naoCompareceu: 'vendas.nao_compareceu',
   matriculado: 'vendas.matriculado',
   perdido: 'vendas.perdido',
+  naoInteressado: 'vendas.nao_interessado',
+  naoInteressadoDesfeito: 'vendas.nao_interessado_desfeito',
   apagado: 'vendas.interessado_apagado',
 } as const

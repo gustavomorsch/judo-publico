@@ -1,0 +1,3 @@
+ALTER TABLE "oportunidades" ADD COLUMN "nao_interessado_em" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "oportunidades_espaco_telefone_criado_idx" ON "oportunidades" USING btree ("espaco_id","telefone","criado_em" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+ALTER TABLE "oportunidades" ADD CONSTRAINT "oportunidades_nao_interessado_coerente" CHECK ("oportunidades"."nao_interessado_em" is null or ("oportunidades"."etapa" = 'perdido' and "oportunidades"."responsavel_nome" is null));

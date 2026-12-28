@@ -9,7 +9,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0160_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0162_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
   expect(atual.tables['public.contatos_recebidos']).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.uniqueConstraints.contatos_recebidos_espaco_id_id_unique).toBeDefined()
@@ -78,8 +78,11 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.oportunidades']?.foreignKeys.oportunidades_espaco_compromisso_fk).toBeDefined()
   expect(atual.tables['public.oportunidades']?.foreignKeys.oportunidades_espaco_pessoa_fk).toBeDefined()
   expect(atual.tables['public.oportunidades']?.indexes.oportunidades_aberta_unica_uidx).toBeDefined()
+  expect(atual.tables['public.oportunidades']?.indexes.oportunidades_espaco_telefone_criado_idx).toBeDefined()
   expect(atual.tables['public.oportunidades']?.columns.responsavel_nome_a_confirmar).toBeDefined()
+  expect(atual.tables['public.oportunidades']?.columns.nao_interessado_em).toBeDefined()
   expect(atual.tables['public.oportunidades']?.checkConstraints.oportunidades_responsavel_nome_a_confirmar_coerente).toBeDefined()
+  expect(atual.tables['public.oportunidades']?.checkConstraints.oportunidades_nao_interessado_coerente).toBeDefined()
   expect(atual.tables['public.oportunidades']?.checkConstraints.oportunidades_proxima_acao_valida?.value).toContain("'responder'")
   expect(atual.tables['public.presencas']?.foreignKeys.presencas_espaco_oportunidade_fk).toBeDefined()
   expect(atual.tables['public.respostas_saida']).toBeDefined()
@@ -370,4 +373,18 @@ it('mantém 0157/0158 do COM.6 e 0159/0160 do ATD.2 estritamente crescentes no r
   expect(m158!.when).toBeGreaterThan(m157!.when)
   expect(m159!.when).toBeGreaterThan(m158!.when)
   expect(m160!.when).toBeGreaterThan(m159!.when)
+})
+
+it('mantém 0161/0162 do ATD.8 estritamente posteriores à 0160 no relógio usado pelo migrador', () => {
+  const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
+    entries: Array<{ idx: number; when: number; tag: string }>
+  }
+  const m160 = journal.entries.find((entrada) => entrada.idx === 160)
+  const m161 = journal.entries.find((entrada) => entrada.idx === 161)
+  const m162 = journal.entries.find((entrada) => entrada.idx === 162)
+  expect(m160?.tag).toBe('0160_rls_interessado_whatsapp_atd2')
+  expect(m161?.tag).toBe('0161_nao_interessado_atd8')
+  expect(m162?.tag).toBe('0162_rls_nao_interessado_atd8')
+  expect(m161!.when).toBeGreaterThan(m160!.when)
+  expect(m162!.when).toBeGreaterThan(m161!.when)
 })

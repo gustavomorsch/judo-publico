@@ -375,3 +375,118 @@ test('ATD.2: contato desconhecido no WhatsApp entra no funil com nome a confirma
     await amb.fechar()
   }
 })
+
+test('ATD.8: "Não é interessado" tira da lista com Desfazer, bloqueia nova mensagem e permite voltar ou apagar no terceiro filtro', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const amb = await subirServidorE2e()
+  const numeroExternoId = '100000000000888'
+  try {
+    await amb.banco.db.insert(conexoes).values({
+      id: gerarId(),
+      espacoId: DEMO_IDS.espacoA,
+      tipo: 'whatsapp',
+      provedor: 'meta',
+      credencialCifrada: `v1:${'A'.repeat(16)}:${'B'.repeat(40)}`,
+      contaExternaId: '200000000000888',
+      numeroExternoId,
+      numeroExibicao: '+55 21 90000-0888',
+    })
+
+    const enviarWhatsapp = async (id: string, from: string, nomePerfil: string) => {
+      const agoraUnix = String(Math.floor(Date.now() / 1000))
+      const corpo = JSON.stringify({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            id: '200000000000888',
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  messaging_product: 'whatsapp',
+                  metadata: { display_phone_number: '5521900000888', phone_number_id: numeroExternoId },
+                  contacts: [{ wa_id: from, profile: { name: nomePerfil } }],
+                  messages: [{ id, from, timestamp: agoraUnix, type: 'text', text: { body: 'Oi, vendo tatame' } }],
+                },
+              },
+            ],
+          },
+        ],
+      })
+      const assinatura = await assinarCorpoHmacSha256(SEGREDO_WHATSAPP_E2E, new TextEncoder().encode(corpo))
+      const resp = await fetch(`${amb.baseUrl}/webhooks/whatsapp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.88',
+          [CABECALHO_ASSINATURA_META]: assinatura,
+        },
+        body: corpo,
+      })
+      expect(resp.status).toBe(200)
+      await amb.aguardarTarefas()
+    }
+
+    await enviarWhatsapp('wamid.e2e.atd8.1', '5521988886655', 'Fornecedor Tatame')
+
+    const contextoDono = await browser.newContext({ viewport: { width: 375, height: 812 } })
+    try {
+      const dono = await contextoDono.newPage()
+      await amb.entrarCom(dono, DEMO_EMAILS.donoA)
+      await dono.goto(`${amb.baseUrl}/interessados`)
+
+      const cartao = dono.getByRole('listitem').filter({ hasText: 'Fornecedor Tatame' })
+      await expect(cartao).toHaveCount(1)
+      await semRolagemHorizontal(dono)
+
+      // Marca como "Não é interessado" e testa "Desfazer".
+      await cartao.getByRole('button', { name: 'Não é interessado' }).click()
+      await expect(dono.getByRole('status')).toContainText('Contato tirado da lista de interessados.')
+      await expect(dono.getByRole('listitem').filter({ hasText: '(21) 98888-6655' })).toHaveCount(0)
+      await semRolagemHorizontal(dono)
+
+      await dono.getByRole('button', { name: 'Desfazer' }).click()
+      await expect(
+        dono.getByText('Contato voltou para a lista. Nome, relação e idade anteriores não são restaurados.'),
+      ).toBeVisible()
+      const cartaoVoltou = dono.getByRole('listitem').filter({ hasText: '(21) 98888-6655' })
+      await expect(cartaoVoltou).toHaveCount(1)
+
+      // Marca novamente como "Não é interessado".
+      await cartaoVoltou.getByRole('button', { name: 'Não é interessado' }).click()
+      await expect(dono.getByRole('listitem').filter({ hasText: '(21) 98888-6655' })).toHaveCount(0)
+
+      // Nova mensagem sem o nono dígito não recria o interessado.
+      await enviarWhatsapp('wamid.e2e.atd8.2', '552188886655', 'Fornecedor Insistente')
+      await dono.reload()
+      await expect(dono.getByRole('listitem').filter({ hasText: '(21) 98888-6655' })).toHaveCount(0)
+
+      // Abre o terceiro filtro "Não são interessados", confere os dados e o aviso de "Apagar dados".
+      await dono.getByRole('button', { name: /Não são interessados \(1\)/ }).click()
+      const cartaoDescartado = dono.getByRole('listitem').filter({ hasText: '(21) 98888-6655' })
+      await expect(cartaoDescartado).toHaveCount(1)
+      await expect(cartaoDescartado.getByText('Origem: WhatsApp')).toBeVisible()
+      await expect(cartaoDescartado.getByText(/Marcado em:/)).toBeVisible()
+      await semRolagemHorizontal(dono)
+
+      await cartaoDescartado.getByRole('button', { name: 'Apagar dados' }).click()
+      await expect(
+        cartaoDescartado.getByText(/Se este número escrever de novo no WhatsApp, ele poderá voltar para a lista de interessados/),
+      ).toBeVisible()
+      await cartaoDescartado.getByRole('button', { name: 'Cancelar' }).click()
+
+      // Volta para a lista pelo cartão do terceiro filtro.
+      await cartaoDescartado.getByRole('button', { name: 'Voltar para a lista' }).click()
+      await expect(
+        dono.getByText('Contato voltou para a lista. Nome, relação e idade anteriores não são restaurados.'),
+      ).toBeVisible()
+      await dono.getByRole('button', { name: /Em andamento/ }).click()
+      await expect(dono.getByRole('listitem').filter({ hasText: '(21) 98888-6655' })).toHaveCount(1)
+      await semRolagemHorizontal(dono)
+    } finally {
+      await contextoDono.close()
+    }
+  } finally {
+    await amb.fechar()
+  }
+})

@@ -3,10 +3,12 @@ import { z } from 'zod'
 import {
   ETAPAS_QUE_MARCAM,
   type AulaDisponivelDto,
+  type ContagensInteressadosDto,
   type EtapaOportunidade,
   type InteressadoDto,
   type ListaInteressadosDto,
   type ProximaAcaoOportunidade,
+  type SituacaoListaInteressados,
 } from '../../lib/interessados.ts'
 import { telefoneWhatsappCanonico } from '../../lib/telefone.ts'
 import type { TipoRelacao } from '../../pacotes/tipos.ts'
@@ -50,6 +52,9 @@ const NAO_ENCONTRADO: FalhaVendas = {
 const conflito = (message: string): FalhaVendas => ({ ok: false, status: 409, code: 'CONFLICT', message })
 const JA_ABERTO = conflito('Já existe um interessado aberto com este telefone e este nome.')
 const JA_CADASTRADO = conflito('Este interessado já virou cadastro.')
+const MARCADO_NAO_INTERESSADO = conflito(
+  'Este contato está marcado como não interessado. Volte para a lista antes de alterar.',
+)
 
 // Desfaz a transação inteira quando uma etapa recusa depois de outra ter gravado.
 class ErroDesfazer extends Error {
@@ -88,6 +93,7 @@ type LinhaInteressado = {
   proxima_acao: ProximaAcaoOportunidade | null
   proxima_acao_em: string | null
   pessoa_id: string | null
+  nao_interessado_em: string | null
   criado_em: string
   hoje: string
   compromisso_id: string | null
@@ -125,6 +131,7 @@ function paraDto(linha: LinhaInteressado): InteressadoDto {
         }
       : null,
     pessoaId: linha.pessoa_id,
+    naoInteressadoEm: linha.nao_interessado_em,
     criadoEm: linha.criado_em,
   }
 }
@@ -135,12 +142,21 @@ async function buscarInteressados(
   filtro: SQL,
   agora: Date,
   limite: number,
+  ordenarPorMarca = false,
 ): Promise<InteressadoDto[]> {
+  const ordem = ordenarPorMarca
+    ? sql`o.nao_interessado_em desc, o.criado_em desc, o.id desc`
+    : sql`case
+        when o.etapa = 'experimental_marcada' and (c.id is null or c.situacao = 'cancelada')
+          then (${agora.toISOString()}::timestamptz at time zone e.fuso)::date
+        else o.proxima_acao_em
+      end asc nulls last, o.criado_em desc, o.id desc`
   const res = await tx.execute<LinhaInteressado>(sql`
     select
       o.id::text as id, o.etapa, o.responsavel_nome, o.responsavel_nome_a_confirmar, o.telefone, o.tipo_relacao, o.crianca_nome, o.crianca_idade,
       o.origem, o.proxima_acao, to_char(o.proxima_acao_em, 'YYYY-MM-DD') as proxima_acao_em,
       o.pessoa_id::text as pessoa_id,
+      to_char(o.nao_interessado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as nao_interessado_em,
       to_char(o.criado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as criado_em,
       to_char((${agora.toISOString()}::timestamptz at time zone e.fuso)::date, 'YYYY-MM-DD') as hoje,
       c.id::text as compromisso_id, c.situacao as compromisso_situacao,
@@ -152,43 +168,68 @@ async function buscarInteressados(
     left join public.grupos g on g.espaco_id = c.espaco_id and g.id = c.grupo_id
     where o.espaco_id = ${contexto.espacoId}::uuid and ${filtro}
     -- Experimental sem aula válida: "Remarcar" hoje, como em paraDto.
-    order by case
-        when o.etapa = 'experimental_marcada' and (c.id is null or c.situacao = 'cancelada')
-          then (${agora.toISOString()}::timestamptz at time zone e.fuso)::date
-        else o.proxima_acao_em
-      end asc nulls last, o.criado_em desc, o.id desc
+    order by ${ordem}
     limit ${limite}
   `)
   return res.rows.map(paraDto)
 }
 
-async function diaDoEspaco(tx: TransacaoNodePg, espacoId: string, agora: Date): Promise<string> {
-  const res = await tx.execute<{ hoje: string }>(sql`
-    select to_char((${agora.toISOString()}::timestamptz at time zone e.fuso)::date, 'YYYY-MM-DD') as hoje
+async function tempoDoEspaco(tx: TransacaoNodePg, espacoId: string, agora: Date): Promise<{ hoje: string; fuso: string }> {
+  const res = await tx.execute<{ hoje: string; fuso: string }>(sql`
+    select to_char((${agora.toISOString()}::timestamptz at time zone e.fuso)::date, 'YYYY-MM-DD') as hoje, e.fuso
     from public.espacos e where e.id = ${espacoId}::uuid
   `)
-  return res.rows[0]!.hoje
+  return res.rows[0]!
+}
+
+async function diaDoEspaco(tx: TransacaoNodePg, espacoId: string, agora: Date): Promise<string> {
+  return (await tempoDoEspaco(tx, espacoId, agora)).hoje
+}
+
+async function contarPorSituacao(
+  tx: TransacaoNodePg,
+  espacoId: string,
+): Promise<ContagensInteressadosDto> {
+  const res = await tx.execute<{ abertos: number; encerrados: number; nao_interessados: number }>(sql`
+    select
+      count(*) filter (where etapa not in ('matriculado', 'perdido') and nao_interessado_em is null)::int as abertos,
+      count(*) filter (where etapa in ('matriculado', 'perdido') and nao_interessado_em is null)::int as encerrados,
+      count(*) filter (where nao_interessado_em is not null)::int as nao_interessados
+    from public.oportunidades
+    where espaco_id = ${espacoId}::uuid
+  `)
+  const linha = res.rows[0]
+  return {
+    abertos: Number(linha?.abertos ?? 0),
+    encerrados: Number(linha?.encerrados ?? 0),
+    naoInteressados: Number(linha?.nao_interessados ?? 0),
+  }
 }
 
 export async function listarInteressados(
   executar: ExecutorTransacaoVendas,
   contexto: ContextoSessao,
-  situacao: 'abertos' | 'encerrados',
+  situacao: SituacaoListaInteressados,
   agora: Date = new Date(),
 ): Promise<ResultadoServicoVendas<ListaInteressadosDto>> {
   const dados = await executar(contexto, async (tx) => {
-    const encerrados = sql`o.etapa in ('matriculado', 'perdido')`
-    const itens = await buscarInteressados(
-      tx,
-      contexto,
-      situacao === 'encerrados' ? encerrados : sql`not (${encerrados})`,
-      agora,
-      LIMITE_LISTA + 1,
-    )
+    const filtro =
+      situacao === 'nao_interessados'
+        ? sql`o.nao_interessado_em is not null`
+        : situacao === 'encerrados'
+          ? sql`o.etapa in ('matriculado', 'perdido') and o.nao_interessado_em is null`
+          : sql`o.etapa not in ('matriculado', 'perdido') and o.nao_interessado_em is null`
+    const [itens, tempo, contagens] = await Promise.all([
+      buscarInteressados(tx, contexto, filtro, agora, LIMITE_LISTA + 1, situacao === 'nao_interessados'),
+      tempoDoEspaco(tx, contexto.espacoId, agora),
+      contarPorSituacao(tx, contexto.espacoId),
+    ])
     return {
-      hojeLocal: await diaDoEspaco(tx, contexto.espacoId, agora),
+      hojeLocal: tempo.hoje,
+      fuso: tempo.fuso,
       itens: itens.slice(0, LIMITE_LISTA),
       temMais: itens.length > LIMITE_LISTA,
+      contagens,
     }
   })
   return { ok: true, dados }
@@ -260,6 +301,46 @@ async function travar(tx: TransacaoNodePg, contexto: ContextoSessao, id: string)
 const chaveDe = (contexto: Pick<ContextoSessao, 'espacoId'>, id: string) =>
   and(eq(oportunidades.espacoId, contexto.espacoId), eq(oportunidades.id, id))
 
+async function travarTelefoneNoEspaco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  telefoneCanonico: string,
+): Promise<void> {
+  await tx.execute(sql`
+    select pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(${`${espacoId}:${telefoneCanonico}`}, ${SEMENTE_LOCK_TELEFONE})
+    )
+  `)
+}
+
+// Lê o telefone sem travar, pega a trava transacional do telefone canônico ANTES de travar a linha,
+// e confere que o telefone não mudou no intervalo (mesma ordem de travas do webhook para evitar deadlock).
+async function travarComTelefone(
+  tx: TransacaoNodePg,
+  contexto: ContextoSessao,
+  id: string,
+): Promise<typeof oportunidades.$inferSelect> {
+  if (!z.uuid().safeParse(id).success) throw new ErroDesfazer(NAO_ENCONTRADO)
+  for (let tentativa = 0; tentativa < 2; tentativa += 1) {
+    const [leitura] = await tx
+      .select({ telefone: oportunidades.telefone })
+      .from(oportunidades)
+      .where(chaveDe(contexto, id))
+    if (!leitura) throw new ErroDesfazer(NAO_ENCONTRADO)
+    const canonico = telefoneWhatsappCanonico(leitura.telefone)
+    await travarTelefoneNoEspaco(tx, contexto.espacoId, canonico)
+    await tx.execute(sql`savepoint travar_oportunidade_telefone`)
+    const atual = await travar(tx, contexto, id)
+    if (telefoneWhatsappCanonico(atual.telefone) === canonico) {
+      await tx.execute(sql`release savepoint travar_oportunidade_telefone`)
+      return atual
+    }
+    await tx.execute(sql`rollback to savepoint travar_oportunidade_telefone`)
+    await tx.execute(sql`release savepoint travar_oportunidade_telefone`)
+  }
+  throw new ErroDesfazer(conflito('O telefone deste interessado mudou durante a operação. Tente de novo.'))
+}
+
 async function marcarNaTransacao(
   tx: TransacaoNodePg,
   contexto: Pick<ContextoSessao, 'espacoId'>,
@@ -312,12 +393,8 @@ async function criarNaTransacao(
 ): Promise<string> {
   const { compromissoId, ...campos } = dados
   const telefoneCanonico = telefoneWhatsappCanonico(campos.telefone)
-  // Serializa com o webhook do WhatsApp (ATD.2) para o mesmo número no mesmo espaço.
-  await tx.execute(sql`
-    select pg_catalog.pg_advisory_xact_lock(
-      pg_catalog.hashtextextended(${`${contexto.espacoId}:${telefoneCanonico}`}, ${SEMENTE_LOCK_TELEFONE})
-    )
-  `)
+  // Serializa com o webhook do WhatsApp (ATD.2) e ações do ATD.8 para o mesmo número no mesmo espaço.
+  await travarTelefoneNoEspaco(tx, contexto.espacoId, telefoneCanonico)
   const [criado] = await tx
     .insert(oportunidades)
     .values({
@@ -325,6 +402,8 @@ async function criarNaTransacao(
       espacoId: contexto.espacoId,
       proximaAcao: 'marcar_experimental',
       proximaAcaoEm: await diaDoEspaco(tx, contexto.espacoId, agora),
+      criadoEm: agora,
+      atualizadoEm: agora,
     })
     .returning({ id: oportunidades.id })
   const id = criado!.id
@@ -430,6 +509,7 @@ export function atualizarInteressado(
   agora: Date = new Date(),
 ) {
   return alterar(executar, contexto, id, agora, async (tx, atual) => {
+    if (atual.naoInteressadoEm !== null) throw new ErroDesfazer(MARCADO_NAO_INTERESSADO)
     const nomeMudou =
       dados.responsavelNome !== undefined && dados.responsavelNome !== atual.responsavelNome
     const alteracoes: DadosAtualizarInteressado = nomeMudou
@@ -448,6 +528,7 @@ export function marcarExperimental(
   opcoes: { criancaNome?: string } = {},
 ) {
   return alterar(executar, contexto, id, agora, async (tx, atual) => {
+    if (atual.naoInteressadoEm !== null) throw new ErroDesfazer(MARCADO_NAO_INTERESSADO)
     if (!ETAPAS_QUE_MARCAM.includes(atual.etapa)) throw new ErroDesfazer(conflito('Este interessado já veio à experimental.'))
     // Só aceita o nome da criança por este caminho quando ele ainda está vazio (evita troca por tela desatualizada).
     const nomeCriancaFinal = atual.criancaNome ?? opcoes.criancaNome
@@ -490,6 +571,7 @@ export function perderInteressado(
   agora: Date = new Date(),
 ) {
   return alterar(executar, contexto, id, agora, async (tx, atual) => {
+    if (atual.naoInteressadoEm !== null) throw new ErroDesfazer(MARCADO_NAO_INTERESSADO)
     if (atual.etapa === 'perdido') return
     await tx
       .update(oportunidades)
@@ -501,6 +583,105 @@ export function perderInteressado(
       alvoId: atual.id,
       dados: { etapaAnterior: atual.etapa },
     })
+  })
+}
+
+// ATD.8: descarta fornecedor, engano ou propaganda vindo do WhatsApp para não voltar quando escrever de novo.
+export function marcarNaoInteressado(
+  executar: ExecutorTransacaoVendas,
+  contexto: ContextoSessao,
+  id: string,
+  agora: Date = new Date(),
+): Promise<ResultadoServicoVendas<InteressadoDto>> {
+  return executarComFalha(executar, contexto, async (tx) => {
+    const atual = await travarComTelefone(tx, contexto, id)
+    // Pedido repetido não grava outro evento nem dá erro.
+    if (atual.naoInteressadoEm !== null) {
+      return (await lerInteressado(tx, contexto, atual.id, agora))!
+    }
+    if (atual.etapa === 'matriculado') throw new ErroDesfazer(JA_CADASTRADO)
+    if (atual.origem !== 'WhatsApp') {
+      throw new ErroDesfazer(conflito('Só contatos vindos do WhatsApp podem ser marcados como não interessados.'))
+    }
+    if (atual.etapa !== 'novo') {
+      throw new ErroDesfazer(conflito('Só interessados novos podem ser marcados como não interessados.'))
+    }
+    if (atual.criancaNome !== null) {
+      throw new ErroDesfazer(conflito('Interessados com o nome da criança preenchido não podem ser marcados como não interessados.'))
+    }
+    await tx
+      .update(oportunidades)
+      .set({
+        etapa: 'perdido',
+        naoInteressadoEm: agora,
+        proximaAcao: null,
+        proximaAcaoEm: null,
+        responsavelNome: null,
+        responsavelNomeAConfirmar: false,
+        tipoRelacao: null,
+        criancaIdade: null,
+      })
+      .where(chaveDe(contexto, atual.id))
+    await registrarEvento(tx, contexto, {
+      tipo: TIPOS_EVENTO_VENDAS.naoInteressado,
+      alvoTipo: 'oportunidade',
+      alvoId: atual.id,
+      dados: {},
+    })
+    return (await lerInteressado(tx, contexto, atual.id, agora))!
+  })
+}
+
+// ATD.8: desfaz a marca de "não é interessado" e reabre em "novo" com "Responder" para hoje no fuso do espaço.
+export function voltarInteressado(
+  executar: ExecutorTransacaoVendas,
+  contexto: ContextoSessao,
+  id: string,
+  agora: Date = new Date(),
+): Promise<ResultadoServicoVendas<InteressadoDto>> {
+  return executarComFalha(executar, contexto, async (tx) => {
+    const atual = await travarComTelefone(tx, contexto, id)
+    if (atual.etapa === 'matriculado') throw new ErroDesfazer(JA_CADASTRADO)
+    if (atual.naoInteressadoEm === null) {
+      // Pedido repetido após já voltar para "novo" não grava outro evento nem dá erro.
+      if (atual.etapa === 'novo') {
+        return (await lerInteressado(tx, contexto, atual.id, agora))!
+      }
+      throw new ErroDesfazer(conflito('Este registro não está marcado como não interessado.'))
+    }
+    const telCanonico = telefoneWhatsappCanonico(atual.telefone)
+    const telSemNove = telCanonico.replace(/^\+55(\d{2})9([6-9]\d{7})$/, '+55$1$2')
+    const abertoMesmoTelefone = await tx.execute<{ id: string }>(sql`
+      select o.id::text as id
+      from public.oportunidades o
+      where o.espaco_id = ${contexto.espacoId}::uuid
+        and o.id <> ${atual.id}::uuid
+        and o.etapa not in ('matriculado', 'perdido')
+        and o.telefone in (${telCanonico}, ${telSemNove})
+      limit 1
+    `)
+    if (abertoMesmoTelefone.rows.length > 0) {
+      throw new ErroDesfazer(
+        conflito('Já existe outro interessado aberto com este telefone. Encerre o outro antes de voltar este para a lista.'),
+      )
+    }
+    const hoje = await diaDoEspaco(tx, contexto.espacoId, agora)
+    await tx
+      .update(oportunidades)
+      .set({
+        etapa: 'novo',
+        naoInteressadoEm: null,
+        proximaAcao: 'responder',
+        proximaAcaoEm: hoje,
+      })
+      .where(chaveDe(contexto, atual.id))
+    await registrarEvento(tx, contexto, {
+      tipo: TIPOS_EVENTO_VENDAS.naoInteressadoDesfeito,
+      alvoTipo: 'oportunidade',
+      alvoId: atual.id,
+      dados: {},
+    })
+    return (await lerInteressado(tx, contexto, atual.id, agora))!
   })
 }
 
@@ -531,6 +712,7 @@ async function concluirCadastroNaTransacao(
     .update(oportunidades)
     .set({
       etapa: 'matriculado',
+      naoInteressadoEm: null,
       pessoaId,
       responsavelId,
       responsavelNomeAConfirmar: false,

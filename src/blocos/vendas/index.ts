@@ -15,9 +15,11 @@ export {
   listarInteressados,
   marcarExperimental,
   marcarInteressadoRespondidoWhatsappNoBanco,
+  marcarNaoInteressado,
   obterInteressado,
   perderInteressado,
   usarCadastroExistente,
+  voltarInteressado,
   type ExecutorTransacaoVendas,
   type ResultadoServicoVendas,
 } from './servico.ts'
