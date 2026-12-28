@@ -92,6 +92,15 @@ Depois de gravar os segredos, a prévia do PR precisa ser gerada de novo.
 
 Produção não faz parte deste card. O Cloudflare Access (F-16), quando for ligado, precisa liberar `/webhooks/*`.
 
+### Atualização de 28/12/2026: linha brasileira própria
+
+O teste deixa de depender do número da Meta: a Rahz registrou uma linha brasileira dedicada na API. Os IDs e a situação do cadastro ficam no documento de gestão, fora deste repositório.
+
+- **Envio:** a Meta aceitou um texto livre dessa linha para um celular brasileiro, fora do sistema. A entrega não foi confirmada, então o critério 2 continua pendente.
+- **Aplicativo não publicado:** o painel da Meta avisa que só chegam avisos de teste enviados por ele mesmo. Mensagens e situações de entrega reais exigem publicar o aplicativo.
+- **Botão "Enviar mensagem de teste":** usa o modelo `hello_world`. Não foi conferido se ele existe na conta de um número próprio. Se não existir, o botão falha mesmo com a conexão certa.
+- **Segredos no Worker de teste:** gravar com `wrangler versions secret put <NOME> --env teste`, que cria uma versão sem publicá-la. Fazer isso antes de abrir o PR, ou gerar a prévia de novo depois.
+
 ## 8. Matriz de aceite
 
 | Critério | Situação | Prova |
