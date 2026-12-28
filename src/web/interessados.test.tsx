@@ -23,6 +23,7 @@ const LUCAS: InteressadoDto = {
   id: 'i1',
   etapa: 'experimental_marcada',
   responsavelNome: 'Marina Souza',
+  responsavelNomeAConfirmar: false,
   telefone: '+5521988887777',
   tipoRelacao: 'mae',
   criancaNome: 'Lucas',
@@ -166,5 +167,137 @@ describe('TelaInteressados (VND.1)', () => {
     montar({ 'GET ?situacao=abertos': lista(LUCAS) }, { ...ESPACO, papel: 'rahz' })
     expect(await screen.findByRole('heading', { name: 'Lucas, 7 anos' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Apagar dados', hidden: true })).not.toBeInTheDocument()
+  })
+
+  it('ATD.2: mostra interessado do WhatsApp com "a confirmar" e "Responder", permite confirmar, editar sem criança, marcar respondido e seguir para experimental', async () => {
+    const WHATSAPP: InteressadoDto = {
+      id: 'i-wa',
+      etapa: 'novo',
+      responsavelNome: 'Fernanda Perfil',
+      responsavelNomeAConfirmar: true,
+      telefone: '+5521988880001',
+      tipoRelacao: null,
+      criancaNome: null,
+      criancaIdade: null,
+      origem: 'WhatsApp',
+      proximaAcao: 'responder',
+      proximaAcaoEm: '2026-12-26',
+      experimental: null,
+      pessoaId: null,
+      criadoEm: '2026-12-26T15:00:00.000Z',
+    }
+    const pedidos = montar({
+      'GET ?situacao=abertos': lista(WHATSAPP),
+      'PATCH /i-wa': () => Response.json({ ...WHATSAPP, responsavelNomeAConfirmar: false }),
+      'POST /i-wa/respondido': () => Response.json({ ...WHATSAPP, proximaAcao: 'marcar_experimental' }),
+      'POST /i-wa/experimental': () => Response.json({ ...WHATSAPP, etapa: 'experimental_marcada', criancaNome: 'Pedro', proximaAcao: null }),
+    })
+
+    expect(await screen.findByText('a confirmar')).toBeInTheDocument()
+    expect(screen.getByText('Origem: WhatsApp')).toBeInTheDocument()
+    expect(screen.getByText('Próxima ação: Responder')).toBeInTheDocument()
+
+    // Confirmar nome em 1 toque
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar nome' }))
+    expect(await screen.findByText('Nome confirmado.')).toBeInTheDocument()
+    expect(pedidos.find((p) => p.chave === 'PATCH /i-wa')?.corpo).toEqual({ responsavelNomeAConfirmar: false })
+
+    // Marcar como respondido
+    fireEvent.click(screen.getByRole('button', { name: 'Já respondi' }))
+    expect(await screen.findByText('Resposta anotada como feita.')).toBeInTheDocument()
+    expect(pedidos.some((p) => p.chave === 'POST /i-wa/respondido')).toBe(true)
+
+    // Mudar só a origem na edição NÃO envia responsavelNome e não confirma o nome sem querer
+    fireEvent.click(screen.getByRole('button', { name: 'Editar', hidden: true }))
+    fireEvent.change(screen.getByLabelText('Origem'), { target: { value: 'Instagram' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    expect(await screen.findByText('Dados atualizados.')).toBeInTheDocument()
+    expect(pedidos.filter((p) => p.chave === 'PATCH /i-wa').at(-1)?.corpo).toEqual({
+      origem: 'Instagram',
+    })
+
+    // Editar apenas o nome do responsável sem preencher criança ou idade
+    fireEvent.click(screen.getByRole('button', { name: 'Editar', hidden: true }))
+    fireEvent.change(screen.getByLabelText('Nome do responsável'), { target: { value: 'Fernanda Confirmada' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    expect(await screen.findByText('Dados atualizados.')).toBeInTheDocument()
+    expect(pedidos.filter((p) => p.chave === 'PATCH /i-wa').at(-1)?.corpo).toEqual({
+      responsavelNome: 'Fernanda Confirmada',
+    })
+
+    // Seguir direto para a experimental preenchendo o nome da criança inline
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar experimental' }))
+    fireEvent.change(screen.getByLabelText('Nome da criança'), { target: { value: 'Pedro' } })
+    fireEvent.change(await screen.findByLabelText('Turma'), { target: { value: 'g1' } })
+    fireEvent.change(screen.getByLabelText('Dia'), { target: { value: 'aula-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar data' }))
+    expect(await screen.findByText('Pedro: experimental marcada.')).toBeInTheDocument()
+    expect(pedidos.find((p) => p.chave === 'POST /i-wa/experimental')?.corpo).toEqual({
+      compromissoId: 'aula-1',
+      criancaNome: 'Pedro',
+    })
+  })
+
+  it('ATD.2 pior caso: nome de perfil com 120 caracteres sem espaço, texto com tags HTML e interessado sem nome', async () => {
+    const nomeLongoSemEspaco = 'A'.repeat(120)
+    const nomeHtml = ['<', 'script>alert(1)<', '/script> Maria'].join('')
+    montar({
+      'GET ?situacao=abertos': lista(
+        {
+          id: 'i-longo',
+          etapa: 'novo',
+          responsavelNome: nomeLongoSemEspaco,
+          responsavelNomeAConfirmar: true,
+          telefone: '+5521988880002',
+          tipoRelacao: null,
+          criancaNome: null,
+          criancaIdade: null,
+          origem: 'WhatsApp',
+          proximaAcao: 'responder',
+          proximaAcaoEm: '2026-12-26',
+          experimental: null,
+          pessoaId: null,
+          criadoEm: '2026-12-26T15:00:00.000Z',
+        },
+        {
+          id: 'i-html',
+          etapa: 'novo',
+          responsavelNome: nomeHtml,
+          responsavelNomeAConfirmar: true,
+          telefone: '+5521988880003',
+          tipoRelacao: null,
+          criancaNome: null,
+          criancaIdade: null,
+          origem: 'WhatsApp',
+          proximaAcao: 'responder',
+          proximaAcaoEm: '2026-12-26',
+          experimental: null,
+          pessoaId: null,
+          criadoEm: '2026-12-26T15:01:00.000Z',
+        },
+        {
+          id: 'i-sem-nome',
+          etapa: 'novo',
+          responsavelNome: null,
+          responsavelNomeAConfirmar: false,
+          telefone: '+5521988880004',
+          tipoRelacao: null,
+          criancaNome: null,
+          criancaIdade: null,
+          origem: 'WhatsApp',
+          proximaAcao: 'responder',
+          proximaAcaoEm: '2026-12-26',
+          experimental: null,
+          pessoaId: null,
+          criadoEm: '2026-12-26T15:02:00.000Z',
+        },
+      ),
+    })
+
+    expect(await screen.findByText(nomeLongoSemEspaco)).toBeInTheDocument()
+    expect(screen.getByText(nomeHtml)).toBeInTheDocument()
+    expect(document.querySelector('script')).toBeNull()
+    expect(screen.getByText('Responsável sem nome', { exact: false })).toBeInTheDocument()
+    expect(screen.getAllByText('a confirmar')).toHaveLength(2)
   })
 })

@@ -31,10 +31,11 @@ export const ROTULOS_ETAPA_OPORTUNIDADE: Readonly<Record<EtapaOportunidade, stri
   perdido: 'Perdido',
 }
 
-export const PROXIMAS_ACOES_OPORTUNIDADE = ['marcar_experimental', 'perguntar_como_foi', 'remarcar'] as const
+export const PROXIMAS_ACOES_OPORTUNIDADE = ['responder', 'marcar_experimental', 'perguntar_como_foi', 'remarcar'] as const
 export type ProximaAcaoOportunidade = (typeof PROXIMAS_ACOES_OPORTUNIDADE)[number]
 
 export const ROTULOS_PROXIMA_ACAO: Readonly<Record<ProximaAcaoOportunidade, string>> = {
+  responder: 'Responder',
   marcar_experimental: 'Marcar experimental',
   perguntar_como_foi: 'Perguntar como foi',
   remarcar: 'Remarcar',
@@ -56,6 +57,7 @@ export interface InteressadoDto {
   id: string
   etapa: EtapaOportunidade
   responsavelNome: string | null
+  responsavelNomeAConfirmar: boolean
   telefone: string
   tipoRelacao: TipoRelacao | null
   criancaNome: string | null

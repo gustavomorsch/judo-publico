@@ -59,6 +59,7 @@ export const esquemaAtualizarInteressado = z
     telefone: esquemaTelefone,
     origem: esquemaOrigem,
     responsavelNome: esquemaResponsavelNome,
+    responsavelNomeAConfirmar: z.literal(false),
     tipoRelacao: z.enum(TIPOS_RELACAO, 'Escolha a relação.').nullable(),
     criancaNome: esquemaCriancaNome,
     criancaIdade: esquemaIdade,
@@ -67,7 +68,12 @@ export const esquemaAtualizarInteressado = z
   .strict()
   .refine((dados) => Object.keys(dados).length > 0, 'Informe o que mudou.')
 
-export const esquemaMarcarExperimental = z.object({ compromissoId: esquemaId }).strict()
+export const esquemaMarcarExperimental = z
+  .object({
+    compromissoId: esquemaId,
+    criancaNome: esquemaCriancaNome.optional(),
+  })
+  .strict()
 export const esquemaLigarCadastro = z.object({ pessoaId: esquemaId }).strict()
 export const esquemaListarInteressados = z.object({ situacao: z.enum(['abertos', 'encerrados']).default('abertos') })
 

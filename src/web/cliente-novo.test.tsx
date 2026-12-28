@@ -380,7 +380,7 @@ describe('TelaClienteNovo (/clientes/novo, PES.4)', () => {
 
   const OPORTUNIDADE_ID = '019a0000-0000-7000-8000-000000002999'
   const interessadoLucas = (mudancas: Record<string, unknown> = {}) => Response.json({
-    id: OPORTUNIDADE_ID, etapa: 'compareceu', responsavelNome: 'Marina Souza', telefone: '+5521988887777', tipoRelacao: 'mae',
+    id: OPORTUNIDADE_ID, etapa: 'compareceu', responsavelNome: 'Marina Souza', responsavelNomeAConfirmar: false, telefone: '+5521988887777', tipoRelacao: 'mae',
     criancaNome: 'Lucas', criancaIdade: 7, origem: 'Indicação', proximaAcao: null, proximaAcaoEm: null, pessoaId: null,
     criadoEm: '2026-12-26T12:00:00.000Z',
     experimental: { compromissoId: 'c1', grupoId: GRUPO_INFANTIL_ID, grupoNome: 'Infantil', dia: '2026-12-26', horaInicio: '18:00', semRegistro: false },

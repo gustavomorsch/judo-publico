@@ -268,6 +268,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'GET /api/interessados/:id': { bloco: 'pessoas', papelMinimo: 'dono' },
   'PATCH /api/interessados/:id': { bloco: 'pessoas', papelMinimo: 'dono' },
   'POST /api/interessados/:id/experimental': { bloco: 'pessoas', papelMinimo: 'dono' },
+  'POST /api/interessados/:id/respondido': { bloco: 'pessoas', papelMinimo: 'dono' },
   'POST /api/interessados/:id/pergunta-feita': { bloco: 'pessoas', papelMinimo: 'dono' },
   'POST /api/interessados/:id/perder': { bloco: 'pessoas', papelMinimo: 'dono' },
   'POST /api/interessados/:id/usar-cadastro': { bloco: 'pessoas', papelMinimo: 'dono' },

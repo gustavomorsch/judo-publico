@@ -1,6 +1,7 @@
 import { EXECUTORES_DOCUMENTOS, ROTINAS_DOCUMENTOS } from '../blocos/documentos/index.ts'
 // Registro central de rotinas agendadas por bloco (AGD.4), fora de src/blocos/ para evitar ciclos.
 import { EXECUTORES_AGENDA, ROTINAS_AGENDA } from '../blocos/agenda/index.ts'
+import { EXECUTORES_ATENDIMENTO } from '../blocos/atendimento/index.ts'
 import { criarExecutoresReceitas, ROTINAS_AUTOMACOES } from '../blocos/automacoes/index.ts'
 import { EXECUTORES_DINHEIRO, ROTINAS_DINHEIRO } from '../blocos/dinheiro/index.ts'
 import {
@@ -32,6 +33,7 @@ export const EXECUTORES_PRODUCAO: Readonly<Record<string, ExecutorTarefa>> = {
   ...EXECUTORES_RETENCAO,
   ...EXECUTORES_REPUTACAO,
   ...EXECUTORES_DOCUMENTOS,
+  ...EXECUTORES_ATENDIMENTO,
   ...EXECUTORES_VENDAS,
   ...criarExecutoresReceitas(RECEITAS_PRODUCAO),
 }

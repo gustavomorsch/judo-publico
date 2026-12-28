@@ -1,0 +1,4 @@
+ALTER TABLE "oportunidades" DROP CONSTRAINT "oportunidades_proxima_acao_valida";--> statement-breakpoint
+ALTER TABLE "oportunidades" ADD COLUMN "responsavel_nome_a_confirmar" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "oportunidades" ADD CONSTRAINT "oportunidades_responsavel_nome_a_confirmar_coerente" CHECK (not "oportunidades"."responsavel_nome_a_confirmar" or "oportunidades"."responsavel_nome" is not null);--> statement-breakpoint
+ALTER TABLE "oportunidades" ADD CONSTRAINT "oportunidades_proxima_acao_valida" CHECK ("oportunidades"."proxima_acao" is null or "oportunidades"."proxima_acao" in ('responder', 'marcar_experimental', 'perguntar_como_foi', 'remarcar'));

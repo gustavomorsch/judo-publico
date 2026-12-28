@@ -7,9 +7,11 @@ import type {
 } from '../../lib/atendimento.ts'
 import type { FuncaoTradutorTermos } from '../../lib/dicionario.ts'
 import { telefoneWhatsappCanonico } from '../../lib/telefone.ts'
+import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import {
   criarTradutorDoEspaco,
+  enfileirarTarefaNoBanco,
   espacos,
   papelAtendeMinimo,
   registrarEvento,
@@ -22,8 +24,16 @@ import {
   type CandidatoReconhecimentoTelefone,
   type DependenteDoResponsavelBanco,
 } from '../pessoas/index.ts'
+import {
+  garantirInteressadoWhatsappNoBanco,
+  marcarInteressadoRespondidoWhatsappNoBanco,
+} from '../vendas/index.ts'
 import { contatosRecebidos } from './esquema.ts'
 import { TIPOS_EVENTO_ATENDIMENTO } from './eventos.ts'
+import {
+  TIPO_TAREFA_GARANTIR_INTERESSADO_WHATSAPP,
+  TIPO_TAREFA_MARCAR_INTERESSADO_RESPONDIDO_WHATSAPP,
+} from './rotinas.ts'
 import type { FiltrosListarContatosRecebidos } from './validacao.ts'
 
 export const JANELA_MESMO_CONTATO_MS = 4 * 60 * 60 * 1000
@@ -143,10 +153,70 @@ function calcularSituacao(
 export interface EntradaMensagemRecebidaAtendimento {
   tx: TransacaoNodePg
   espacoId: string
+  avisoId?: string
   telefone: string
   enviadaEm: Date | null
   recebidaEm: Date
   tipo?: string
+  // Nome do perfil do WhatsApp (ATD.2): repassado apenas ao funil quando o contato é desconhecido.
+  // Nunca vai para contatos_recebidos, eventos, logs ou mensagens de erro.
+  nomePerfil?: string | null
+}
+
+// Isola a chamada ao bloco vendas em savepoint: falha no funil não desfaz contato nem janela 24h,
+// fica registrada só com IDs para a operação e é repetida numa tarefa própria sem duplicar.
+async function garantirInteressadoIsolado(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  dados: {
+    contatoId: string
+    avisoId?: string
+    telefoneCanonico: string
+    nomePerfil?: string | null
+    escritaEm: Date
+    recebidaEm: Date
+  },
+): Promise<{ pendente: boolean }> {
+  await tx.execute(sql`savepoint atd2_garantir_interessado`)
+  try {
+    await garantirInteressadoWhatsappNoBanco(tx, espacoId, {
+      telefone: dados.telefoneCanonico,
+      nomePerfil: dados.nomePerfil ?? null,
+      escritaEm: dados.escritaEm,
+      recebidaEm: dados.recebidaEm,
+    })
+    await tx.execute(sql`release savepoint atd2_garantir_interessado`)
+    return { pendente: false }
+  } catch (erro) {
+    await tx.execute(sql`rollback to savepoint atd2_garantir_interessado`)
+    await tx.execute(sql`release savepoint atd2_garantir_interessado`)
+    console.error(
+      JSON.stringify({
+        rota: 'atendimento.interessado_whatsapp',
+        codigo: extrairCodigoErroBanco(erro),
+        espacoId,
+        contatoId: dados.contatoId,
+        ...(dados.avisoId ? { avisoId: dados.avisoId } : {}),
+      }),
+    )
+    await enfileirarTarefaNoBanco(
+      tx,
+      espacoId,
+      {
+        tipo: TIPO_TAREFA_GARANTIR_INTERESSADO_WHATSAPP,
+        chaveIdempotencia: `atendimento:interessado:${dados.contatoId}:${dados.escritaEm.getTime()}`,
+        dados: {
+          contatoId: dados.contatoId,
+          escritaEm: dados.escritaEm.toISOString(),
+          recebidaEm: dados.recebidaEm.toISOString(),
+          ...(dados.avisoId ? { avisoId: dados.avisoId } : {}),
+        },
+        proximaTentativaEm: dados.recebidaEm,
+      },
+      dados.recebidaEm,
+    )
+    return { pendente: true }
+  }
 }
 
 // Registra um contato recebido pelo WhatsApp dentro da transação de app_sistema (ATD.1).
@@ -154,7 +224,7 @@ export interface EntradaMensagemRecebidaAtendimento {
 // limitada à hora da chegada; quando a hora vem zero ou inválida, usa a hora da chegada.
 export async function registrarMensagemRecebidaWhatsapp(
   entrada: EntradaMensagemRecebidaAtendimento,
-): Promise<{ contatoId: string; criado: boolean } | null> {
+): Promise<{ contatoId: string; criado: boolean; interessadoPendente?: boolean } | null> {
   const { tx, espacoId, recebidaEm, tipo } = entrada
   if (Number.isNaN(recebidaEm.getTime())) return null
   if (tipo && TIPOS_NAO_CONVERSA.has(tipo)) return null
@@ -179,6 +249,7 @@ export async function registrarMensagemRecebidaWhatsapp(
   const [existente] = await tx
     .select({
       id: contatosRecebidos.id,
+      tipoReconhecido: contatosRecebidos.tipoReconhecido,
       recebidoEm: contatosRecebidos.recebidoEm,
       ultimaMensagemEm: contatosRecebidos.ultimaMensagemEm,
       respondidoHumanoEm: contatosRecebidos.respondidoHumanoEm,
@@ -220,7 +291,19 @@ export async function registrarMensagemRecebidaWhatsapp(
         })
         .where(and(eq(contatosRecebidos.espacoId, espacoId), eq(contatosRecebidos.id, existente.id)))
     }
-    return { contatoId: existente.id, criado: false }
+    let interessadoPendente = false
+    if (existente.tipoReconhecido === 'desconhecido') {
+      const res = await garantirInteressadoIsolado(tx, espacoId, {
+        contatoId: existente.id,
+        avisoId: entrada.avisoId,
+        telefoneCanonico,
+        nomePerfil: entrada.nomePerfil ?? null,
+        escritaEm: enviadaEm,
+        recebidaEm,
+      })
+      interessadoPendente = res.pendente
+    }
+    return { contatoId: existente.id, criado: false, interessadoPendente }
   }
 
   const candidatos = await reconhecerPessoasPorTelefoneSistemaNoBanco(tx, telefoneCanonico, recebidaEm)
@@ -251,12 +334,26 @@ export async function registrarMensagemRecebidaWhatsapp(
     dados: { canal: 'whatsapp', tipoReconhecido, situacao: 'pendente' },
   })
 
-  return { contatoId: inserido!.id, criado: true }
+  let interessadoPendente = false
+  if (tipoReconhecido === 'desconhecido') {
+    const res = await garantirInteressadoIsolado(tx, espacoId, {
+      contatoId: inserido!.id,
+      avisoId: entrada.avisoId,
+      telefoneCanonico,
+      nomePerfil: entrada.nomePerfil ?? null,
+      escritaEm: enviadaEm,
+      recebidaEm,
+    })
+    interessadoPendente = res.pendente
+  }
+
+  return { contatoId: inserido!.id, criado: true, interessadoPendente }
 }
 
 export interface EntradaEcoRespostaAtendimento {
   tx: TransacaoNodePg
   espacoId: string
+  avisoId?: string
   telefone: string
   enviadaEm: Date | null
   recebidaEm: Date
@@ -343,6 +440,60 @@ export async function registrarEcoRespostaWhatsapp(
 
   for (const linha of corrigidosAtrasados) {
     contatosAtualizados.push(linha.id)
+  }
+
+  // Tira a próxima ação "responder" de interessados novos no funil quando o dono responde pelo celular (ATD.2).
+  // Isolado em savepoint para nunca desfazer o "respondido" do contato em caso de falha no bloco vendas.
+  await tx.execute(sql`savepoint atd2_eco_interessado`)
+  try {
+    await marcarInteressadoRespondidoWhatsappNoBanco(tx, telefoneCanonico, momentoResposta)
+    await tx.execute(sql`release savepoint atd2_eco_interessado`)
+  } catch (erro) {
+    await tx.execute(sql`rollback to savepoint atd2_eco_interessado`)
+    await tx.execute(sql`release savepoint atd2_eco_interessado`)
+    let contatoIdRef = contatosAtualizados[0]
+    if (!contatoIdRef) {
+      const [recente] = await tx
+        .select({ id: contatosRecebidos.id })
+        .from(contatosRecebidos)
+        .where(
+          and(
+            eq(contatosRecebidos.espacoId, espacoId),
+            eq(contatosRecebidos.canal, 'whatsapp'),
+            eq(contatosRecebidos.telefone, telefoneCanonico),
+          ),
+        )
+        .orderBy(desc(contatosRecebidos.ultimaMensagemEm), desc(contatosRecebidos.id))
+        .limit(1)
+      contatoIdRef = recente?.id
+    }
+    console.error(
+      JSON.stringify({
+        rota: 'atendimento.eco_interessado_whatsapp',
+        codigo: extrairCodigoErroBanco(erro),
+        espacoId,
+        contatosIds: contatosAtualizados,
+        ...(entrada.avisoId ? { avisoId: entrada.avisoId } : {}),
+      }),
+    )
+    const referencia = contatoIdRef ?? entrada.avisoId
+    if (referencia) {
+      await enfileirarTarefaNoBanco(
+        tx,
+        espacoId,
+        {
+          tipo: TIPO_TAREFA_MARCAR_INTERESSADO_RESPONDIDO_WHATSAPP,
+          chaveIdempotencia: `atendimento:eco_interessado:${referencia}:${momentoResposta.getTime()}`,
+          dados: {
+            ...(contatoIdRef ? { contatoId: contatoIdRef } : {}),
+            ...(entrada.avisoId ? { avisoId: entrada.avisoId } : {}),
+            momentoResposta: momentoResposta.toISOString(),
+          },
+          proximaTentativaEm: recebidaEm,
+        },
+        recebidaEm,
+      )
+    }
   }
 
   return { contatosAtualizados }

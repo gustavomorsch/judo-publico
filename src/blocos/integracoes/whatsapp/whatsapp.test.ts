@@ -23,7 +23,10 @@ import {
   conexoes,
   decifrarCredencialConexao,
   gerarChaveCifraConexaoBase64,
+  LIMITE_NOME_PERFIL_WHATSAPP,
   resumirIdentificadorMeta,
+  sanitizarNomePerfilWhatsapp,
+  separarAvisosWhatsapp,
   TIPO_TAREFA_MENSAGEM_TESTE,
 } from '../index.ts'
 
@@ -653,7 +656,7 @@ describe('webhook da Meta (COM.3)', () => {
     }
   })
 
-  it('grava só quem falou e quando: nenhum conteúdo de conversa nem nome de perfil chega ao banco', async () => {
+  it('grava só quem falou e quando: conteúdo de conversa não entra e nome de perfil não fica em avisos, tarefas nem eventos', async () => {
     await gravarConexao(DEMO_IDS.espacoA, NUMERO_A)
     const segredo = 'CONTEUDO-PARTICULAR'
     const conteudos: Record<string, unknown> = {
@@ -810,5 +813,79 @@ describe('webhook da Meta (COM.3)', () => {
 
     // O eco não abre nem altera janelas de 24 horas.
     expect(await banco.db.select().from(janelasWhatsapp)).toEqual(janelasAntes)
+  })
+
+  it('ATD.2: sanitiza nome de perfil na separação, anexa só em mensagens de conversa e descarta em status, eco e reações', async () => {
+    expect(sanitizarNomePerfilWhatsapp(null)).toBeNull()
+    expect(sanitizarNomePerfilWhatsapp('   \u0000\u0007\n\t\u200B\u202E  ')).toBeNull()
+    expect(sanitizarNomePerfilWhatsapp('\u3164')).toBeNull()
+    expect(sanitizarNomePerfilWhatsapp('\u2800')).toBeNull()
+    expect(sanitizarNomePerfilWhatsapp(' \u3164\u2800\u00A0\u3000 ')).toBeNull()
+    expect(sanitizarNomePerfilWhatsapp('Maria\u3164Silva')).toBe('Maria Silva')
+    expect(sanitizarNomePerfilWhatsapp('  Ana\u0000\n\tSilva \u202E 🥋  ')).toBe('Ana Silva 🥋')
+    expect(sanitizarNomePerfilWhatsapp('A'.repeat(200))).toHaveLength(LIMITE_NOME_PERFIL_WHATSAPP)
+    expect(sanitizarNomePerfilWhatsapp('Maria\ud800Teste')).toBe('MariaTeste')
+
+    const separados = await separarAvisosWhatsapp({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            mudanca(NUMERO_A, {
+              contacts: [{ wa_id: '551100000077', profile: { name: '  Carla\n\u0000Perfil  ' } }],
+              messages: [
+                { id: 'wamid.conv', from: '551100000077', timestamp: '1700000000', type: 'text', text: { body: 'Oi' } },
+                { id: 'wamid.react', from: '551100000077', timestamp: '1700000001', type: 'reaction' },
+                { id: 'wamid.sys', from: '551100000077', timestamp: '1700000002', type: 'system' },
+                { id: 'wamid.sem-from', timestamp: '1700000003', type: 'text' },
+              ],
+              statuses: [situacao('wamid.st', 'delivered')],
+            }),
+            {
+              field: 'smb_message_echoes',
+              value: {
+                metadata: { phone_number_id: NUMERO_A },
+                contacts: [{ wa_id: CELULAR, profile: { name: 'Nao Deve Entrar' } }],
+                message_echoes: [{ id: 'wamid.eco', to: CELULAR, timestamp: '1700000004', type: 'text' }],
+              },
+            },
+          ],
+        },
+      ],
+    })
+    expect(separados).not.toBeNull()
+    const valores = separados!.avisos.map(
+      (a) => (a.corpo as { entry: Array<{ changes: Array<{ field: string; value: Record<string, unknown> }> }> }).entry[0]!.changes[0]!,
+    )
+    const msgConv = valores.find((v) => v.field === 'messages' && Array.isArray(v.value.messages) && (v.value.messages[0] as { id: string }).id === 'wamid.conv')
+    expect(msgConv?.value.contacts).toEqual([{ wa_id: '551100000077', profile: { name: 'Carla Perfil' } }])
+
+    for (const outro of valores.filter((v) => v !== msgConv)) {
+      expect(outro.value.contacts).toBeUndefined()
+    }
+  })
+
+  it('ATD.2 revisão: contacts fora do formato (null, objeto ou texto) não descarta a mensagem', async () => {
+    await gravarConexao(DEMO_IDS.espacoA, NUMERO_A)
+    const formatosInvalidos: unknown[] = [null, { wa_id: CELULAR }, 'texto-invalido']
+    for (const [indice, valorInvalido] of formatosInvalidos.entries()) {
+      const resp = await receberAviso([
+        mudanca(NUMERO_A, {
+          contacts: valorInvalido,
+          messages: [
+            {
+              id: `wamid.contacts-invalido.${indice}`,
+              from: CELULAR,
+              timestamp: String(1766750000 + indice),
+              type: 'text',
+              text: { body: 'Oi' },
+            },
+          ],
+        }),
+      ])
+      expect(resp.status).toBe(200)
+    }
+    const avisos = await lerAvisosWhatsapp()
+    expect(avisos).toHaveLength(3)
   })
 })
