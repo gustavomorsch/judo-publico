@@ -1128,6 +1128,20 @@
       "when": 1798463620341,
       "tag": "0160_rls_interessado_whatsapp_atd2",
       "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1798487848992,
+      "tag": "0161_nao_interessado_atd8",
+      "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1798487859558,
+      "tag": "0162_rls_nao_interessado_atd8",
+      "breakpoints": true
     }
   ]
 }

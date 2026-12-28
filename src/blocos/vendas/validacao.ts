@@ -75,7 +75,9 @@ export const esquemaMarcarExperimental = z
   })
   .strict()
 export const esquemaLigarCadastro = z.object({ pessoaId: esquemaId }).strict()
-export const esquemaListarInteressados = z.object({ situacao: z.enum(['abertos', 'encerrados']).default('abertos') })
+export const esquemaListarInteressados = z.object({
+  situacao: z.enum(['abertos', 'encerrados', 'nao_interessados']).default('abertos'),
+})
 
 export type EntradaCriarInteressado = z.input<typeof esquemaCriarInteressado>
 export type DadosAtualizarInteressado = z.output<typeof esquemaAtualizarInteressado>

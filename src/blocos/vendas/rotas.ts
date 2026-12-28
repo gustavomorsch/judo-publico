@@ -13,9 +13,11 @@ import {
   listarAulasParaExperimental,
   listarInteressados,
   marcarExperimental,
+  marcarNaoInteressado,
   obterInteressado,
   perderInteressado,
   usarCadastroExistente,
+  voltarInteressado,
   type ExecutorTransacaoVendas,
   type ResultadoServicoVendas,
 } from './servico.ts'
@@ -136,6 +138,16 @@ export function criarRotasVendas(dependencias: DependenciasRotasVendas) {
   rotas.post('/:id/perder', exigirPapel('dono'), (c) =>
     responder(c, '/api/interessados/:id/perder', 200, (executar, contexto, agora) =>
       perderInteressado(executar, contexto, c.req.param('id'), agora),
+    ),
+  )
+  rotas.post('/:id/nao-interessado', exigirPapel('dono'), (c) =>
+    responder(c, '/api/interessados/:id/nao-interessado', 200, (executar, contexto, agora) =>
+      marcarNaoInteressado(executar, contexto, c.req.param('id'), agora),
+    ),
+  )
+  rotas.post('/:id/voltar', exigirPapel('dono'), (c) =>
+    responder(c, '/api/interessados/:id/voltar', 200, (executar, contexto, agora) =>
+      voltarInteressado(executar, contexto, c.req.param('id'), agora),
     ),
   )
   rotas.post('/:id/usar-cadastro', exigirPapel('dono'), zValidator('json', esquemaLigarCadastro, respostaValidacao), (c) =>

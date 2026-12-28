@@ -46,11 +46,14 @@ import {
   ligarOportunidadeAoCadastroNaTransacao,
   listarInteressados,
   marcarExperimental,
+  marcarNaoInteressado,
   obterInteressado,
   oportunidades,
   perderInteressado,
   ROTINAS_VENDAS,
+  TIPOS_EVENTO_VENDAS,
   usarCadastroExistente,
+  voltarInteressado,
   type EntradaCriarInteressado,
 } from './index.ts'
 
@@ -655,6 +658,7 @@ describe('interessado: rotas (VND.1)', () => {
     for (const [caminho, opcoes] of [
       ['/', {}], ['/', json(entrada())], ['/datas', {}], [`/${id}`, {}], [`/${id}`, json({ origem: 'Site' }, 'PATCH')],
       [`/${id}/experimental`, json({ compromissoId: id })], [`/${id}/pergunta-feita`, json({})], [`/${id}/perder`, json({})],
+      [`/${id}/nao-interessado`, json({})], [`/${id}/voltar`, json({})],
       [`/${id}/usar-cadastro`, json({ pessoaId: id })], [`/${id}/apagar`, json({})],
     ] as const) {
       expect((await app.request(caminho, opcoes as RequestInit)).status, caminho).toBe(403)
@@ -686,5 +690,292 @@ describe('interessado: rotas (VND.1)', () => {
     expect((await app.request('/', json(entrada()))).status).toBe(500)
     expect(String(log.mock.calls[0]?.[0])).not.toMatch(/Marina|\+55/)
     log.mockRestore()
+  })
+})
+
+describe('interessado: não é interessado (ATD.8)', () => {
+  async function criarWhatsappSemCrianca(telefone: string, extras: Partial<typeof oportunidades.$inferInsert> = {}) {
+    const id = uuidv7()
+    await banco.db.insert(oportunidades).values({
+      id,
+      espacoId: donoA.espacoId,
+      etapa: 'novo',
+      responsavelNome: 'Contato Perfil',
+      responsavelNomeAConfirmar: true,
+      telefone,
+      tipoRelacao: 'outro',
+      criancaNome: null,
+      criancaIdade: 6,
+      origem: 'WhatsApp',
+      proximaAcao: 'responder',
+      proximaAcaoEm: hoje,
+      ...extras,
+    })
+    return id
+  }
+
+  it('CHECK do banco recusa nao_interessado_em fora de perdido ou com responsavel_nome preenchido', async () => {
+    const tel1 = entrada().telefone
+    expect(
+      await codigoDoErro(() =>
+        banco.db.insert(oportunidades).values({
+          id: uuidv7(),
+          espacoId: donoA.espacoId,
+          etapa: 'novo',
+          telefone: tel1,
+          origem: 'WhatsApp',
+          naoInteressadoEm: new Date(),
+        }),
+      ),
+    ).toBe('23514')
+
+    const tel2 = entrada().telefone
+    expect(
+      await codigoDoErro(() =>
+        banco.db.insert(oportunidades).values({
+          id: uuidv7(),
+          espacoId: donoA.espacoId,
+          etapa: 'perdido',
+          responsavelNome: 'Nome Proibido',
+          telefone: tel2,
+          origem: 'WhatsApp',
+          naoInteressadoEm: new Date(),
+        }),
+      ),
+    ).toBe('23514')
+  })
+
+  it('marca só WhatsApp novo sem nome da criança, limpa dados pessoais, bloqueia edições e limpa marca ao ligar cadastro', async () => {
+    // 1. Fora das regras -> 409 com mensagem clara.
+    const manualIndicacao = await novo({ origem: 'Indicação', criancaNome: null, criancaIdade: null })
+    const resOrigem = await marcarNaoInteressado(executar, donoA, manualIndicacao.id)
+    expect(resOrigem).toMatchObject({ ok: false, status: 409, code: 'CONFLICT' })
+
+    const waComCrianca = await novo({ origem: 'WhatsApp', criancaNome: 'Pedro', criancaIdade: 8 })
+    const resCrianca = await marcarNaoInteressado(executar, donoA, waComCrianca.id)
+    expect(resCrianca).toMatchObject({ ok: false, status: 409, code: 'CONFLICT' })
+
+    const waPerdidoComum = await criarWhatsappSemCrianca(entrada().telefone, { etapa: 'perdido', proximaAcao: null, proximaAcaoEm: null })
+    const resEtapa = await marcarNaoInteressado(executar, donoA, waPerdidoComum)
+    expect(resEtapa).toMatchObject({ ok: false, status: 409, code: 'CONFLICT' })
+
+    // 2. Dentro das regras: marca, limpa campos e registra evento próprio só com IDs.
+    const tel = entrada().telefone
+    const id = await criarWhatsappSemCrianca(tel)
+    const momentoMarca = new Date('2026-12-28T15:00:00.000Z')
+    const marcado = dadosDe(await marcarNaoInteressado(executar, donoA, id, momentoMarca))
+    expect(marcado).toMatchObject({
+      id,
+      etapa: 'perdido',
+      responsavelNome: null,
+      responsavelNomeAConfirmar: false,
+      tipoRelacao: null,
+      criancaNome: null,
+      criancaIdade: null,
+      proximaAcao: null,
+      proximaAcaoEm: null,
+      telefone: tel,
+      origem: 'WhatsApp',
+      naoInteressadoEm: '2026-12-28T15:00:00.000Z',
+    })
+
+    // Pedido repetido não dá erro nem grava segundo evento.
+    const repetido = dadosDe(await marcarNaoInteressado(executar, donoA, id, new Date('2026-12-28T15:05:00.000Z')))
+    expect(repetido.naoInteressadoEm).toBe('2026-12-28T15:00:00.000Z')
+    const eventosMarca = await banco.db
+      .select()
+      .from(eventos)
+      .where(and(eq(eventos.espacoId, donoA.espacoId), eq(eventos.alvoId, id)))
+    expect(eventosMarca.map((e) => e.tipo)).toEqual([TIPOS_EVENTO_VENDAS.naoInteressado])
+    expect(eventosMarca[0]!.dados).toEqual({})
+
+    // 3. Enquanto marcado: editar, marcar experimental e perder devolvem 409 pedindo para voltar à lista antes.
+    const aulaId = await novaAula(2)
+    expect(await atualizarInteressado(executar, donoA, id, { origem: 'Instagram' })).toMatchObject({
+      ok: false,
+      status: 409,
+      code: 'CONFLICT',
+    })
+    expect(await marcarExperimental(executar, donoA, id, aulaId, new Date(), { criancaNome: 'Bia' })).toMatchObject({
+      ok: false,
+      status: 409,
+      code: 'CONFLICT',
+    })
+    expect(await perderInteressado(executar, donoA, id)).toMatchObject({
+      ok: false,
+      status: 409,
+      code: 'CONFLICT',
+    })
+
+    // 4. Fica fora de abertos e encerrados (listas e contagens), e aparece em nao_interessados.
+    const abertos = dadosDe(await listarInteressados(executar, donoA, 'abertos'))
+    const encerrados = dadosDe(await listarInteressados(executar, donoA, 'encerrados'))
+    const descartados = dadosDe(await listarInteressados(executar, donoA, 'nao_interessados'))
+    expect(abertos.itens.some((i) => i.id === id)).toBe(false)
+    expect(encerrados.itens.some((i) => i.id === id)).toBe(false)
+    expect(descartados.itens.some((i) => i.id === id)).toBe(true)
+    expect(descartados.contagens.naoInteressados).toBeGreaterThanOrEqual(1)
+
+    // 5. Se for ligado a um cadastro ativo (usarCadastroExistente), a marca é limpa na mesma gravação.
+    const alunoAtivoId = uuidv7()
+    await banco.db.execute(sql`
+      insert into public.pessoas (id, espaco_id, nome)
+      values (${alunoAtivoId}::uuid, ${donoA.espacoId}::uuid, 'Aluno Ativo ATD8')
+    `)
+    await banco.db.insert(vinculos).values({
+      id: uuidv7(),
+      espacoId: donoA.espacoId,
+      pessoaId: alunoAtivoId,
+      grupoId: DEMO_IDS.grupoA,
+      localId: DEMO_IDS.localColegioX,
+      inicioEm: hoje,
+    })
+    const matriculado = dadosDe(await usarCadastroExistente(executar, donoA, id, alunoAtivoId))
+    expect(matriculado).toMatchObject({
+      id,
+      etapa: 'matriculado',
+      pessoaId: alunoAtivoId,
+      naoInteressadoEm: null,
+    })
+  })
+
+  it('voltar recusa 409 se já houver outro aberto com o mesmo telefone (com ou sem nono dígito) e pega trava 4101 antes da linha', async () => {
+    const comNove = entrada().telefone
+    const semNove = comNove.replace(/^(\+55\d{2})9/, '$1')
+    const idMarcado = await criarWhatsappSemCrianca(comNove)
+
+    // Envolve a transação para registrar a ordem real entre a trava advisory (semente 4101)
+    // e o SELECT ... FOR NO KEY UPDATE na linha de oportunidades.
+    const rastrearOrdemTravas = (
+      tx: TransacaoNodePg,
+      chaveAlvo: { classid: string; objid: string },
+    ) => {
+      const eventosTrava: string[] = []
+      const consultarLockAdvisoryAtivo = async () => {
+        const locks = await tx.execute<{ classid: string; objid: string }>(sql`
+          select classid::bigint::text as classid, objid::bigint::text as objid
+          from pg_catalog.pg_locks
+          where locktype = 'advisory'
+        `)
+        return locks.rows.some((l) => l.classid === chaveAlvo.classid && l.objid === chaveAlvo.objid)
+      }
+      const proxy = new Proxy(tx, {
+        get(alvo, prop, receptor) {
+          if (prop === 'execute') {
+            return async (consulta: Parameters<TransacaoNodePg['execute']>[0]) => {
+              const tinhaAntes = await consultarLockAdvisoryAtivo()
+              const res = await alvo.execute(consulta)
+              const temDepois = await consultarLockAdvisoryAtivo()
+              if (!tinhaAntes && temDepois) eventosTrava.push('advisory_4101')
+              return res
+            }
+          }
+          if (prop === 'select') {
+            return (...args: Parameters<TransacaoNodePg['select']>) => {
+              const builder = alvo.select(...args)
+              const envolverFor = <T extends object>(obj: T): T =>
+                new Proxy(obj, {
+                  get(bAlvo, bProp, bRec) {
+                    const valor = Reflect.get(bAlvo, bProp, bRec)
+                    if (typeof valor !== 'function') return valor
+                    if (bProp === 'for') {
+                      return (...forArgs: unknown[]) => {
+                        const modo = String(forArgs[0] ?? '')
+                        if (modo === 'no key update') {
+                          eventosTrava.push('linha_for_no_key_update')
+                        }
+                        return (valor as (...a: unknown[]) => unknown).apply(bAlvo, forArgs)
+                      }
+                    }
+                    return (...mArgs: unknown[]) => {
+                      const prox = (valor as (...a: unknown[]) => unknown).apply(bAlvo, mArgs)
+                      return prox && typeof prox === 'object' ? envolverFor(prox) : prox
+                    }
+                  },
+                })
+              return envolverFor(builder)
+            }
+          }
+          const valor = Reflect.get(alvo, prop, receptor)
+          return typeof valor === 'function' ? valor.bind(alvo) : valor
+        },
+      })
+      return { proxy, eventosTrava, consultarLockAdvisoryAtivo }
+    }
+
+    const chaveHash = await banco.db.execute<{ classid: string; objid: string }>(sql`
+      select (((h >> 32) & x'ffffffff'::bigint)::text) as classid,
+             ((h & x'ffffffff'::bigint)::text) as objid
+      from (select pg_catalog.hashtextextended(${`${donoA.espacoId}:${comNove}`}, 4101) as h) q
+    `)
+    const chaveEsperada = chaveHash.rows[0]!
+
+    // Verifica que marcarNaoInteressado adquire pg_advisory_xact_lock(..., 4101) ANTES do FOR NO KEY UPDATE na linha.
+    let ordemNaMarca: string[] = []
+    let lockAtivoNoFimDaMarca = false
+    const resultadoMarca = await marcarNaoInteressado(
+      (ctx, fn) =>
+        executar(ctx, async (tx) => {
+          const { proxy, eventosTrava, consultarLockAdvisoryAtivo } = rastrearOrdemTravas(tx, chaveEsperada)
+          const r = await fn(proxy)
+          ordemNaMarca = eventosTrava
+          lockAtivoNoFimDaMarca = await consultarLockAdvisoryAtivo()
+          return r
+        }),
+      donoA,
+      idMarcado,
+    )
+    expect(resultadoMarca.ok).toBe(true)
+    expect(lockAtivoNoFimDaMarca).toBe(true)
+    expect(ordemNaMarca).toEqual(['advisory_4101', 'linha_for_no_key_update'])
+
+    // Outro interessado aberto com o mesmo número SEM o nono dígito impede voltar (409).
+    const outroAberto = await novo({ telefone: semNove, criancaNome: 'Outro Filho' })
+    const resConflito = await voltarInteressado(executar, donoA, idMarcado)
+    expect(resConflito).toMatchObject({ ok: false, status: 409, code: 'CONFLICT' })
+
+    // Ao encerrar o outro aberto, voltar funciona, adquire a trava 4101 ANTES do FOR NO KEY UPDATE e não duplica evento ao repetir.
+    expect((await perderInteressado(executar, donoA, outroAberto.id)).ok).toBe(true)
+    let ordemNoVoltar: string[] = []
+    let lockAtivoNoFimDoVoltar = false
+    const voltado = dadosDe(
+      await voltarInteressado(
+        (ctx, fn) =>
+          executar(ctx, async (tx) => {
+            const { proxy, eventosTrava, consultarLockAdvisoryAtivo } = rastrearOrdemTravas(tx, chaveEsperada)
+            const r = await fn(proxy)
+            ordemNoVoltar = eventosTrava
+            lockAtivoNoFimDoVoltar = await consultarLockAdvisoryAtivo()
+            return r
+          }),
+        donoA,
+        idMarcado,
+      ),
+    )
+    expect(lockAtivoNoFimDoVoltar).toBe(true)
+    expect(ordemNoVoltar).toEqual(['advisory_4101', 'linha_for_no_key_update'])
+    expect(voltado).toMatchObject({
+      id: idMarcado,
+      etapa: 'novo',
+      naoInteressadoEm: null,
+      proximaAcao: 'responder',
+      proximaAcaoEm: hoje,
+    })
+
+    // Repetir voltar não grava segundo evento nem dá erro.
+    const repetido = dadosDe(await voltarInteressado(executar, donoA, idMarcado))
+    expect(repetido.etapa).toBe('novo')
+    const eventosVoltar = await banco.db
+      .select()
+      .from(eventos)
+      .where(
+        and(
+          eq(eventos.espacoId, donoA.espacoId),
+          eq(eventos.alvoId, idMarcado),
+          eq(eventos.tipo, TIPOS_EVENTO_VENDAS.naoInteressadoDesfeito),
+        ),
+      )
+    expect(eventosVoltar).toHaveLength(1)
+    expect(eventosVoltar[0]!.dados).toEqual({})
   })
 })

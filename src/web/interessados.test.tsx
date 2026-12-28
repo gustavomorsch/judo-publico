@@ -33,6 +33,7 @@ const LUCAS: InteressadoDto = {
   proximaAcaoEm: null,
   experimental: { compromissoId: 'aula-1', grupoId: 'g1', grupoNome: 'Infantil 6 a 9', dia: '2026-12-31', horaInicio: '18:00', semRegistro: false },
   pessoaId: null,
+  naoInteressadoEm: null,
   criadoEm: '2026-12-26T12:00:00.000Z',
 }
 
@@ -46,7 +47,13 @@ function montar(respostas: Record<string, Resposta>, espaco = ESPACO) {
     const resposta = respostas[chave]
     if (resposta) return resposta(corpo)
     if (chave === 'GET /datas') return Response.json(AULAS)
-    return Response.json({ hojeLocal: '2026-12-26', itens: [], temMais: false })
+    return Response.json({
+      hojeLocal: '2026-12-26',
+      fuso: 'America/Sao_Paulo',
+      itens: [],
+      temMais: false,
+      contagens: { abertos: 0, encerrados: 0, naoInteressados: 0 },
+    })
   })
   const raiz = createRootRoute()
   const rota = (path: string, component: () => React.ReactNode) => createRoute({ getParentRoute: () => raiz, path, component })
@@ -66,7 +73,16 @@ function montar(respostas: Record<string, Resposta>, espaco = ESPACO) {
   )
   return pedidos
 }
-const lista = (...itens: InteressadoDto[]) => () => Response.json({ hojeLocal: '2026-12-26', itens, temMais: false })
+const lista = (
+  ...itens: InteressadoDto[]
+) => () =>
+  Response.json({
+    hojeLocal: '2026-12-26',
+    fuso: 'America/Sao_Paulo',
+    itens,
+    temMais: false,
+    contagens: { abertos: itens.length, encerrados: 0, naoInteressados: 0 },
+  })
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -184,6 +200,7 @@ describe('TelaInteressados (VND.1)', () => {
       proximaAcaoEm: '2026-12-26',
       experimental: null,
       pessoaId: null,
+      naoInteressadoEm: null,
       criadoEm: '2026-12-26T15:00:00.000Z',
     }
     const pedidos = montar({
@@ -257,6 +274,7 @@ describe('TelaInteressados (VND.1)', () => {
           proximaAcaoEm: '2026-12-26',
           experimental: null,
           pessoaId: null,
+          naoInteressadoEm: null,
           criadoEm: '2026-12-26T15:00:00.000Z',
         },
         {
@@ -273,6 +291,7 @@ describe('TelaInteressados (VND.1)', () => {
           proximaAcaoEm: '2026-12-26',
           experimental: null,
           pessoaId: null,
+          naoInteressadoEm: null,
           criadoEm: '2026-12-26T15:01:00.000Z',
         },
         {
@@ -289,6 +308,7 @@ describe('TelaInteressados (VND.1)', () => {
           proximaAcaoEm: '2026-12-26',
           experimental: null,
           pessoaId: null,
+          naoInteressadoEm: null,
           criadoEm: '2026-12-26T15:02:00.000Z',
         },
       ),
@@ -299,5 +319,155 @@ describe('TelaInteressados (VND.1)', () => {
     expect(document.querySelector('script')).toBeNull()
     expect(screen.getByText('Responsável sem nome', { exact: false })).toBeInTheDocument()
     expect(screen.getAllByText('a confirmar')).toHaveLength(2)
+  })
+
+  it('ATD.8: botão "Não é interessado" aparece só quando permitido, mostra aviso com Desfazer e avisa em conflito 409', async () => {
+    const waPermitido: InteressadoDto = {
+      id: 'i-wa-ok',
+      etapa: 'novo',
+      responsavelNome: 'Fornecedor X',
+      responsavelNomeAConfirmar: true,
+      telefone: '+5521988889901',
+      tipoRelacao: null,
+      criancaNome: null,
+      criancaIdade: null,
+      origem: 'WhatsApp',
+      proximaAcao: 'responder',
+      proximaAcaoEm: '2026-12-28',
+      experimental: null,
+      pessoaId: null,
+      naoInteressadoEm: null,
+      criadoEm: '2026-12-28T13:00:00.000Z',
+    }
+    const waComCrianca: InteressadoDto = { ...waPermitido, id: 'i-wa-crianca', criancaNome: 'Pedro' }
+    const indicacao: InteressadoDto = { ...waPermitido, id: 'i-indicacao', origem: 'Indicação', responsavelNome: 'Outro' }
+
+    let conflitoNoDesfazer = false
+    const pedidos = montar({
+      'GET ?situacao=abertos': () =>
+        Response.json({
+          hojeLocal: '2026-12-28',
+          fuso: 'America/Sao_Paulo',
+          itens: [waPermitido, waComCrianca, indicacao],
+          temMais: false,
+          contagens: { abertos: 3, encerrados: 0, naoInteressados: 0 },
+        }),
+      'POST /i-wa-ok/nao-interessado': () =>
+        Response.json({ ...waPermitido, etapa: 'perdido', responsavelNome: null, naoInteressadoEm: '2026-12-28T14:30:00.000Z' }),
+      'POST /i-wa-ok/voltar': () =>
+        conflitoNoDesfazer
+          ? Response.json({ error: { message: 'Já existe outro interessado aberto com este telefone.' } }, { status: 409 })
+          : Response.json({ ...waPermitido, etapa: 'novo', naoInteressadoEm: null }),
+    })
+
+    // Só o cartão permitido (WhatsApp, novo, sem criança) mostra o botão.
+    const botoesDescartar = await screen.findAllByRole('button', { name: 'Não é interessado' })
+    expect(botoesDescartar).toHaveLength(1)
+
+    // Ao marcar, mostra aviso de sucesso com foco e botão Desfazer.
+    fireEvent.click(botoesDescartar[0]!)
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('Contato tirado da lista de interessados.')
+    await waitFor(() => expect(status).toHaveFocus())
+
+    // Desfazer com erro 409 avisa na tela.
+    conflitoNoDesfazer = true
+    fireEvent.click(within(status).getByRole('button', { name: 'Desfazer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Já existe outro interessado aberto com este telefone.')
+
+    // Desfazer com sucesso chama POST /:id/voltar e avisa que nome, relação e idade anteriores não são restaurados.
+    conflitoNoDesfazer = false
+    fireEvent.click(within(status).getByRole('button', { name: 'Desfazer' }))
+    expect(
+      await screen.findByText('Contato voltou para a lista. Nome, relação e idade anteriores não são restaurados.'),
+    ).toBeInTheDocument()
+    expect(pedidos.filter((p) => p.chave === 'POST /i-wa-ok/voltar')).toHaveLength(2)
+  })
+
+  it('ATD.8: terceiro filtro "Não são interessados" mostra contagens, telefone, origem, data no fuso, Voltar, aviso em Apagar dados e 4 estados', async () => {
+    const marcado: InteressadoDto = {
+      id: 'i-desc-1',
+      etapa: 'perdido',
+      responsavelNome: null,
+      responsavelNomeAConfirmar: false,
+      telefone: '+5521988889955',
+      tipoRelacao: null,
+      criancaNome: null,
+      criancaIdade: null,
+      origem: 'WhatsApp',
+      proximaAcao: null,
+      proximaAcaoEm: null,
+      experimental: null,
+      pessoaId: null,
+      naoInteressadoEm: '2026-12-28T17:30:00.000Z',
+      criadoEm: '2026-12-28T13:00:00.000Z',
+    }
+    let estadoTerceiro: 'erro' | 'vazio' | 'cheio' = 'erro'
+    const pedidos = montar({
+      'GET ?situacao=abertos': () =>
+        Response.json({
+          hojeLocal: '2026-12-28',
+          fuso: 'America/Sao_Paulo',
+          itens: [],
+          temMais: false,
+          contagens: { abertos: 0, encerrados: 2, naoInteressados: 1 },
+        }),
+      'GET ?situacao=nao_interessados': async () => {
+        await new Promise((r) => setTimeout(r, 15))
+        if (estadoTerceiro === 'erro') {
+          return Response.json({ error: { message: 'Falha ao buscar descartados.' } }, { status: 500 })
+        }
+        return Response.json({
+          hojeLocal: '2026-12-28',
+          fuso: 'America/Sao_Paulo',
+          itens: estadoTerceiro === 'cheio' ? [marcado] : [],
+          temMais: estadoTerceiro === 'cheio',
+          contagens: { abertos: 0, encerrados: 2, naoInteressados: estadoTerceiro === 'cheio' ? 1 : 0 },
+        })
+      },
+      'POST /i-desc-1/voltar': () =>
+        Response.json({ error: { message: 'Já existe outro interessado aberto com este telefone.' } }, { status: 409 }),
+      'POST /i-desc-1/apagar': () => Response.json({ id: 'i-desc-1' }),
+    })
+
+    // Confere as contagens nos três filtros.
+    expect(await screen.findByRole('button', { name: 'Em andamento (0)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Encerrados (2)' })).toBeInTheDocument()
+    const botaoTerceiro = screen.getByRole('button', { name: 'Não são interessados (1)' })
+    fireEvent.click(botaoTerceiro)
+
+    // Estado carregando e erro com Tentar de novo.
+    expect(await screen.findByLabelText('Carregando contatos descartados')).toHaveAttribute('aria-busy', 'true')
+    expect(await screen.findByText('Falha ao buscar descartados.')).toBeInTheDocument()
+
+    // Estado vazio.
+    estadoTerceiro = 'vazio'
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    expect(await screen.findByText('Nenhum contato marcado como não interessado.')).toBeInTheDocument()
+
+    // Estado cheio: telefone, origem, data no fuso (17:30 UTC = 14:30 America/Sao_Paulo), Voltar e Apagar dados.
+    estadoTerceiro = 'cheio'
+    fireEvent.click(screen.getByRole('button', { name: 'Em andamento (0)' }))
+    fireEvent.click(screen.getByRole('button', { name: /Não são interessados/ }))
+    expect(await screen.findByRole('link', { name: '(21) 98888-9955' })).toHaveAttribute('href', 'tel:+5521988889955')
+    expect(screen.getByText('Origem: WhatsApp')).toBeInTheDocument()
+    expect(screen.getByText('Marcado em: 28/12/2026 14:30')).toBeInTheDocument()
+    // Aviso de lista cheia no terceiro filtro só informa os mais recentes, sem mandar apagar registros.
+    expect(screen.getByText('A lista mostra os 1 mais recentes.')).toBeInTheDocument()
+    expect(screen.queryByText(/Apague os registros antigos/)).not.toBeInTheDocument()
+
+    // Erro 409 ao voltar aparece no cartão.
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar para a lista' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Já existe outro interessado aberto com este telefone.')
+
+    // Confirmação de "Apagar dados" avisa antes que o número pode voltar à lista se escrever de novo.
+    fireEvent.click(screen.getByRole('button', { name: 'Apagar dados' }))
+    expect(
+      screen.getByText(/Se este número escrever de novo no WhatsApp, ele poderá voltar para a lista de interessados/),
+    ).toBeInTheDocument()
+    expect(pedidos.some((p) => p.chave === 'POST /i-desc-1/apagar')).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Apagar' }))
+    expect(await screen.findByText('Dados apagados.')).toBeInTheDocument()
+    expect(pedidos.some((p) => p.chave === 'POST /i-desc-1/apagar')).toBe(true)
   })
 })

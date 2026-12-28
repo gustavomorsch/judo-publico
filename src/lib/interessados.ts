@@ -53,6 +53,9 @@ export interface ExperimentalInteressadoDto {
   semRegistro: boolean
 }
 
+export const SITUACOES_LISTA_INTERESSADOS = ['abertos', 'encerrados', 'nao_interessados'] as const
+export type SituacaoListaInteressados = (typeof SITUACOES_LISTA_INTERESSADOS)[number]
+
 export interface InteressadoDto {
   id: string
   etapa: EtapaOportunidade
@@ -68,14 +71,35 @@ export interface InteressadoDto {
   // Vazio quando não foi marcada, ou quando a aula marcada foi cancelada ou saiu da agenda.
   experimental: ExperimentalInteressadoDto | null
   pessoaId: string | null
+  naoInteressadoEm: string | null
   criadoEm: string
+}
+
+export interface ContagensInteressadosDto {
+  abertos: number
+  encerrados: number
+  naoInteressados: number
 }
 
 export interface ListaInteressadosDto {
   hojeLocal: string
+  fuso: string
   itens: InteressadoDto[]
   // Há mais interessados do que a lista mostra.
   temMais: boolean
+  contagens: ContagensInteressadosDto
+}
+
+// Regra de negócio (ATD.8): só contato do WhatsApp, ainda em etapa "novo" e sem nome da criança pode ser marcado.
+export function podeMarcarNaoInteressado(
+  interessado: Pick<InteressadoDto, 'origem' | 'etapa' | 'criancaNome' | 'naoInteressadoEm'>,
+): boolean {
+  return (
+    interessado.naoInteressadoEm === null &&
+    interessado.origem === 'WhatsApp' &&
+    interessado.etapa === 'novo' &&
+    interessado.criancaNome === null
+  )
 }
 
 export interface AulaDisponivelDto {
