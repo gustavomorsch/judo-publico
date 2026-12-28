@@ -57,7 +57,7 @@ export function criarRotasDemoEnvioApi(dependencias: {
       const resultado = await dependencias.executarTransacaoSistema(c.env, espacoId, (tx) =>
         enviarPelaApiNoBanco(
           tx,
-          { espacoId },
+          c.get('contexto'),
           { ...corpo, origem: { bloco: 'comunicacao' } } as EntradaEnviarPelaApi,
           { agora },
         ),
@@ -66,13 +66,13 @@ export function criarRotasDemoEnvioApi(dependencias: {
         return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
       }
       const { mensagemId, tarefaId } = resultado.dados
-      if (tarefaId) {
+      if (tarefaId && resultado.dados.regra?.decisao !== 'agendar') {
         await dependencias.processarTarefaAgora(
           c.env,
           { id: tarefaId, espacoId },
           {
             agora,
-            executores: criarExecutoresEnvioApi({ abrirEnvio: dependencias.abrirEnvio(c.env) }),
+            executores: criarExecutoresEnvioApi({ abrirEnvio: dependencias.abrirEnvio(c.env), agora: dependencias.agora }),
           },
         )
       }
@@ -80,7 +80,8 @@ export function criarRotasDemoEnvioApi(dependencias: {
         consultarEnvioApiNoBanco(tx, espacoId, mensagemId),
       )
       const explicacao = mensagem ? explicarFalhaMensagem(mensagem) : null
-      return c.json({ mensagem: { ...mensagem, explicacao }, criada: tarefaId !== null }, tarefaId ? 201 : 200)
+      const criada = tarefaId !== null || resultado.dados.regra !== undefined
+      return c.json({ mensagem: { ...mensagem, explicacao }, criada }, criada ? 201 : 200)
     } catch (erro) {
       console.error(
         JSON.stringify({

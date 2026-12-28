@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -93,6 +94,9 @@ export const criarTabelaMensagens = (pessoa?: { espacoId: AnyPgColumn; id: AnyPg
       enviadaEm: timestamp('enviada_em', { withTimezone: true }),
       // Só no canal api (COM.4). tentativa_em é gravada antes de chamar a Meta: é o que impede o envio em dobro.
       tentativaEm: timestamp('tentativa_em', { withTimezone: true }),
+      agendadaPara: timestamp('agendada_para', { withTimezone: true }),
+      motivoRegra: text('motivo_regra'),
+      urgenteAprovada: boolean('urgente_aprovada').notNull().default(false),
       falhaCodigo: text('falha_codigo'),
       // Resumo SHA-256 do identificador da Meta, que traz o telefone: o original nunca é gravado aqui.
       resumoExterno: text('resumo_externo'),

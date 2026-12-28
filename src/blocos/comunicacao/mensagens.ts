@@ -23,6 +23,7 @@ import {
   obterContatoPessoaNoBanco,
   obterContatoPessoaSistemaNoBanco,
 } from '../pessoas/index.ts'
+import { podeEnviar, travarEnvioPessoa } from './regras-envio.ts'
 import { mensagens, type CanalMensagem, type SituacaoMensagem } from './esquema.ts'
 import {
   lerConfiguracaoEspacoNoBanco,
@@ -72,6 +73,9 @@ export interface ResultadoPrepararDemoMensagens {
 export interface OpcoesServicoMensagens {
   agora?: () => Date
   modo?: 'usuario' | 'sistema'
+  urgente?: boolean
+  aprovadoPeloDono?: boolean
+  quantidadeDestinatarios?: number
   // Guarda interna das automações. Nunca vem do corpo da rota de preparação.
   previaEsperada?: { pessoaId: string; telefone: string; textoFinal: string }
 }
@@ -89,6 +93,8 @@ interface LinhaMensagemBanco {
   preparadaEm: Date
   enviadaEm: Date | null
   falhaCodigo: string | null
+  motivoRegra: string | null
+  agendadaPara: Date | null
 }
 
 const COLUNAS_MENSAGEM = {
@@ -104,6 +110,8 @@ const COLUNAS_MENSAGEM = {
   preparadaEm: mensagens.preparadaEm,
   enviadaEm: mensagens.enviadaEm,
   falhaCodigo: mensagens.falhaCodigo,
+  motivoRegra: mensagens.motivoRegra,
+  agendadaPara: mensagens.agendadaPara,
 } as const
 
 // Tudo o que já saiu da fila assistida, inclusive as mensagens da API em qualquer situação (COM.4).
@@ -139,6 +147,8 @@ function montarMensagemDto(linha: LinhaMensagemBanco, destinatarioNome: string):
     enviadaEm: linha.enviadaEm ? linha.enviadaEm.toISOString() : null,
     falhaCodigo: linha.falhaCodigo,
     linkWhatsApp,
+    motivoRegra: linha.motivoRegra,
+    agendadaPara: linha.agendadaPara?.toISOString() ?? null,
   }
 }
 
@@ -191,7 +201,7 @@ export async function prepararMensagemNoBanco(
       ok: false,
       status: 400,
       code: 'SEM_TELEFONE',
-      message: `Sem telefone: ${pessoa.nome}`,
+      message: 'Pessoa sem telefone válido.',
     }
   }
 
@@ -516,7 +526,6 @@ export async function marcarMensagemEnviada(
 
   const mensagemId = idValidado.data
   const { textoFinal } = validado.data
-  const agora = (opcoes?.agora ?? (() => new Date()))()
 
   return executar(contexto, async (tx): Promise<ResultadoServicoMensagens<MensagemDto>> => {
     const [atual] = await tx
@@ -546,12 +555,31 @@ export async function marcarMensagemEnviada(
       }
     }
 
+    await travarEnvioPessoa(tx, contexto.espacoId, atual.pessoaId)
+    const agora = (opcoes?.agora ?? (() => new Date()))()
+    const [aposTrava] = await tx.select(COLUNAS_MENSAGEM).from(mensagens).where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId))).limit(1)
+    if (aposTrava?.situacao === 'enviada') {
+      const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [aposTrava.pessoaId])
+      return { ok: true, dados: montarMensagemDto(aposTrava, nomes.get(aposTrava.pessoaId) ?? 'Destinatário') }
+    }
+    const regra = await podeEnviar(tx, contexto, atual.pessoaId, atual.modeloChave, { agora, canal: 'whatsapp_assistido', urgente: validado.data.urgente ?? opcoes?.urgente, aprovadoPeloDono: validado.data.urgente === true || opcoes?.aprovadoPeloDono, quantidadeDestinatarios: opcoes?.quantidadeDestinatarios })
+    if (regra.decisao !== 'pode') {
+      const motivo = regra.decisao === 'agendar'
+        ? `${regra.motivo} Envio disponível em ${new Intl.DateTimeFormat('pt-BR', { timeZone: (await lerConfiguracaoEspacoNoBanco(tx, contexto.espacoId))!.fuso, dateStyle: 'short', timeStyle: 'short' }).format(new Date(regra.para))}.`
+        : regra.motivo
+      await tx.update(mensagens).set({ motivoRegra: motivo, agendadaPara: regra.decisao === 'agendar' ? new Date(regra.para) : null })
+        .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.id, mensagemId), eq(mensagens.situacao, 'preparada')))
+      return { ok: false, status: 409, code: 'REGRA_ENVIO', message: motivo }
+    }
+
     // Filtra por situacao = 'preparada' no UPDATE para impedir marcação e evento duplicados em cliques simultâneos.
     const [enviada] = await tx
       .update(mensagens)
       .set({
         situacao: 'enviada',
         enviadaEm: agora,
+        motivoRegra: null,
+        agendadaPara: null,
         ...(textoFinal !== undefined ? { textoFinal } : {}),
       })
       .where(
@@ -587,6 +615,10 @@ export async function marcarMensagemEnviada(
       }
     }
 
+    if (regra.excedeuLimite) await registrarEvento(tx, contexto, {
+      tipo: 'comunicacao.limite_excedido_urgente', pessoaId: enviada.pessoaId, alvoTipo: 'mensagem', alvoId: enviada.id,
+      dados: { urgenteAprovada: true, canal: 'whatsapp_assistido' },
+    })
     await registrarEvento(tx, contexto, {
       tipo: TIPO_EVENTO_MENSAGEM_ENVIADA,
       pessoaId: enviada.pessoaId,
@@ -761,7 +793,12 @@ export async function descartarMensagensPreparadasPorOrigemNoBanco(
     })
   }
 
-  return descartadas.length
+  const canceladas = await tx.execute<{ id: string; pessoa_id: string }>(sql`select * from privado.cancelar_api_na_fila(${origem.bloco}, ${origem.id}::uuid)`)
+  for (const m of canceladas.rows) await registrarEvento(tx, contexto, {
+    tipo: TIPO_EVENTO_MENSAGEM_DESCARTADA, pessoaId: m.pessoa_id, alvoTipo: 'mensagem', alvoId: m.id,
+    dados: { canal: 'api', motivo: 'origem_resolvida' },
+  })
+  return descartadas.length + canceladas.rows.length
 }
 
 const CENARIOS_DEMO_ENVIO = [

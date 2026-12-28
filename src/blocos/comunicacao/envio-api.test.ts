@@ -28,7 +28,8 @@ import {
   gerarChaveCifraConexaoBase64,
   resumirIdentificadorMeta,
 } from '../integracoes/index.ts'
-import { eventos, gerarId, tarefas } from '../nucleo/index.ts'
+import { aceites, termos, termoVersoes } from '../documentos/index.ts'
+import { espacos, eventos, gerarId, tarefas } from '../nucleo/index.ts'
 import { pessoas } from '../pessoas/index.ts'
 import {
   criarExecutoresEnvioApi,
@@ -68,7 +69,10 @@ const codigos = new Map<string, string>()
 beforeEach(async () => {
   banco = await prepararBanco()
   await semearEspacosDemo(banco.db)
-  agora = new Date()
+  agora = new Date('2026-12-23T15:00:00Z')
+  const [termo] = await banco.db.select().from(termos).where(and(eq(termos.espacoId, DEMO_IDS.espacoA), eq(termos.tipo, 'mensagens')))
+  const [versao] = await banco.db.select().from(termoVersoes).where(eq(termoVersoes.termoId, termo!.id))
+  await banco.db.insert(aceites).values({ espacoId: DEMO_IDS.espacoA, termoVersaoId: versao!.id, aceitoPor: DEMO_IDS.carlaA, emNomeDe: DEMO_IDS.anaA, canal: 'link' })
   env = {
     AMBIENTE: 'teste',
     BETTER_AUTH_SECRET: 'x'.repeat(40),
@@ -268,13 +272,28 @@ const comoDono = <T>(fn: (tx: TransacaoNodePg) => Promise<T>) =>
   comTransacaoNoBanco(banco.db, contextoDonoA, (tx) => fn(tx as unknown as TransacaoNodePg))
 
 describe('enviar pela API oficial (COM.4)', () => {
+  it('COM.6: demonstração sem aceite cria só uma mensagem assistida e a exibe na lista pendente', async () => {
+    const cookie = await autenticar(DEMO_EMAILS.donoA)
+    const entrada = { pessoaId: DEMO_IDS.maeA, modelo: 'hello_world', chave: gerarId() }
+    const primeira = await enviarDemo(cookie, entrada)
+    expect(primeira.status).toBe(201)
+    const corpo = await primeira.json()
+    expect(corpo).toMatchObject({ criada: true, mensagem: { situacao: 'preparada', motivoRegra: 'Sem aceite para mensagens: só assistido.' } })
+    const repetida = await enviarDemo(cookie, entrada)
+    expect(repetida.status).toBe(200)
+    expect(await repetida.json()).toMatchObject({ criada: false, mensagem: { id: corpo.mensagem.id } })
+    const lista = await pedir('/api/comunicacao/mensagens?situacao=preparada', { cookie })
+    expect((await lista.json()).mensagens).toEqual(expect.arrayContaining([expect.objectContaining({ id: corpo.mensagem.id, canal: 'whatsapp_assistido' })]))
+    expect(enviados).toHaveLength(0)
+  })
+
   it('CA1: o modelo sai como enviada e os avisos da Meta levam a entregue e lida, sem voltar atrás', async () => {
     const cookie = await autenticar(DEMO_EMAILS.donoA)
     const resposta = await enviarDemo(cookie, { modelo: 'hello_world' })
     expect(resposta.status).toBe(201)
     const { mensagem, criada } = (await resposta.json()) as { mensagem: MensagemDto; criada: boolean }
     expect({ mensagem, criada }).toEqual({
-      mensagem: { id: expect.any(String), situacao: 'enviada', falhaCodigo: null, explicacao: null },
+      mensagem: { id: expect.any(String), situacao: 'enviada', falhaCodigo: null, explicacao: null, motivoRegra: null, agendadaPara: null },
       criada: true,
     })
     expect(enviados).toEqual([
@@ -398,6 +417,7 @@ describe('enviar pela API oficial (COM.4)', () => {
       await executarRodadaAgendadorNoBanco(banco.db, {
         gatilho: 'hora',
         agora,
+        agoraEnvio: () => agora,
         rotinas: [],
         env: { AMBIENTE: 'teste', CONEXOES_CHAVE_CIFRA: env.CONEXOES_CHAVE_CIFRA },
       })
@@ -406,6 +426,18 @@ describe('enviar pela API oficial (COM.4)', () => {
     expect(await lerSituacao(resultado.dados.mensagemId)).toBe('enviada')
     const [tarefa] = await banco.db.select().from(tarefas).where(eq(tarefas.id, resultado.dados.tarefaId!))
     expect(tarefa).toMatchObject({ situacao: 'feita', iniciadaEm: null, ultimoErro: null })
+  })
+
+  it('COM.6: relógio da saída acompanha a hora real, mesmo com o instante antigo do cron', async () => {
+    vi.stubGlobal('fetch', simularGraph)
+    const resultado = await enfileirar({ modelo: 'hello_world' })
+    if (!resultado.ok) throw new Error(resultado.message)
+    await executarRodadaAgendadorNoBanco(banco.db, {
+      gatilho: 'hora', agora, agoraEnvio: () => new Date('2026-12-24T01:00:00Z'), rotinas: [],
+      env: { AMBIENTE: 'teste', CONEXOES_CHAVE_CIFRA: env.CONEXOES_CHAVE_CIFRA },
+    })
+    expect(enviados).toHaveLength(0)
+    expect(await lerMensagem(resultado.dados.mensagemId)).toMatchObject({ situacao: 'na_fila', tentativaEm: null, agendadaPara: new Date('2026-12-24T11:00:00Z') })
   })
 
   it('CA3: fora da janela recusa texto livre com a frase do card e aceita depois que a pessoa escreve', async () => {
@@ -520,6 +552,7 @@ describe('enviar pela API oficial (COM.4)', () => {
   })
 
   it('CA2: queda na quarta tentativa, depois de três falhas, ainda termina em sem confirmação', async () => {
+    agora = new Date('2026-12-23T11:00:00Z')
     const resultado = await enfileirar({ modelo: 'hello_world' })
     if (!resultado.ok) throw new Error(resultado.message)
     const { mensagemId, tarefaId } = resultado.dados
@@ -617,6 +650,7 @@ describe('enviar pela API oficial (COM.4)', () => {
   })
 
   it('a rota de demonstração tem limite por hora, por usuário', async () => {
+    await banco.db.update(espacos).set({ limiteSemanalMensagens: 100 }).where(eq(espacos.id, DEMO_IDS.espacoA))
     const cookie = await autenticar(DEMO_EMAILS.donoA)
     const situacoes: number[] = []
     for (let pedido = 0; pedido < LIMITE_ENVIO_DEMO_POR_USUARIO + 2; pedido += 1) {
@@ -709,9 +743,11 @@ describe('enviar pela API oficial (COM.4)', () => {
       mensagens: 1,
       janelas_whatsapp: 1,
     })
+    const agendadaPara = new Date('2026-12-24T11:00:00Z')
+    await banco.db.update(mensagens).set({ motivoRegra: 'Horário de silêncio.', agendadaPara, urgenteAprovada: true }).where(eq(mensagens.pessoaId, pessoaId))
     const exportacao = await comoDono((tx) => exportarTitular(tx, contextoDonoA, pessoaId, ['nucleo', 'pessoas']))
     expect(exportacao.blocos.comunicacao).toMatchObject({
-      mensagens: [{ canal: 'api', situacao: 'na_fila' }],
+      mensagens: [{ canal: 'whatsapp_assistido', situacao: 'preparada', motivoRegra: 'Horário de silêncio.', agendadaPara, urgenteAprovada: true }],
       janelas_whatsapp: [{ telefone: '+5521990000099' }],
     })
 

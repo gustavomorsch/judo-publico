@@ -81,6 +81,8 @@ export type ReportarErroAgendador = (erro: unknown, contexto: ContextoErroWorker
 export interface OpcoesRodadaAgendador {
   gatilho: GatilhoAgendador
   agora?: Date
+  // Relógio vivo da saída: o instante do cron não acompanha uma rodada demorada.
+  agoraEnvio?: () => Date
   limite?: number
   expiracaoRodandoMinutos?: number
   rotinas?: ReadonlyArray<RotinaAgendada>
@@ -325,6 +327,7 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
     // Precisam da chave de cifra do ambiente, por isso não entram em EXECUTORES_PADRAO (COM.3).
     ...criarExecutoresWhatsapp({ chaveCifra: opcoes.env?.CONEXOES_CHAVE_CIFRA }),
     ...criarExecutoresEnvioApi({
+      agora: opcoes.agoraEnvio ?? (() => new Date()),
       abrirEnvio: (tx, espacoId) =>
         abrirEnvioWhatsappNoBanco(tx, espacoId, { chaveCifra: opcoes.env?.CONEXOES_CHAVE_CIFRA }),
     }),

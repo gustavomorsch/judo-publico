@@ -24,6 +24,9 @@ export async function dadosDaPessoa(
       preparadaEm: mensagens.preparadaEm,
       enviadaEm: mensagens.enviadaEm,
       falhaCodigo: mensagens.falhaCodigo,
+      motivoRegra: mensagens.motivoRegra,
+      agendadaPara: mensagens.agendadaPara,
+      urgenteAprovada: mensagens.urgenteAprovada,
     })
     .from(mensagens)
     .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.pessoaId, pessoaId)))
