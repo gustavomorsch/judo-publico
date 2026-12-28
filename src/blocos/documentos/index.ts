@@ -45,3 +45,5 @@ export { dadosDaPessoa, apagarDadosDaPessoa } from './dados-titular.ts'
 
 export { criarTermo, listarComAceiteVigenteNoBanco, temAceite } from './servico.ts'
 export { ROTINAS_DOCUMENTOS, EXECUTORES_DOCUMENTOS } from './rotinas.ts'
+
+export { temAceiteMensagensNoBanco } from './aceite-mensagens.ts'

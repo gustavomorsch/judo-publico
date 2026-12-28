@@ -2,8 +2,8 @@
 
 - **Data:** 2026-12-27
 - **Card:** ATD.2 (`t_79fe257d`), integração entre `atendimento`, `vendas` e `integracoes`
-- **Status:** Implementado localmente sobre `609edfc169a52617263560cd8af24eb33b817ff3` com ajustes da revisão independente.
-- **Superfície sensível:** webhook do WhatsApp (`messages` e `smb_message_echoes`), nome de perfil fornecido por terceiros, migrations (`0157` e `0158` definitivas), funções `SECURITY DEFINER` para `app_sistema`, RLS, isolamento entre espaços e LGPD.
+- **Status:** Implementado localmente, aprovado na revisão e integrado com `origin/main` (`86b8db42606f21ae35b6d26950e1c521cfe3910a`, incluindo COM.6 e EVT.4).
+- **Superfície sensível:** webhook do WhatsApp (`messages` e `smb_message_echoes`), nome de perfil fornecido por terceiros, migrations (`0159` e `0160` definitivas), funções `SECURITY DEFINER` para `app_sistema`, RLS, isolamento entre espaços e LGPD.
 - **Relacionadas:** ATD.1 (contatos recebidos e eco do celular), VND.1 (interessados e experimental), COM.3 e COM.4 (webhook e janela de 24h), NUC.12 (LGPD). Fora deste card: resposta automática (ATD.3 e ATD.6), lista de pendentes (ATD.4), ação "Não é interessado", limpeza por prazo e chamada real à Meta.
 
 ## 1. Objetivo
@@ -44,7 +44,7 @@ O texto original do card falava em pedir ao bloco `vendas` "uma pessoa com o tel
 - **Comparação de telefone nos dois lados aproveitando o índice parcial existente:** a busca de interessado aberto compara o telefone canônico (`privado.telefone_whatsapp`) nas duas formas E.164 equivalentes (com e sem o nono dígito), usando diretamente o índice parcial `oportunidades_aberta_unica_uidx` sem precisar conceder permissão de execução de `privado.telefone_whatsapp` a `app_usuario`. Qualquer interessado aberto do mesmo telefone (com ou sem `crianca_nome`) impede duplicação.
 - **Concorrência e corrida com cadastro manual:** o ATD.1, as funções `privado.*` do ATD.2 e o cadastro manual `criarInteressado` em `src/blocos/vendas/servico.ts` usam a mesma trava transacional `pg_advisory_xact_lock(hashtextextended(espaco_id || ':' || telefone_canonico, 4101))`, na mesma ordem de travas (advisory lock antes de tocar em `oportunidades`), eliminando duplicação entre mensagens simultâneas, avisos repetidos e corrida com o dono, além de fallback para `unique_violation` no banco.
 - **Fronteira entre blocos sem ciclo:** `src/blocos/atendimento/` chama `src/blocos/vendas/index.ts` e `src/blocos/integracoes/index.ts` (apenas as portas públicas), sem ciclo de imports.
-- **Eventos restritos à equipe:** a migration `0158` acrescenta a política restritiva `eventos_vendas_leitura_restrita` em `public.eventos`, garantindo que o papel `equipe` não veja nem interessados nem eventos `vendas.*`.
+- **Eventos restritos à equipe:** a migration `0160` acrescenta a política restritiva `eventos_vendas_leitura_restrita` em `public.eventos`, convivendo com `eventos_com6_leitura_restrita` (da `0158` do COM.6) e garantindo que o papel `equipe` não veja nem interessados nem eventos `vendas.*`, enquanto o dono lê ambos os grupos.
 - **LGPD preservada sem alterar a `0156`:** `privado.oportunidades_titular(p)` (da `0156`) já alcança interessados pelo telefone canônico com equivalência do nono dígito, e `dadosDaPessoa` em `src/blocos/vendas/dados-titular.ts` já exporta a coluna nova `responsavelNomeAConfirmar`. A prévia, a exportação e a exclusão foram provadas em teste contra interessados criados via WhatsApp.
 
 ## 5. Limitações
@@ -60,9 +60,9 @@ O texto original do card falava em pedir ao bloco `vendas` "uma pessoa com o tel
 - Mensagens sem telefone (`from_user_id` / BSUID) ou com telefone fora do formato E.164 (`^\+[1-9][0-9]{7,14}$`) não criam interessado.
 - A ação "Não é interessado", limpeza automática por prazo, resposta automática (ATD.3 e ATD.6) e lista de pendentes (ATD.4) continuam fora deste card.
 
-## 6. Migrations (`0157` e `0158` definitivas)
+## 6. Migrations (`0159` e `0160` definitivas)
 
-O ATD.2 entra antes do COM.6, tornando `0157_interessado_whatsapp_atd2.sql` e `0158_rls_interessado_whatsapp_atd2.sql` os números definitivos deste card. Este card **não alterou** as funções de LGPD da `0156`. Caso um card futuro precise renumerar migrations sobre outra base, gere de novo com o Drizzle (`pnpm db:gerar`), nunca só renomeie, porque o Drizzle ignora silenciosamente migrations com `when` anterior ao último aplicado.
+O COM.6 entrou antes na `main` com as migrations `0157_regras_de_envio.sql` e `0158_permissoes_regras_envio.sql`. As migrations definitivas do ATD.2 foram geradas novamente com o Drizzle a partir da `0159`: `0159_interessado_whatsapp_atd2.sql` e `0160_rls_interessado_whatsapp_atd2.sql`. Este card **não alterou** as funções de LGPD da `0156`. Caso um card futuro precise renumerar migrations sobre outra base, gere de novo com o Drizzle (`pnpm db:gerar`), nunca só renomeie, porque o Drizzle ignora silenciosamente migrations com `when` anterior ao último aplicado.
 
 ## 7. Como testar
 

@@ -97,6 +97,7 @@ export {
   LIMITE_EVENTOS_POR_TIPOS,
   linhaDoTempo,
   listarEventosPorTiposNoBanco,
+  listarEventosDoAlvoNoBanco,
   obterEventoNoBanco,
   registrarEvento,
   registrarEventosEmLote,
@@ -174,3 +175,5 @@ export {
   lerLocalizacaoEspacoNoBanco,
   type LocalizacaoEspaco,
 } from './configuracao-espaco.ts'
+
+export { lerRegrasMensagensNoBanco, salvarRegrasMensagensNoBanco } from './regras-mensagens.ts'

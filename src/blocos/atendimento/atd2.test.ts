@@ -1618,7 +1618,7 @@ describe('ATD.2: interessado novo vai para o funil pelo WhatsApp', () => {
     })
   })
 
-  it('revisão final item 2a: resposta na escola B não impede Responder na escola A para o mesmo telefone (0158 linha 115)', async () => {
+  it('revisão final item 2a: resposta na escola B não impede Responder na escola A para o mesmo telefone (0160 linha 115)', async () => {
     const telCasoA = '5521988889701'
     agoraAtual = new Date('2026-12-26T15:00:00.000Z')
     expect(
@@ -1660,7 +1660,7 @@ describe('ATD.2: interessado novo vai para o funil pelo WhatsApp', () => {
     expect(opCasoA!.proximaAcao).toBe('responder')
   })
 
-  it('revisão final item 2b: mensagem mais nova na escola B não impede eco na escola A para o mesmo telefone (0158 linha 278)', async () => {
+  it('revisão final item 2b: mensagem mais nova na escola B não impede eco na escola A para o mesmo telefone (0160 linha 278)', async () => {
     const telCasoB = '5521988889702'
     agoraAtual = new Date('2026-12-26T15:00:00.000Z')
     expect(
@@ -1766,5 +1766,125 @@ describe('ATD.2: interessado novo vai para o funil pelo WhatsApp', () => {
     expect(irmaoNovo!.etapa).toBe('novo')
     expect(irmaoNovo!.proximaAcao).toBe('responder')
     expect(irmaoNovo!.proximaAcaoEm).toBe('2026-12-27')
+  })
+
+  it('integração COM.6 (item 6): políticas eventos_com6_leitura_restrita e eventos_vendas_leitura_restrita convivem (equipe vê 0, dono vê ambos)', async () => {
+    // Gera evento de vendas via webhook ATD.2
+    agoraAtual = new Date('2026-12-27T14:00:00.000Z')
+    expect(
+      (
+        await enviarWebhookMeta([
+          mudancaMensagem(NUMERO_A, [
+            { id: 'wamid.atd2.rls.convivencia', from: '5521988889901', timestamp: unix('2026-12-27T14:00:00.000Z'), nomePerfil: 'Lead Convivencia' },
+          ]),
+        ])
+      ).status,
+    ).toBe(200)
+
+    // Grava os dois tipos de evento restritos do COM.6 no mesmo espaço
+    await banco.db.insert(eventos).values([
+      {
+        espacoId: DEMO_IDS.espacoA,
+        tipo: 'comunicacao.regras_alteradas',
+        alvoTipo: 'espaco',
+        alvoId: DEMO_IDS.espacoA,
+        dados: {},
+      },
+      {
+        espacoId: DEMO_IDS.espacoA,
+        tipo: 'comunicacao.limite_excedido_urgente',
+        alvoTipo: 'mensagem',
+        alvoId: gerarId(),
+        dados: {},
+      },
+    ])
+
+    const filtroRestritos = sql`${eventos.tipo} like 'vendas.%' or ${eventos.tipo} in ('comunicacao.regras_alteradas', 'comunicacao.limite_excedido_urgente')`
+
+    const visaoEquipe = await executarUsuario(CENARIO_DEMO.equipeA, (tx) =>
+      tx.select({ tipo: eventos.tipo }).from(eventos).where(filtroRestritos),
+    )
+    expect(visaoEquipe).toEqual([])
+
+    const visaoDono = await executarUsuario(CENARIO_DEMO.donoA, (tx) =>
+      tx.select({ tipo: eventos.tipo }).from(eventos).where(filtroRestritos),
+    )
+    const tiposDono = visaoDono.map((e) => e.tipo)
+    expect(tiposDono.some((t) => t.startsWith('vendas.'))).toBe(true)
+    expect(tiposDono).toContain('comunicacao.regras_alteradas')
+    expect(tiposDono).toContain('comunicacao.limite_excedido_urgente')
+  })
+
+  it('integração (item 7): duas mensagens do mesmo telefone com mais de 4h (contatos diferentes) descartam a repetição da mensagem mais antiga', async () => {
+    const cookieDono = await autenticar(DEMO_EMAILS.donoA, DEMO_IDS.espacoA)
+    const telefone = '5521988889902'
+    const nomePerfil = 'Perfil Mais De 4h'
+
+    // 1. Primeira mensagem às 10:00 falha ao inserir em oportunidades e vai para repetição.
+    await banco.db.execute(sql`
+      create or replace function privado.teste_falhar_ins_4h() returns trigger
+      language plpgsql as $$ begin raise exception 'falha simulada 4h' using errcode = 'XX011'; end; $$
+    `)
+    await banco.db.execute(sql`
+      create trigger teste_falha_ins_4h before insert on public.oportunidades
+        for each row execute function privado.teste_falhar_ins_4h()
+    `)
+    try {
+      agoraAtual = new Date('2026-12-26T10:00:00.000Z')
+      expect(
+        (
+          await enviarWebhookMeta([
+            mudancaMensagem(NUMERO_A, [
+              { id: 'wamid.atd2.4h.1', from: telefone, timestamp: unix('2026-12-26T10:00:00.000Z'), nomePerfil },
+            ]),
+          ])
+        ).status,
+      ).toBe(200)
+    } finally {
+      await banco.db.execute(sql`drop trigger if exists teste_falha_ins_4h on public.oportunidades`)
+      await banco.db.execute(sql`drop function if exists privado.teste_falhar_ins_4h()`)
+    }
+
+    // 2. Segunda mensagem 5 horas depois (15:00) cria um segundo contato_recebido e cria o interessado.
+    agoraAtual = new Date('2026-12-26T15:00:00.000Z')
+    expect(
+      (
+        await enviarWebhookMeta([
+          mudancaMensagem(NUMERO_A, [
+            { id: 'wamid.atd2.4h.2', from: telefone, timestamp: unix('2026-12-26T15:00:00.000Z'), nomePerfil },
+          ]),
+        ])
+      ).status,
+    ).toBe(200)
+
+    const contatos = await banco.db
+      .select()
+      .from(contatosRecebidos)
+      .where(and(eq(contatosRecebidos.espacoId, DEMO_IDS.espacoA), eq(contatosRecebidos.telefone, `+${telefone}`)))
+    expect(contatos).toHaveLength(2)
+
+    const [op] = await banco.db
+      .select()
+      .from(oportunidades)
+      .where(and(eq(oportunidades.espacoId, DEMO_IDS.espacoA), eq(oportunidades.telefone, `+${telefone}`)))
+    expect(op).toBeDefined()
+
+    // 3. Dono apaga o interessado (ou encerra). Depois roda a repetição da mensagem das 10:00.
+    expect((await pedir(`/api/interessados/${op!.id}/apagar`, { metodo: 'POST', cookie: cookieDono })).status).toBe(200)
+
+    const rodada = await executarRodadaAgendadorNoBanco(banco.db, {
+      gatilho: 'hora',
+      agora: new Date('2026-12-26T15:10:00.000Z'),
+      rotinas: [],
+    })
+    expect(rodada.feitas).toBeGreaterThanOrEqual(1)
+
+    // A repetição das 10:00 deve ser descartada porque existe contato posterior (15:00) para o mesmo telefone.
+    const opsDepois = await banco.db
+      .select()
+      .from(oportunidades)
+      .where(and(eq(oportunidades.espacoId, DEMO_IDS.espacoA), eq(oportunidades.telefone, `+${telefone}`)))
+    expect(opsDepois).toHaveLength(0)
+    expect(JSON.stringify(await banco.db.select().from(avisosRecebidos))).not.toContain(nomePerfil)
   })
 })

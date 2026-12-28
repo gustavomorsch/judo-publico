@@ -180,6 +180,12 @@ it('DOC.3: pendências e geração de link de aceite exigem bloco documentos e p
   })
 })
 
+it('EVT.4: lista e marcação do dia do evento exigem papel mínimo dono', () => {
+  const esperado = { bloco: 'nucleo', papelMinimo: 'dono' }
+  expect(CLASSIFICACAO_ROTAS['GET /api/eventos/:id/presenca']).toEqual(esperado)
+  expect(obterAutorizacaoTipoFila('evento-resultado')).toEqual(esperado)
+})
+
 it('PRE.5: tipo de fila observacao exige bloco pessoas e papel mínimo equipe', () => {
   expect(obterAutorizacaoTipoFila('observacao')).toEqual({
     bloco: 'pessoas',

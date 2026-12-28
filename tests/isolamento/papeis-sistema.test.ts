@@ -985,7 +985,8 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         .returning({ id: mensagens.id }),
     )
     expect(assistidas).toEqual([])
-    for (const proibido of [{ textoFinal: 'Outro texto' }, { telefone: '+5521900000001' }, { canal: 'api' as const }]) {
+    expect(await comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) => tx.update(mensagens).set({ canal: 'api' }).where(eq(mensagens.id, DEMO_IDS.mensagemPreparadaA1)).returning({ id: mensagens.id }))).toEqual([])
+    for (const proibido of [{ textoFinal: 'Outro texto' }, { telefone: '+5521900000001' }]) {
       await esperarErroPg(
         () =>
           comTransacaoSistemaNoBanco(banco!.db, DEMO_IDS.espacoA, (tx) =>

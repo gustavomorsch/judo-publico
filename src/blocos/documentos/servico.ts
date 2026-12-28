@@ -18,6 +18,7 @@ import { gerarLinkWhatsApp } from '../../lib/organizacoes.ts'
 import { obterPacote } from '../../pacotes/index.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
+import { temAceiteMensagensNoBanco } from './aceite-mensagens.ts'
 import { obterModeloPersonalizadoNoBanco } from '../comunicacao/index.ts'
 import {
   criarTradutorDoEspaco,
@@ -743,6 +744,7 @@ export async function temAceite(
   if (!esquemaParametroPessoa.safeParse({ pessoaId }).success ||
       (emNomeDe !== undefined && !esquemaParametroPessoa.safeParse({ pessoaId: emNomeDe }).success)) return false
   return executar(contexto, async (tx) => {
+    if (tipo === 'mensagens') return temAceiteMensagensNoBanco(tx, pessoaId)
     const res = await tx.execute<{ tem: boolean }>(sql`
       select exists (
         select 1 from public.termos t
@@ -753,7 +755,7 @@ export async function temAceite(
         inner join public.aceites a on a.espaco_id = t.espaco_id and a.termo_versao_id = v.id
         where t.espaco_id = ${contexto.espacoId}::uuid and t.tipo = ${tipo}
           and a.aceito_por = ${pessoaId}::uuid
-          ${tipo === 'mensagens' ? sql`` : sql`and a.em_nome_de = ${emNomeDe ?? pessoaId}::uuid`}
+          and a.em_nome_de = ${emNomeDe ?? pessoaId}::uuid
       ) as tem
     `)
     return res.rows[0]?.tem ?? false

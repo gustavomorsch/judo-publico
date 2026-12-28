@@ -9,7 +9,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0157_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0160_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
   expect(atual.tables['public.contatos_recebidos']).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.uniqueConstraints.contatos_recebidos_espaco_id_id_unique).toBeDefined()
@@ -352,16 +352,22 @@ it('mantém 0151 e 0152 do ATD.1 estritamente posteriores à 0150 no relógio us
   expect(m152!.when).toBeGreaterThan(m151!.when)
 })
 
-it('mantém 0157 e 0158 do ATD.2 estritamente posteriores à 0156 no relógio usado pelo migrador', () => {
+it('mantém 0157/0158 do COM.6 e 0159/0160 do ATD.2 estritamente crescentes no relógio usado pelo migrador', () => {
   const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
     entries: Array<{ idx: number; when: number; tag: string }>
   }
   const m156 = journal.entries.find((entrada) => entrada.idx === 156)
   const m157 = journal.entries.find((entrada) => entrada.idx === 157)
   const m158 = journal.entries.find((entrada) => entrada.idx === 158)
+  const m159 = journal.entries.find((entrada) => entrada.idx === 159)
+  const m160 = journal.entries.find((entrada) => entrada.idx === 160)
   expect(m156?.tag).toBe('0156_rls_interessados_vnd1')
-  expect(m157?.tag).toBe('0157_interessado_whatsapp_atd2')
-  expect(m158?.tag).toBe('0158_rls_interessado_whatsapp_atd2')
+  expect(m157?.tag).toBe('0157_regras_de_envio')
+  expect(m158?.tag).toBe('0158_permissoes_regras_envio')
+  expect(m159?.tag).toBe('0159_interessado_whatsapp_atd2')
+  expect(m160?.tag).toBe('0160_rls_interessado_whatsapp_atd2')
   expect(m157!.when).toBeGreaterThan(m156!.when)
   expect(m158!.when).toBeGreaterThan(m157!.when)
+  expect(m159!.when).toBeGreaterThan(m158!.when)
+  expect(m160!.when).toBeGreaterThan(m159!.when)
 })

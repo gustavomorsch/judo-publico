@@ -79,7 +79,7 @@ import {
   registrarCliqueGooglePorToken,
 } from '../blocos/reputacao/index.ts'
 import { criarRotasVendas, ligarOportunidadeAoCadastroNaTransacao } from '../blocos/vendas/index.ts'
-import { criarRotasDemoEventos, criarRotasEventos, OUVINTE_COBRANCA_EVENTOS } from '../blocos/eventos/index.ts'
+import { criarRotasDemoEventos, criarRotasEventos, listarPresencasDoDiaNoBanco, OUVINTE_COBRANCA_EVENTOS } from '../blocos/eventos/index.ts'
 import { criarRotasNiveis, FILTROS_LISTA_PESSOAS_NIVEIS } from '../blocos/niveis/index.ts'
 import {
   criarRotasPresenca,
@@ -2293,7 +2293,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route('/api/agenda/compromissos', criarRotasCompromissos({ executarTransacao, agora }))
   app.route('/api/agenda', criarRotasSemanaAgenda({ executarTransacao: executarTransacaoLeitura, agora }))
   app.route('/api/dados-titular', criarRotasDadosTitular({ executarTransacao }))
-  app.route('/api/presencas', criarRotasPresenca({ executarTransacaoLeitura, agora }))
+  app.route('/api/presencas', criarRotasPresenca({ executarTransacaoLeitura, agora, listarEventosDoDia: listarPresencasDoDiaNoBanco }))
   app.route('/api/retencao', criarRotasRetencao({ executarTransacaoLeitura, agora }))
   app.route('/api/demo/retencao', criarRotasDemoRetencao({ executarTransacaoSistema, agora }))
   app.route(
@@ -2349,7 +2349,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       agora,
     }),
   )
-  app.route('/api/fila', criarRotasFila({ executarTransacao }))
+  app.route('/api/fila', criarRotasFila({ executarTransacao, agora }))
   // Rota pública fora do middleware de /api/*: autenticada por assinatura HMAC por origem e limitada por LIMITE_WEBHOOK.
   const rotasWebhooks = criarRotasWebhooks({
     origens: dependencias.origensWebhook,

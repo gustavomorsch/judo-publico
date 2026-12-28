@@ -14,6 +14,7 @@ import {
 import { obterContatoPessoaSistemaNoBanco } from '../pessoas/index.ts'
 import { janelasWhatsapp, mensagens } from './esquema.ts'
 import { TIPO_EVENTO_MENSAGEM_PREPARADA, type ResultadoServicoMensagens } from './mensagens.ts'
+import { podeEnviar, travarEnvioPessoa } from './regras-envio.ts'
 import { esquemaChaveModelo, esquemaPrepararMensagem } from './validacao.ts'
 
 export const TIPO_TAREFA_ENVIAR_API = 'comunicacao.enviar_api'
@@ -49,8 +50,9 @@ export type EntradaEnviarPelaApi = z.input<typeof esquemaEnviarPelaApi>
 
 export interface ResultadoEnviarPelaApi {
   mensagemId: string
-  // Nulo quando a chave já tinha sido usada: nada de novo entrou na fila.
+  // Nulo quando a chave já existia ou o pedido voltou ao envio assistido, sem tarefa externa.
   tarefaId: string | null
+  regra?: import('../../lib/regras-mensagens.ts').DecisaoEnvio
 }
 
 async function janelaEstaAberta(tx: TransacaoNodePg, espacoId: string, telefone: string, agora: Date): Promise<boolean> {
@@ -74,9 +76,9 @@ async function janelaEstaAberta(tx: TransacaoNodePg, espacoId: string, telefone:
  */
 export async function enviarPelaApiNoBanco(
   tx: TransacaoNodePg,
-  contexto: Pick<ContextoSessao, 'espacoId'>,
+  contexto: Pick<ContextoSessao, 'espacoId'> & Partial<Pick<ContextoSessao, 'papel' | 'usuarioId'>>,
   entrada: EntradaEnviarPelaApi,
-  opcoes: { agora: Date },
+  opcoes: { agora: Date; urgente?: boolean; aprovadoPeloDono?: boolean; quantidadeDestinatarios?: number },
 ): Promise<ResultadoServicoMensagens<ResultadoEnviarPelaApi>> {
   const validado = esquemaEnviarPelaApi.safeParse(entrada)
   if (!validado.success) {
@@ -92,12 +94,12 @@ export async function enviarPelaApiNoBanco(
 
   const buscarPelaChave = async (): Promise<ResultadoServicoMensagens<ResultadoEnviarPelaApi> | null> => {
     const [existente] = await tx
-      .select({ id: mensagens.id, canal: mensagens.canal })
+      .select({ id: mensagens.id, canal: mensagens.canal, modeloChave: mensagens.modeloChave })
       .from(mensagens)
       .where(and(eq(mensagens.espacoId, espacoId), eq(mensagens.chaveIdempotencia, chave)))
       .limit(1)
     if (!existente) return null
-    if (existente.canal !== 'api') {
+    if (existente.canal !== 'api' && existente.modeloChave !== MODELO_TEXTO_LIVRE && !obterModeloAprovado(existente.modeloChave)) {
       return { ok: false, status: 409, code: 'CONFLICT', message: 'Esta chave já foi usada em outra mensagem.' }
     }
     return { ok: true, dados: { mensagemId: existente.id, tarefaId: null } }
@@ -118,10 +120,16 @@ export async function enviarPelaApiNoBanco(
   }
   const telefone = pessoa.telefone ? normalizarTelefoneE164(pessoa.telefone) : null
   if (!telefone) {
-    return { ok: false, status: 400, code: 'SEM_TELEFONE', message: `Sem telefone: ${pessoa.nome}` }
+    return { ok: false, status: 400, code: 'SEM_TELEFONE', message: 'Pessoa sem telefone válido.' }
   }
 
-  if (texto !== undefined && !(await janelaEstaAberta(tx, espacoId, telefone, opcoes.agora))) {
+  await travarEnvioPessoa(tx, espacoId, pessoaId)
+  const regra = await podeEnviar(tx, contexto, pessoaId, modelo ?? MODELO_TEXTO_LIVRE, { ...opcoes, canal: 'api' })
+  if (regra.decisao === 'bloqueado') return { ok: false, status: 409, code: 'REGRA_ENVIO', message: regra.motivo }
+
+  // Texto livre precisa continuar autorizado quando o silêncio terminar, sem ocupar a fila até uma falha previsível.
+  const horarioEnvio = regra.decisao === 'agendar' ? new Date(regra.para) : opcoes.agora
+  if (regra.decisao !== 'so_assistido' && texto !== undefined && !(await janelaEstaAberta(tx, espacoId, telefone, horarioEnvio))) {
     return { ok: false, status: 409, code: 'FORA_DA_JANELA', message: MENSAGEM_FORA_DA_JANELA }
   }
 
@@ -136,8 +144,11 @@ export async function enviarPelaApiNoBanco(
       textoFinal: texto ?? aprovado!.textoFinal,
       origemBloco: origem.bloco,
       origemId: origem.id ?? null,
-      canal: 'api',
-      situacao: 'na_fila',
+      canal: regra.decisao === 'so_assistido' ? 'whatsapp_assistido' : 'api',
+      situacao: regra.decisao === 'so_assistido' ? 'preparada' : 'na_fila',
+      motivoRegra: regra.decisao === 'pode' ? null : regra.motivo,
+      agendadaPara: regra.decisao === 'agendar' ? new Date(regra.para) : null,
+      urgenteAprovada: opcoes.urgente === true && opcoes.aprovadoPeloDono === true && contexto.papel === 'dono',
       chaveIdempotencia: chave,
       preparadaEm: opcoes.agora,
     })
@@ -161,8 +172,9 @@ export async function enviarPelaApiNoBanco(
     pessoaId: pessoa.id,
     alvoTipo: 'mensagem',
     alvoId: inserida.id,
-    dados: { modeloChave, origemBloco: origem.bloco, canal: 'api' },
+    dados: { modeloChave, origemBloco: origem.bloco, canal: regra.decisao === 'so_assistido' ? 'whatsapp_assistido' : 'api', urgenteAprovada: opcoes.urgente === true && opcoes.aprovadoPeloDono === true && contexto.papel === 'dono' },
   })
+  if (regra.decisao === 'so_assistido') return { ok: true, dados: { mensagemId: inserida.id, tarefaId: null, regra } }
   const tarefa = await enfileirarTarefaNoBanco(
     tx,
     espacoId,
@@ -170,17 +182,18 @@ export async function enviarPelaApiNoBanco(
       tipo: TIPO_TAREFA_ENVIAR_API,
       chaveIdempotencia: `comunicacao:enviar_api:${inserida.id}`,
       dados: { mensagemId: inserida.id },
+      proximaTentativaEm: regra.decisao === 'agendar' ? new Date(regra.para) : opcoes.agora,
     },
     opcoes.agora,
   )
-  return { ok: true, dados: { mensagemId: inserida.id, tarefaId: tarefa.id ?? null } }
+  return { ok: true, dados: { mensagemId: inserida.id, tarefaId: tarefa.id ?? null, regra } }
 }
 
 export async function consultarEnvioApiNoBanco(tx: TransacaoNodePg, espacoId: string, mensagemId: string) {
   const [linha] = await tx
-    .select({ id: mensagens.id, situacao: mensagens.situacao, falhaCodigo: mensagens.falhaCodigo })
+    .select({ id: mensagens.id, situacao: mensagens.situacao, falhaCodigo: mensagens.falhaCodigo, motivoRegra: mensagens.motivoRegra, agendadaPara: mensagens.agendadaPara })
     .from(mensagens)
-    .where(and(eq(mensagens.espacoId, espacoId), eq(mensagens.id, mensagemId), eq(mensagens.canal, 'api')))
+    .where(and(eq(mensagens.espacoId, espacoId), eq(mensagens.id, mensagemId)))
     .limit(1)
   return linha ?? null
 }
@@ -195,9 +208,9 @@ const esquemaDadosTarefa = z.object({ mensagemId: z.uuid() })
  * transação. Se não dá para saber se a mensagem saiu (tempo esgotado, erro interno da Meta ou queda do servidor no
  * meio), ela fica como sem_confirmacao e ninguém reenvia sozinho: um aviso da Meta ainda pode confirmá-la.
  */
-export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp }): Readonly<Record<string, ExecutorTarefa>> {
+export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp; agora?: () => Date }): Readonly<Record<string, ExecutorTarefa>> {
   return {
-    [TIPO_TAREFA_ENVIAR_API]: async ({ tx, tarefa, agora }) => {
+    [TIPO_TAREFA_ENVIAR_API]: async ({ tx, tarefa, agora: instante }) => {
       const dados = esquemaDadosTarefa.safeParse(tarefa.dados)
       if (!dados.success) throw new ErroTarefaCodigo('DADOS_TAREFA_INVALIDOS')
       const { espacoId } = tarefa
@@ -219,6 +232,8 @@ export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp
       const [mensagem] = await tx
         .select({
           id: mensagens.id,
+          pessoaId: mensagens.pessoaId,
+          urgenteAprovada: mensagens.urgenteAprovada,
           telefone: mensagens.telefone,
           modeloChave: mensagens.modeloChave,
           textoFinal: mensagens.textoFinal,
@@ -230,7 +245,30 @@ export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp
       if (!mensagem) return
 
       const falharSemChamar = async (codigo: string): Promise<void> => {
-        await tx.update(mensagens).set({ situacao: 'falhou', falhaCodigo: codigo }).where(naFila)
+        await tx.update(mensagens).set({ situacao: 'falhou', falhaCodigo: codigo, agendadaPara: null, motivoRegra: null }).where(naFila)
+      }
+
+      await travarEnvioPessoa(tx, espacoId, mensagem.pessoaId)
+      const agora = opcoes.agora?.() ?? instante
+      // A aprovação só foi persistida pelo serviço após conferir o papel do dono no pedido.
+      const regra = await podeEnviar(tx, { espacoId, papel: mensagem.urgenteAprovada ? 'dono' : undefined },
+        mensagem.pessoaId, mensagem.modeloChave, { agora, canal: 'api', urgente: mensagem.urgenteAprovada,
+          aprovadoPeloDono: mensagem.urgenteAprovada })
+      if (regra.decisao === 'agendar') {
+        await tx.update(mensagens).set({ agendadaPara: new Date(regra.para), motivoRegra: regra.motivo }).where(naFila)
+        await enfileirarTarefaNoBanco(tx, espacoId, { tipo: TIPO_TAREFA_ENVIAR_API,
+          chaveIdempotencia: `comunicacao:adiar:${mensagem.id}:${agora.toISOString()}`,
+          dados: { mensagemId: mensagem.id }, proximaTentativaEm: new Date(regra.para) }, agora)
+        return
+      }
+      if (regra.decisao === 'so_assistido') {
+        await tx.update(mensagens).set({ canal: 'whatsapp_assistido', situacao: 'preparada',
+          motivoRegra: regra.motivo, agendadaPara: null }).where(naFila)
+        return
+      }
+      if (regra.decisao === 'bloqueado') {
+        await tx.update(mensagens).set({ situacao: 'falhou', falhaCodigo: 'LIMITE_SEMANAL', motivoRegra: regra.motivo, agendadaPara: null }).where(naFila)
+        return
       }
 
       const ehTextoLivre = mensagem.modeloChave === MODELO_TEXTO_LIVRE
@@ -248,10 +286,14 @@ export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp
 
       const reservadas = await tx
         .update(mensagens)
-        .set({ situacao: 'enviando', tentativaEm: agora })
+        .set({ situacao: 'enviando', tentativaEm: agora, agendadaPara: null, motivoRegra: null })
         .where(naFila)
         .returning({ id: mensagens.id })
       if (reservadas.length === 0) return
+      if (regra.excedeuLimite) await registrarEvento(tx, { espacoId }, {
+        tipo: 'comunicacao.limite_excedido_urgente', pessoaId: mensagem.pessoaId,
+        alvoTipo: 'mensagem', alvoId: mensagem.id, dados: { urgenteAprovada: true, canal: 'api' },
+      })
       // As falhas de antes não contam daqui em diante. Se o servidor cair no meio, a tarefa ainda volta a este executor
       // para marcar sem_confirmacao, em vez de desistir e deixar a mensagem presa em enviando.
       await tx

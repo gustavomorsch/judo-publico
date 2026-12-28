@@ -1104,15 +1104,29 @@
     {
       "idx": 157,
       "version": "7",
-      "when": 1798371334273,
-      "tag": "0157_interessado_whatsapp_atd2",
+      "when": 1798370046238,
+      "tag": "0157_regras_de_envio",
       "breakpoints": true
     },
     {
       "idx": 158,
       "version": "7",
-      "when": 1798371335793,
-      "tag": "0158_rls_interessado_whatsapp_atd2",
+      "when": 1798370057505,
+      "tag": "0158_permissoes_regras_envio",
+      "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1798463619206,
+      "tag": "0159_interessado_whatsapp_atd2",
+      "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1798463620341,
+      "tag": "0160_rls_interessado_whatsapp_atd2",
       "breakpoints": true
     }
   ]

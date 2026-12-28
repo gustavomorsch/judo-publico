@@ -15,7 +15,6 @@ import {
 } from '@/lib/comunicacao'
 import type { ResumoLembretesPagamentoDto } from '@/lib/dinheiro'
 import { formatarDataHoraDocumentos } from '@/lib/documentos'
-import { gerarLinkWhatsApp } from '@/lib/organizacoes'
 import { explicarFalhaMensagem } from '@/lib/whatsapp'
 import type { EspacoUsuario } from './espacos-api'
 import { useTermos } from './use-termos'
@@ -28,7 +27,8 @@ function descreverSituacao(mensagem: MensagemDto, fuso: string): string {
     const quando = mensagem.enviadaEm
       ? `enviada em ${formatarDataHoraDocumentos(mensagem.enviadaEm, fuso)}`
       : `pedida em ${formatarDataHoraDocumentos(mensagem.preparadaEm, fuso)}`
-    return `${ROTULOS_SITUACAO_MENSAGEM[mensagem.situacao]}, ${quando}`
+    const agendamento = mensagem.agendadaPara ? `. Agendada para ${formatarDataHoraDocumentos(mensagem.agendadaPara, fuso)}` : ''
+    return `${ROTULOS_SITUACAO_MENSAGEM[mensagem.situacao]}, ${quando}${agendamento}${mensagem.motivoRegra ? `. ${mensagem.motivoRegra}` : ''}`
   }
   return mensagem.enviadaEm ? `Enviada em ${formatarDataHoraDocumentos(mensagem.enviadaEm, fuso)}` : 'Enviada'
 }
@@ -77,13 +77,13 @@ async function atualizarTextoMensagemApi(id: string, textoFinal: string): Promis
   return ((await resposta.json()) as { mensagem: MensagemDto }).mensagem
 }
 
-async function marcarEnviadaApi(id: string, textoFinal?: string): Promise<MensagemDto> {
+async function marcarEnviadaApi(id: string, textoFinal?: string, urgente?: boolean): Promise<MensagemDto> {
   const resposta = await fetch(`/api/comunicacao/mensagens/${encodeURIComponent(id)}/enviar`, {
     method: 'POST',
     credentials: 'same-origin',
     keepalive: true,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(textoFinal !== undefined ? { textoFinal } : {}),
+    body: JSON.stringify({ ...(textoFinal !== undefined ? { textoFinal } : {}), ...(urgente ? { urgente } : {}) }),
   })
   if (!resposta.ok) {
     throw new Error(await lerMensagemErro(resposta, 'Não foi possível marcar a mensagem como enviada.'))
@@ -157,6 +157,7 @@ export default function TelaMensagensEnviar({
   const queryClient = useQueryClient()
   const { t } = useTermos(espaco)
   const ehLembretesDinheiro = origemFiltro === 'dinheiro'
+  const [urgenteId, setUrgenteId] = useState<string | null>(null)
   const [aba, setAba] = useState<AbaMensagens>('preparada')
   const [mensagemAtivaId, setMensagemAtivaId] = useState<string | null>(null)
   const [rascunhos, setRascunhos] = useState<Record<string, string>>({})
@@ -167,6 +168,7 @@ export default function TelaMensagensEnviar({
   const [erroAcao, setErroAcao] = useState<string | null>(null)
   const [dataDemoLembretes, setDataDemoLembretes] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const janelaEnvioRef = useRef<Window | null>(null)
   const contadorLoteDemoRef = useRef(0)
 
   const chavePreparadas = ['comunicacao', 'mensagens', espaco.id, 'preparada', origemFiltro ?? ''] as const
@@ -260,16 +262,23 @@ export default function TelaMensagensEnviar({
     mutationFn: ({
       id,
       textoFinal,
+      urgente,
     }: {
       id: string
       textoFinal?: string
       proximaId: string | null
-    }) => marcarEnviadaApi(id, textoFinal),
+      urgente?: boolean
+    }) => marcarEnviadaApi(id, textoFinal, urgente),
     onMutate: () => {
       setErroAcao(null)
       setAvisoStatus(null)
     },
     onSuccess: (enviada, variaveis) => {
+      setUrgenteId(null)
+      if (janelaEnvioRef.current) {
+        janelaEnvioRef.current.location.href = enviada.linkWhatsApp
+        janelaEnvioRef.current = null
+      }
       const agora = Date.now()
       setAgoraMs(agora)
       setRecemEnviada({ mensagem: enviada, proximaId: variaveis.proximaId })
@@ -295,6 +304,8 @@ export default function TelaMensagensEnviar({
       void queryClient.invalidateQueries({ queryKey: chaveEnviadas })
     },
     onError: (falha) => {
+      janelaEnvioRef.current?.close()
+      janelaEnvioRef.current = null
       setErroAcao(
         falha instanceof Error
           ? falha.message
@@ -404,6 +415,7 @@ export default function TelaMensagensEnviar({
   }
 
   function aoClicarEnviar(evento: React.MouseEvent<HTMLAnchorElement>) {
+    evento.preventDefault()
     if (!mensagemAtual || ocupado) {
       evento.preventDefault()
       return
@@ -415,11 +427,18 @@ export default function TelaMensagensEnviar({
       textareaRef.current?.focus()
       return
     }
+    janelaEnvioRef.current = window.open('about:blank', '_blank')
+    if (!janelaEnvioRef.current) {
+      setErroAcao('Permita abrir uma nova aba para enviar pelo WhatsApp.')
+      return
+    }
+    janelaEnvioRef.current.opener = null
     const proximaId = calcularProximaId(mensagemAtual.id)
     marcarEnviada.mutate({
       id: mensagemAtual.id,
       textoFinal: textoFoiEditado ? limpo : undefined,
       proximaId,
+      urgente: urgenteId === mensagemAtual.id,
     })
   }
 
@@ -432,11 +451,6 @@ export default function TelaMensagensEnviar({
     setAvisoStatus(null)
     setMensagemAtivaId(alvo?.id ?? null)
   }
-
-  const linkWhatsAppAtual = mensagemAtual
-    ? gerarLinkWhatsApp(mensagemAtual.telefone, textoAtual.trim() || mensagemAtual.textoFinal) ??
-      mensagemAtual.linkWhatsApp
-    : ''
 
   const proximaDisponivel = recemEnviada
     ? listaPreparadas.find((item) => item.id === recemEnviada.proximaId) ?? listaPreparadas[0] ?? null
@@ -743,9 +757,14 @@ export default function TelaMensagensEnviar({
                   />
                 </div>
 
+                {espaco.papel === 'dono' && <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" checked={urgenteId === mensagemAtual.id} disabled={ocupado} onChange={(e) => setUrgenteId(e.target.checked ? mensagemAtual.id : null)} />
+                  Aviso urgente: aprovo ultrapassar o limite semanal. O silêncio continua valendo.
+                </label>}
+                {mensagemAtual.motivoRegra && <p role="status">{mensagemAtual.motivoRegra}</p>}
                 <div className="flex flex-wrap items-center gap-2">
                   <a
-                    href={linkWhatsAppAtual}
+                    href="#enviar"
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-disabled={ocupado || !textoAtual.trim() ? 'true' : undefined}

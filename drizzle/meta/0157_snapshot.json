@@ -1,5 +1,5 @@
 {
-  "id": "64e99d69-542c-4a79-af76-905300225b82",
+  "id": "3eb255fa-803f-45b6-be0d-aab844a0757b",
   "prevId": "b2028b44-a735-47ea-804e-f22e2ec829ec",
   "version": "7",
   "dialect": "postgresql",
@@ -4928,6 +4928,27 @@
           "notNull": true,
           "default": 10
         },
+        "silencio_inicio": {
+          "name": "silencio_inicio",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1260
+        },
+        "silencio_fim": {
+          "name": "silencio_fim",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 480
+        },
+        "limite_semanal_mensagens": {
+          "name": "limite_semanal_mensagens",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 3
+        },
         "uf": {
           "name": "uf",
           "type": "text",
@@ -4974,6 +4995,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "espacos_regras_mensagens_validas": {
+          "name": "espacos_regras_mensagens_validas",
+          "value": "\"espacos\".\"silencio_inicio\" between 0 and 1439 and \"espacos\".\"silencio_fim\" between 0 and 1439 and \"espacos\".\"silencio_inicio\" <> \"espacos\".\"silencio_fim\" and \"espacos\".\"limite_semanal_mensagens\" between 1 and 100"
+        },
         "espacos_blocos_ligados_validos": {
           "name": "espacos_blocos_ligados_validos",
           "value": "case when array_ndims(\"espacos\".\"blocos_ligados\") = 1 then\n    \"espacos\".\"blocos_ligados\" <@ ARRAY['nucleo', 'pessoas', 'agenda', 'presenca', 'niveis', 'documentos', 'equipe', 'dinheiro']::text[]\n    and \"espacos\".\"blocos_ligados\" @> ARRAY['nucleo']::text[]\n    and array_position(\"espacos\".\"blocos_ligados\", null) is null\n    and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'nucleo')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'pessoas')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'agenda')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'presenca')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'niveis')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'documentos')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'equipe')) <= 1 and cardinality(array_positions(\"espacos\".\"blocos_ligados\", 'dinheiro')) <= 1\n    else false end"
@@ -7833,6 +7858,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "agendada_para": {
+          "name": "agendada_para",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "motivo_regra": {
+          "name": "motivo_regra",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "urgente_aprovada": {
+          "name": "urgente_aprovada",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "falha_codigo": {
           "name": "falha_codigo",
           "type": "text",
@@ -8961,13 +9005,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "responsavel_nome_a_confirmar": {
-          "name": "responsavel_nome_a_confirmar",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "telefone": {
           "name": "telefone",
           "type": "text",
@@ -9244,10 +9281,6 @@
           "name": "oportunidades_responsavel_nome_valido",
           "value": "\"oportunidades\".\"responsavel_nome\" is null or (btrim(\"oportunidades\".\"responsavel_nome\") = \"oportunidades\".\"responsavel_nome\" and char_length(\"oportunidades\".\"responsavel_nome\") between 1 and 200)"
         },
-        "oportunidades_responsavel_nome_a_confirmar_coerente": {
-          "name": "oportunidades_responsavel_nome_a_confirmar_coerente",
-          "value": "not \"oportunidades\".\"responsavel_nome_a_confirmar\" or \"oportunidades\".\"responsavel_nome\" is not null"
-        },
         "oportunidades_crianca_nome_valido": {
           "name": "oportunidades_crianca_nome_valido",
           "value": "\"oportunidades\".\"crianca_nome\" is null or (btrim(\"oportunidades\".\"crianca_nome\") = \"oportunidades\".\"crianca_nome\" and char_length(\"oportunidades\".\"crianca_nome\") between 1 and 120)"
@@ -9270,7 +9303,7 @@
         },
         "oportunidades_proxima_acao_valida": {
           "name": "oportunidades_proxima_acao_valida",
-          "value": "\"oportunidades\".\"proxima_acao\" is null or \"oportunidades\".\"proxima_acao\" in ('responder', 'marcar_experimental', 'perguntar_como_foi', 'remarcar')"
+          "value": "\"oportunidades\".\"proxima_acao\" is null or \"oportunidades\".\"proxima_acao\" in ('marcar_experimental', 'perguntar_como_foi', 'remarcar')"
         },
         "oportunidades_proxima_acao_com_dia": {
           "name": "oportunidades_proxima_acao_com_dia",

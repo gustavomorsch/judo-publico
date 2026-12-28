@@ -16,6 +16,8 @@ export async function baixarDia(espacoId: string, signal?: AbortSignal): Promise
   if (!resposta.ok) throw new ErroApiAuth(resposta.status, 'PREPARO_INDISPONIVEL', 'Não foi possível baixar as listas do dia.')
   const dia = await resposta.json() as PreparoDia
   if (dia.espacoId !== espacoId || dia.usuarioId !== contexto?.usuarioId) throw new ErroApiAuth(409, 'CONTEXTO_ALTERADO', 'O contexto mudou. Abra o Hoje novamente.')
+  // Eventos que já estavam no celular continuam valendo se só eles não vieram agora (EVT.4).
+  if (dia.eventosIndisponiveis) dia.eventos = (await lerDiaLocal(espacoId))?.eventos
   if (contexto?.espacoAtivo?.id === espacoId) await salvarDiaLocal(espacoId, contexto.usuarioId, dia)
   return dia
 }

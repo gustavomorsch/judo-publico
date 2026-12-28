@@ -1,4 +1,4 @@
-import type { EventoComInscricoesDto, EventoEspacoDto, EventoResumoDto, InscricaoComNomeDto, ListaEventosDto, OpcoesEventoDto } from '../../src/lib/eventos'
+import type { EventoComInscricoesDto, EventoEspacoDto, EventoResumoDto, InscricaoComNomeDto, InscritoPresencaDto, ListaEventosDto, OpcoesEventoDto, PresencaEventoDto } from '../../src/lib/eventos'
 
 const id = (n: number) => `019a0000-0000-7000-8000-${String(n).padStart(12, '0')}`
 const NOME_LONGO = 'Exame de encerramento do ano do Centro Educacional Professora Maria Aparecida dos Santos Albuquerque de Oliveira'
@@ -64,4 +64,29 @@ export const OPCOES_EVENTO: OpcoesEventoDto = {
   listasAvaliacao: [{ dataAvaliacao: '2026-12-15', incluidos: 22 }, { dataAvaliacao: '2026-12-20', incluidos: 0 }],
   taxas: [{ id: id(91), nome: 'Taxa de exame', precoCentavos: 9_000 }, { id: id(92), nome: 'Taxa sem preço', precoCentavos: null }],
   termos: [{ id: id(90), titulo: 'Autorização de evento' }],
+}
+
+// Presença e resultado no dia (EVT.4): cada estado do nível, nome longo com e sem espaço, e nível de nome longo.
+const naLista = (n: number, nome: string, dados: Partial<InscritoPresencaDto> = {}): InscritoPresencaDto => ({
+  inscricaoId: id(n), nome, situacao: 'confirmado', resultado: null, marcadoEm: null, nivel: { situacao: 'novo', nome: 'Amarela' }, ...dados,
+})
+export const PRESENCA_PIOR_CASO: PresencaEventoDto = {
+  eventoId: EVENTO_RESUMO.id,
+  nome: NOME_LONGO,
+  data: '2026-12-15',
+  hora: '10:00',
+  cancelado: false,
+  chegouODia: true,
+  temResultado: true,
+  semConfirmacao: 1_003,
+  inscritos: [
+    naLista(1, 'Ana Exemplo'),
+    naLista(2, 'Maria Aparecida dos Santos Albuquerque de Oliveira', { nivel: { situacao: 'novo', nome: 'Laranja com ponta verde e identificação da federação estadual' } }),
+    naLista(3, 'Wolfeschlegelsteinhausenbergerdorffwelchevoralternwaren', { nivel: { situacao: 'ja_tem', nome: 'Amarela' } }),
+    naLista(4, 'Bruno Exemplo', { nivel: { situacao: 'ultimo', nome: null } }),
+    naLista(5, 'Carla Exemplo', { nivel: { situacao: 'indefinido', nome: null } }),
+    naLista(6, 'Davi Exemplo', { situacao: 'compareceu', resultado: 'aprovado', marcadoEm: '2026-12-15T13:00:00.000Z', nivel: { situacao: 'registrado', nome: 'Amarela' } }),
+    naLista(7, 'Eva Exemplo', { situacao: 'compareceu', resultado: 'aprovado', marcadoEm: '2026-12-15T13:00:00.000Z', nivel: { situacao: 'sem_registro', nome: null } }),
+    naLista(8, 'Fábio Exemplo', { situacao: 'ausente', marcadoEm: '2026-12-15T13:00:00.000Z', nivel: null }),
+  ],
 }

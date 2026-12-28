@@ -82,3 +82,5 @@ export {
 export { listarMensagensDoRegistroNoBanco } from './registro-automacoes.ts'
 
 export { lerConfiguracaoEspacoNoBanco as lerConfiguracaoMensagensNoBanco } from './servico.ts'
+
+export { podeEnviar, type OpcoesPodeEnviar } from './regras-envio.ts'

@@ -167,7 +167,7 @@ test.describe('DIN.15: Lembrete de pagamento pelo WhatsApp do dono', () => {
   }) => {
     const ambiente = await subirServidorLembretesE2e()
     try {
-      await page.route('https://wa.me/**', (route) => route.abort())
+      await page.context().route('https://wa.me/**', (route) => route.fulfill({ body: 'WhatsApp simulado.' }))
       await entrarComo(page, ambiente, DEMO_EMAILS.donoA)
 
       // Navega pelo menu para "Lembretes de hoje".
@@ -213,13 +213,13 @@ test.describe('DIN.15: Lembrete de pagamento pelo WhatsApp do dono', () => {
       // Tocar em Enviar abre wa.me da Carla com o texto pronto e marca como enviada (CA2).
       const linkEnviar = page.getByRole('link', { name: 'Enviar', exact: true })
       const href = await linkEnviar.getAttribute('href')
-      expect(href).toMatch(/^https:\/\/wa\.me\/5521999990020\?text=/)
-      expect(decodeURIComponent(href ?? '')).toContain('https://pag.exemplo.invalid/cobranca-carla-antes')
-
-      await linkEnviar.evaluate((el) => {
-        el.addEventListener('click', (e) => e.preventDefault(), { once: true })
-      })
+      expect(href).toBe('#enviar')
+      const aberta = page.waitForEvent('popup')
       await linkEnviar.click()
+      const janela = await aberta
+      await expect(janela).toHaveURL(/^https:\/\/wa\.me\/5521999990020\?text=/)
+      expect(decodeURIComponent(janela.url())).toContain('https://pag.exemplo.invalid/cobranca-carla-antes')
+      await janela.close()
       await expect(page.getByText(/Marcada como enviada\./)).toBeVisible()
 
       // Dá baixa na cobrança de R$ 180,00 (vence 20/12) via API autenticada no navegador e confere no banco.

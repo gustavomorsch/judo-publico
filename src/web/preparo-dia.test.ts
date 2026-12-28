@@ -99,3 +99,11 @@ it('VND.1: sem sinal, a experimental mostra a marcação mais recente da fila e 
   expect(lista.visitantes ?? []).toEqual([])
   expect(lista.jaRegistrada).toBe(true)
 })
+
+it('EVT.4: quando só os eventos não vieram, guarda as listas novas e mantém os eventos que o celular já tinha', async () => {
+  const eventos = [{ eventoId: 'ev' }] as unknown as PreparoDia['eventos']
+  await salvarDiaLocal('e', 'u', { ...dia, listas: [], eventos })
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ ...dia, eventosIndisponiveis: true })))
+  await baixarDia('e')
+  expect(await lerDiaLocal('e')).toMatchObject({ listas: [{ compromisso: { id: 'c' } }], eventos, eventosIndisponiveis: true })
+})

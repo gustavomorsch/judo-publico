@@ -166,6 +166,13 @@ test('COM.1 (375px): dono abre Configurações > Mensagens, edita lembrete com p
     await expect(page.getByRole('heading', { name: 'Lembrete antes do vencimento' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 
+    await page.getByLabel('Início do silêncio').fill('20:00')
+    await page.getByRole('button', { name: 'Salvar regras de envio' }).click()
+    await expect(page.getByText('Regras de envio salvas.')).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('Início do silêncio')).toHaveValue('20:00')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+
     // CA2: edita o lembrete antes do vencimento e confere a prévia exata.
     await page.getByRole('button', { name: 'Editar Lembrete antes do vencimento' }).click()
     const campo = page.getByLabel('Texto da mensagem')
@@ -176,12 +183,12 @@ test('COM.1 (375px): dono abre Configurações > Mensagens, edita lembrete com p
 
     // CA3: variável desconhecida é recusada pelo servidor com mensagem exata.
     await campo.fill('Oi, {{responsavel}}! Informe o {{cpf}}.')
-    await page.getByRole('button', { name: 'Salvar' }).click()
+    await page.getByRole('button', { name: 'Salvar', exact: true }).click()
     await expect(page.getByRole('alert')).toHaveText('Variável desconhecida: cpf')
 
     // Corrige e salva.
     await campo.fill('Oi, {{responsavel}}! A mensalidade de {{aluno}} vence dia {{vencimento}}.')
-    await page.getByRole('button', { name: 'Salvar' }).click()
+    await page.getByRole('button', { name: 'Salvar', exact: true }).click()
     await expect(page.getByRole('status')).toHaveText('Modelo "Lembrete antes do vencimento" salvo.')
 
     // Recarrega e confirma persistência + CA4 (Restaurar padrão).

@@ -1,10 +1,11 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
+import type { PresencaEventoDto } from '../../lib/eventos.ts'
 import type { PeriodoFrequencia } from '../../lib/frequencia.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { Bindings } from '../../servidor/bindings.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
-import { exigirPapel } from '../nucleo/index.ts'
+import { exigirPapel, papelAtendeMinimo } from '../nucleo/index.ts'
 import {
   frequenciaGrupo,
   listarFrequenciaGrupos,
@@ -51,6 +52,8 @@ function extrairPeriodoQuery(
 export function criarRotasPresenca(dependencias: {
   executarTransacaoLeitura: ExecutorTransacaoPresencaComEnv
   agora?: () => Date
+  // Vem do bloco de eventos pelo app: importar aqui fecharia um ciclo entre os blocos (EVT.4).
+  listarEventosDoDia?: (tx: TransacaoNodePg, contexto: ContextoSessao, dia: string, agora: Date) => Promise<PresencaEventoDto[]>
 }) {
   const rotas = new Hono<{ Bindings: Bindings; Variables: VariaveisRotasPresenca }>()
 
@@ -58,10 +61,20 @@ export function criarRotasPresenca(dependencias: {
     c.header('Cache-Control', 'no-store')
     const contexto = c.get('contexto')
     try {
-      return c.json(await prepararDia(
-        (ctx, fn) => dependencias.executarTransacaoLeitura(c.env, ctx, fn),
-        contexto, dependencias.agora?.() ?? new Date(),
-      ))
+      const agora = dependencias.agora?.() ?? new Date()
+      const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
+        dependencias.executarTransacaoLeitura(c.env, ctx, fn)
+      const preparo = await prepararDia(executar, contexto, agora)
+      const { listarEventosDoDia } = dependencias
+      if (!listarEventosDoDia || !papelAtendeMinimo(contexto.papel, 'dono')) return c.json(preparo)
+      try {
+        const eventos = await executar(contexto, (tx) => listarEventosDoDia(tx, contexto, preparo.dia, agora))
+        return c.json({ ...preparo, eventos })
+      } catch (erro) {
+        // Falha nos eventos não pode tirar do dono as listas de presença.
+        console.error(JSON.stringify({ rota: '/api/presencas/preparo-dia', parte: 'eventos', codigo: extrairCodigoErroBanco(erro), espacoId: contexto.espacoId, usuarioId: contexto.usuarioId }))
+        return c.json({ ...preparo, eventosIndisponiveis: true })
+      }
     } catch {
       return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível preparar o dia.' } }, 500)
     }

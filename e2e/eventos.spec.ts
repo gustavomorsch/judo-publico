@@ -10,7 +10,7 @@ import { comTransacaoNoBanco, comTransacaoUsuarioNoBanco, type TransacaoNodePg }
 import type { Bindings } from '../src/servidor/bindings.ts'
 import { prepararBanco } from '../tests/banco/preparar.ts'
 import { gerarId } from '../src/blocos/nucleo/index.ts'
-import { EVENTO_PIOR_CASO, LISTA_EVENTOS, OPCOES_EVENTO } from '../tests/fixtures/eventos.pior-caso.ts'
+import { EVENTO_PIOR_CASO, LISTA_EVENTOS, OPCOES_EVENTO, PRESENCA_PIOR_CASO } from '../tests/fixtures/eventos.pior-caso.ts'
 
 const AGORA = new Date('2026-12-01T15:00:00Z')
 
@@ -200,5 +200,74 @@ test('EVT.2: pior caso sem rolagem horizontal na lista, no formulário e no pain
     await page.getByRole('region', { name: 'Confirmados' }).getByRole('button', { name: 'Cancelar inscrição' }).click()
     await conferirLarguras(page)
     await page.screenshot({ path: 'test-results/pior-caso/evento.png', fullPage: true })
+    await page.route(`**/api/eventos/${EVENTO_PIOR_CASO.id}/presenca`, (rota) => rota.fulfill({ json: PRESENCA_PIOR_CASO }))
+    await page.goto(`${ambiente.base}/eventos/${EVENTO_PIOR_CASO.id}/presenca`)
+    await page.getByRole('group', { name: 'Davi Exemplo' }).getByRole('button', { name: 'Não aprovado' }).click()
+    await conferirLarguras(page)
+    await page.screenshot({ path: 'test-results/pior-caso/evento-presenca.png', fullPage: true })
   } finally { await ambiente.fechar() }
+})
+
+test('EVT.4: no dia do exame, sem sinal, o dono marca o resultado, reabre o app e tudo chega quando a rede volta', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const ambiente = await prepararAmbiente()
+  const contexto = await browser.newContext({ viewport: { width: 375, height: 812 }, serviceWorkers: 'allow' })
+  try {
+    let page = await contexto.newPage()
+    await page.clock.install({ time: AGORA })
+    await ambiente.autenticar(page, DEMO_EMAILS.donoA)
+    const api = async <T,>(caminho: string, data: object) => {
+      const resposta = await page.request.post(`${ambiente.base}/api/eventos${caminho}`, { data })
+      expect(resposta.ok(), await resposta.text()).toBe(true)
+      return (await resposta.json()) as T
+    }
+    const evento = await api<{ id: string }>('', { tipo: 'exame_faixa', nome: 'Exame de hoje', localId: DEMO_IDS.localA, data: '2026-12-01', hora: '16:00' })
+    const inscricoes: string[] = []
+    for (const pessoaId of [DEMO_IDS.anaA, DEMO_IDS.bentoA]) {
+      const { id } = await api<{ id: string }>(`/${evento.id}/inscricoes`, { pessoaId })
+      await api(`/inscricoes/${id}/confirmar`, {})
+      inscricoes.push(id)
+    }
+    const situacoes = async () =>
+      (await ambiente.banco.db.execute<{ situacao: string; resultado: string | null }>(sql`
+        select situacao, resultado from public.inscricoes where evento_id = ${evento.id}::uuid order by id`)).rows
+    const progressoesDoExame = async () =>
+      (await ambiente.banco.db.execute<{ pessoa: string; origem: string; dia: string }>(sql`
+        select pessoa_id::text as pessoa, origem, concedida_em::text as dia from public.progressoes
+        where espaco_id = ${DEMO_IDS.espacoA}::uuid and concedida_em = '2026-12-01'`)).rows
+
+    await page.goto(`${ambiente.base}/hoje`)
+    await expect(page.getByText('Listas do dia disponíveis sem internet.')).toBeVisible()
+    await expect(page.getByText('0 de 2 marcados')).toBeVisible()
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
+
+    await contexto.setOffline(true)
+    await page.reload()
+    await expect(page.getByText('As listas baixadas estão disponíveis neste aparelho.')).toBeVisible()
+    await page.locator(`a[href="/eventos/${evento.id}/presenca"]`).click()
+    await page.getByRole('group', { name: 'Ana Souza' }).getByRole('button', { name: 'Aprovado', exact: true }).click()
+    await page.getByRole('group', { name: 'Bento Souza' }).getByRole('button', { name: 'Não veio' }).click()
+    await page.getByRole('button', { name: 'Salvar', exact: true }).click()
+    await expect(page.getByText(/^2 marcações guardadas na fila, aguardando envio/)).toBeVisible()
+    expect(await situacoes()).toEqual([{ situacao: 'confirmado', resultado: null }, { situacao: 'confirmado', resultado: null }])
+
+    // Fecha e reabre o app, ainda sem rede: a marcação continua lá.
+    await page.close()
+    page = await contexto.newPage()
+    await page.clock.install({ time: AGORA })
+    await page.goto(`${ambiente.base}/eventos/${evento.id}/presenca`)
+    await expect(page.getByText('2 de 2 marcados')).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Ana Souza' }).getByRole('button', { name: 'Aprovado', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+    await contexto.setOffline(false)
+    await expect.poll(situacoes, { timeout: 20_000 }).toEqual([{ situacao: 'compareceu', resultado: 'aprovado' }, { situacao: 'ausente', resultado: null }])
+    expect(await progressoesDoExame()).toEqual([{ pessoa: DEMO_IDS.anaA, origem: 'exame', dia: '2026-12-01' }])
+    await expect(page.getByRole('group', { name: 'Ana Souza' }).getByText(/^Na ficha: faixa /)).toBeVisible({ timeout: 20_000 })
+
+    const historico = await page.request.get(`${ambiente.base}/api/pessoas/${DEMO_IDS.anaA}/ficha`)
+    expect(await historico.text()).toContain('Resultado aprovado em Exame de hoje')
+    await page.getByRole('link', { name: 'Voltar para o evento' }).click()
+    await expect(page.getByText('Compareceu · Aprovado')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Marcar presença' })).toBeVisible()
+  } finally { await contexto.close(); await ambiente.fechar() }
 })

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { DEMO_EMAILS, semearEspacosDemo } from '../scripts/seed-demo.ts'
+import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../scripts/seed-demo.ts'
 import { MENSAGEM_ENVIO_CODIGO } from '../src/lib/validacao-auth.ts'
 import { criarApp } from '../src/servidor/app.ts'
 import { comBancoAuthNoBanco, type TransacaoAuth } from '../src/servidor/autenticacao.ts'
@@ -57,7 +57,7 @@ async function servirArquivoEstatico(caminhoUrl: string, res: ServerResponse): P
   }
 }
 
-async function subirServidorEnvioAssistidoE2e() {
+async function subirServidorEnvioAssistidoE2e(agora = new Date('2026-12-23T15:00:00Z')) {
   const banco: BancoTeste = await prepararBanco()
   await semearEspacosDemo(banco.db, { ambiente: 'teste' })
 
@@ -72,6 +72,7 @@ async function subirServidorEnvioAssistidoE2e() {
   }
 
   const app = criarApp({
+    agora: () => agora,
     executarBancoAuth: (_env, fn) => comBancoAuthNoBanco(banco.db, (tx) => fn(tx as unknown as TransacaoAuth)),
     executarTransacaoUsuario: (_env, usuarioId, fn) =>
       comTransacaoUsuarioNoBanco(banco.db, usuarioId, (tx) => fn(tx as unknown as TransacaoNodePg)),
@@ -161,7 +162,7 @@ test.describe('COM.2: Envio assistido pelo WhatsApp no celular (375x812)', () =>
     const ambiente = await subirServidorEnvioAssistidoE2e()
     try {
       // Impede navegação externa real para wa.me mantendo verificação do link montado.
-      await page.route('https://wa.me/**', (route) => route.abort())
+      await page.context().route('https://wa.me/**', (route) => route.fulfill({ body: 'WhatsApp simulado.' }))
       await entrarComo(page, ambiente, DEMO_EMAILS.donoA)
 
       await page.goto(`${ambiente.baseUrl}/mensagens`)
@@ -183,13 +184,17 @@ test.describe('COM.2: Envio assistido pelo WhatsApp no celular (375x812)', () =>
         const linkEnviar = page.getByRole('link', { name: 'Enviar', exact: true })
         await expect(linkEnviar).toBeVisible()
         const href = await linkEnviar.getAttribute('href')
-        expect(href).toMatch(/^https:\/\/wa\.me\/\d+\?text=.+/)
+        expect(href).toBe('#enviar')
 
         // Impede abrir aba externa real no navegador headless enquanto exercita o clique real.
         await linkEnviar.evaluate((el) => {
           el.addEventListener('click', (e) => e.preventDefault(), { once: true })
         })
+        const aberta = page.waitForEvent('popup')
         await linkEnviar.click()
+        const janela = await aberta
+        await expect(janela).toHaveURL(/^https:\/\/wa\.me\/\d+\?text=.+/)
+        await janela.close()
         await expect(page.getByText(/Marcada como enviada\./)).toBeVisible()
         await expect(page.getByRole('button', { name: /Desfazer/ })).toBeVisible()
 
@@ -201,7 +206,11 @@ test.describe('COM.2: Envio assistido pelo WhatsApp no celular (375x812)', () =>
           await linkReenviar.evaluate((el) => {
             el.addEventListener('click', (e) => e.preventDefault(), { once: true })
           })
+          const reaberta = page.waitForEvent('popup')
           await linkReenviar.click()
+          const janela = await reaberta
+          await expect(janela).toHaveURL(/^https:\/\/wa\.me\/\d+\?text=.+/)
+          await janela.close()
           await expect(page.getByText(/Marcada como enviada\./)).toBeVisible()
         }
 
@@ -235,4 +244,29 @@ test.describe('COM.2: Envio assistido pelo WhatsApp no celular (375x812)', () =>
       await ambiente.fechar()
     }
   })
+})
+
+
+test('COM.6: clique no silêncio mantém a mensagem pendente e fecha a aba sem abrir WhatsApp', async ({ page }) => {
+  const ambiente = await subirServidorEnvioAssistidoE2e(new Date('2026-12-24T01:00:00Z'))
+  const externos: string[] = []
+  try {
+    await page.context().route('https://wa.me/**', (route) => {
+      externos.push(route.request().url())
+      return route.fulfill({ body: 'WhatsApp simulado.' })
+    })
+    await entrarComo(page, ambiente, DEMO_EMAILS.donoA)
+    await page.goto(`${ambiente.baseUrl}/mensagens`)
+    await page.getByRole('link', { name: 'Enviar', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('Horário de silêncio.')
+    await expect(page.getByRole('alert')).toContainText('08:00')
+    await expect.poll(() => page.context().pages().filter((p) => p !== page).length).toBe(0)
+    expect(externos).toEqual([])
+    await expect(page.getByRole('button', { name: /Desfazer/ })).toHaveCount(0)
+    const resposta = await page.request.get(`${ambiente.baseUrl}/api/comunicacao/mensagens?situacao=preparada`)
+    expect(resposta.status()).toBe(200)
+    expect((await resposta.json()).mensagens).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: DEMO_IDS.mensagemPreparadaA1, situacao: 'preparada', enviadaEm: null }),
+    ]))
+  } finally { await ambiente.fechar() }
 })
