@@ -6,12 +6,18 @@ import { esquemaRegrasMensagens } from '../../lib/regras-mensagens.ts'
 import { lerRegrasMensagensNoBanco, salvarRegrasMensagensNoBanco, registrarEvento } from '../nucleo/index.ts'
 import { exigirPapel } from '../nucleo/index.ts'
 import { registrarRotasMensagens } from './rotas-mensagens.ts'
+import { atualizarPreferenciaEnvio, listarPreferenciasEnvio } from './preferencias.ts'
 import {
   listarModelosMensagem,
   restaurarModeloMensagem,
   salvarModeloMensagem,
 } from './servico.ts'
-import { esquemaSalvarModelo, type EntradaSalvarModelo } from './validacao.ts'
+import {
+  esquemaAtualizarPreferenciaEnvio,
+  esquemaSalvarModelo,
+  type EntradaAtualizarPreferenciaEnvio,
+  type EntradaSalvarModelo,
+} from './validacao.ts'
 
 export type VariaveisRotasComunicacao = {
   contexto: ContextoSessao
@@ -163,6 +169,80 @@ export function criarRotasComunicacao(dependencias: {
     } catch (erro) {
       registrarErroSemTexto('/api/comunicacao/regras-envio', erro, contexto)
       return c.json({ error: { code: 'INTERNAL', message: 'Não foi possível salvar as regras.' } }, 500)
+    }
+  })
+
+  // Papel mínimo: dono (dono e rahz leem; equipe recebe 403). Lista preferências de envio por tipo da pessoa.
+  rotas.get('/pessoas/:pessoaId/preferencias', exigirPapel('dono'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    const pessoaId = c.req.param('pessoaId')
+    const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
+      executarLeitura(c.env, ctx, fn)
+    try {
+      const resultado = await listarPreferenciasEnvio(executar, contexto, pessoaId)
+      if (!resultado.ok) {
+        return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
+      }
+      return c.json(resultado.dados, 200)
+    } catch (erro) {
+      registrarErroSemTexto('/api/comunicacao/pessoas/:pessoaId/preferencias', erro, contexto)
+      return c.json(
+        { error: { code: 'INTERNAL', message: 'Não foi possível carregar as preferências no momento.' } },
+        500,
+      )
+    }
+  })
+
+  // Papel mínimo: dono (só o dono grava; equipe e rahz recebem 403). Muda um tipo de preferência da pessoa.
+  rotas.put('/pessoas/:pessoaId/preferencias', exigirPapel('dono'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    if (contexto.papel !== 'dono') {
+      return c.json(
+        { error: { code: 'FORBIDDEN', message: 'Só o dono altera as preferências de envio.' } },
+        403,
+      )
+    }
+    const pessoaId = c.req.param('pessoaId')
+    let corpoBruto: unknown
+    try {
+      corpoBruto = await c.req.json()
+    } catch {
+      return c.json({ error: { code: 'VALIDATION_FAILED', message: 'Formato JSON inválido.' } }, 400)
+    }
+    const corpoValidado = esquemaAtualizarPreferenciaEnvio.safeParse(corpoBruto)
+    if (!corpoValidado.success) {
+      return c.json(
+        {
+          error: {
+            code: 'VALIDATION_FAILED',
+            message: corpoValidado.error.issues[0]?.message || 'Verifique os dados informados.',
+          },
+        },
+        400,
+      )
+    }
+    const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
+      dependencias.executarTransacao(c.env, ctx, fn)
+    try {
+      const resultado = await atualizarPreferenciaEnvio(
+        executar,
+        contexto,
+        pessoaId,
+        corpoValidado.data as EntradaAtualizarPreferenciaEnvio,
+        { canal: 'dono', agora: dependencias.agora },
+      )
+      if (!resultado.ok) {
+        return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
+      }
+      return c.json(resultado.dados, 200)
+    } catch (erro) {
+      registrarErroSemTexto('/api/comunicacao/pessoas/:pessoaId/preferencias', erro, contexto)
+      return c.json(
+        { error: { code: 'INTERNAL', message: 'Não foi possível salvar a preferência no momento.' } },
+        500,
+      )
     }
   })
 

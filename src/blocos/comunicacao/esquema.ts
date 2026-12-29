@@ -19,15 +19,25 @@ import {
   type CategoriaMetaModelo,
   type SituacaoMensagem,
 } from '../../lib/comunicacao.ts'
+import {
+  CANAIS_PREFERENCIA_ENVIO,
+  TIPOS_PREFERENCIA_ENVIO,
+  type CanalPreferenciaEnvio,
+  type TipoPreferenciaEnvio,
+} from '../../lib/preferencias-envio.ts'
 import { espacos, gerarId } from '../nucleo/index.ts'
 
 export {
   CANAIS_MENSAGEM,
+  CANAIS_PREFERENCIA_ENVIO,
   CATEGORIAS_META_MODELO,
   SITUACOES_MENSAGEM,
+  TIPOS_PREFERENCIA_ENVIO,
   type CanalMensagem,
+  type CanalPreferenciaEnvio,
   type CategoriaMetaModelo,
   type SituacaoMensagem,
+  type TipoPreferenciaEnvio,
 }
 
 const momento = (nome: string) => timestamp(nome, { withTimezone: true }).notNull().defaultNow()
@@ -97,6 +107,8 @@ export const criarTabelaMensagens = (pessoa?: { espacoId: AnyPgColumn; id: AnyPg
       agendadaPara: timestamp('agendada_para', { withTimezone: true }),
       motivoRegra: text('motivo_regra'),
       urgenteAprovada: boolean('urgente_aprovada').notNull().default(false),
+      // Exceção estreita gravada apenas pelo servidor para a confirmação do pedido de saída (COM.7).
+      confirmacaoSaida: boolean('confirmacao_saida').notNull().default(false),
       falhaCodigo: text('falha_codigo'),
       // Resumo SHA-256 do identificador da Meta, que traz o telefone: o original nunca é gravado aqui.
       resumoExterno: text('resumo_externo'),
@@ -174,6 +186,10 @@ export const criarTabelaMensagens = (pessoa?: { espacoId: AnyPgColumn; id: AnyPg
         'mensagens_chave_idempotencia_valida',
         sql`btrim(${t.chaveIdempotencia}) = ${t.chaveIdempotencia} and char_length(${t.chaveIdempotencia}) between 1 and 200`,
       ),
+      check(
+        'mensagens_confirmacao_saida_coerente',
+        sql`not ${t.confirmacaoSaida} or (${t.canal} = 'api' and ${t.modeloChave} = 'texto_livre' and ${t.origemBloco} = 'comunicacao')`,
+      ),
     ],
   )
 
@@ -203,7 +219,55 @@ export const janelasWhatsapp = pgTable(
   ],
 )
 
+// Preferências de recebimento de mensagens automáticas por pessoa e tipo (COM.7).
+// Sem linha significa que a pessoa recebe aquele tipo. A FK composta para pessoas é ligada em src/servidor/esquema.ts.
+export const criarTabelaPreferenciasEnvio = (pessoa?: { espacoId: AnyPgColumn; id: AnyPgColumn }) =>
+  pgTable(
+    'preferencias_envio',
+    {
+      id: uuid('id').primaryKey().$defaultFn(() => gerarId()),
+      espacoId: uuid('espaco_id').notNull(),
+      pessoaId: uuid('pessoa_id').notNull(),
+      tipo: text('tipo').$type<TipoPreferenciaEnvio>().notNull(),
+      recebe: boolean('recebe').notNull().default(true),
+      alteradoEm: momento('alterado_em'),
+      canal: text('canal').$type<CanalPreferenciaEnvio>().notNull(),
+      criadoEm: momento('criado_em'),
+      atualizadoEm: momento('atualizado_em'),
+    },
+    (t) => [
+      unique('preferencias_envio_espaco_id_id_unique').on(t.espacoId, t.id),
+      unique('preferencias_envio_espaco_pessoa_tipo_unique').on(t.espacoId, t.pessoaId, t.tipo),
+      foreignKey({
+        name: 'preferencias_envio_espaco_id_espacos_id_fk',
+        columns: [t.espacoId],
+        foreignColumns: [espacos.id],
+      }).onDelete('restrict'),
+      ...(pessoa
+        ? [
+            foreignKey({
+              name: 'preferencias_envio_espaco_pessoa_fk',
+              columns: [t.espacoId, t.pessoaId],
+              foreignColumns: [pessoa.espacoId, pessoa.id],
+            }).onDelete('restrict'),
+          ]
+        : []),
+      check(
+        'preferencias_envio_tipo_valido',
+        sql`${t.tipo} is not null and ${t.tipo} in ('avisos', 'lembretes_pagamento', 'cuidado', 'aniversario', 'avaliacao')`,
+      ),
+      check(
+        'preferencias_envio_canal_valido',
+        sql`${t.canal} is not null and ${t.canal} in ('whatsapp', 'dono', 'link')`,
+      ),
+    ],
+  )
+
+export const preferenciasEnvio = criarTabelaPreferenciasEnvio()
+
 export type ModeloMensagemRegistro = typeof modelosMensagem.$inferSelect
 export type NovoModeloMensagemRegistro = typeof modelosMensagem.$inferInsert
 export type MensagemRegistro = typeof mensagens.$inferSelect
 export type NovaMensagemRegistro = typeof mensagens.$inferInsert
+export type PreferenciaEnvioRegistro = typeof preferenciasEnvio.$inferSelect
+export type NovaPreferenciaEnvioRegistro = typeof preferenciasEnvio.$inferInsert

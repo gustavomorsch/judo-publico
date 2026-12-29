@@ -15,6 +15,7 @@ import {
 } from '@/lib/comunicacao'
 import type { ResumoLembretesPagamentoDto } from '@/lib/dinheiro'
 import { formatarDataHoraDocumentos } from '@/lib/documentos'
+import { MENSAGEM_PESSOA_SAIU_ASSISTIDO } from '@/lib/preferencias-envio'
 import { explicarFalhaMensagem } from '@/lib/whatsapp'
 import type { EspacoUsuario } from './espacos-api'
 import { useTermos } from './use-termos'
@@ -77,13 +78,22 @@ async function atualizarTextoMensagemApi(id: string, textoFinal: string): Promis
   return ((await resposta.json()) as { mensagem: MensagemDto }).mensagem
 }
 
-async function marcarEnviadaApi(id: string, textoFinal?: string, urgente?: boolean): Promise<MensagemDto> {
+async function marcarEnviadaApi(
+  id: string,
+  textoFinal?: string,
+  urgente?: boolean,
+  confirmarSaida?: boolean,
+): Promise<MensagemDto> {
   const resposta = await fetch(`/api/comunicacao/mensagens/${encodeURIComponent(id)}/enviar`, {
     method: 'POST',
     credentials: 'same-origin',
     keepalive: true,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...(textoFinal !== undefined ? { textoFinal } : {}), ...(urgente ? { urgente } : {}) }),
+    body: JSON.stringify({
+      ...(textoFinal !== undefined ? { textoFinal } : {}),
+      ...(urgente ? { urgente } : {}),
+      ...(confirmarSaida ? { confirmarSaida } : {}),
+    }),
   })
   if (!resposta.ok) {
     throw new Error(await lerMensagemErro(resposta, 'Não foi possível marcar a mensagem como enviada.'))
@@ -158,6 +168,7 @@ export default function TelaMensagensEnviar({
   const { t } = useTermos(espaco)
   const ehLembretesDinheiro = origemFiltro === 'dinheiro'
   const [urgenteId, setUrgenteId] = useState<string | null>(null)
+  const [confirmarSaidaId, setConfirmarSaidaId] = useState<string | null>(null)
   const [aba, setAba] = useState<AbaMensagens>('preparada')
   const [mensagemAtivaId, setMensagemAtivaId] = useState<string | null>(null)
   const [rascunhos, setRascunhos] = useState<Record<string, string>>({})
@@ -263,18 +274,21 @@ export default function TelaMensagensEnviar({
       id,
       textoFinal,
       urgente,
+      confirmarSaida,
     }: {
       id: string
       textoFinal?: string
       proximaId: string | null
       urgente?: boolean
-    }) => marcarEnviadaApi(id, textoFinal, urgente),
+      confirmarSaida?: boolean
+    }) => marcarEnviadaApi(id, textoFinal, urgente, confirmarSaida),
     onMutate: () => {
       setErroAcao(null)
       setAvisoStatus(null)
     },
     onSuccess: (enviada, variaveis) => {
       setUrgenteId(null)
+      setConfirmarSaidaId(null)
       if (janelaEnvioRef.current) {
         janelaEnvioRef.current.location.href = enviada.linkWhatsApp
         janelaEnvioRef.current = null
@@ -311,6 +325,7 @@ export default function TelaMensagensEnviar({
           ? falha.message
           : 'Não foi possível marcar a mensagem como enviada.',
       )
+      void queryClient.invalidateQueries({ queryKey: chavePreparadas })
     },
   })
 
@@ -439,6 +454,7 @@ export default function TelaMensagensEnviar({
       textoFinal: textoFoiEditado ? limpo : undefined,
       proximaId,
       urgente: urgenteId === mensagemAtual.id,
+      confirmarSaida: confirmarSaidaId === mensagemAtual.id,
     })
   }
 
@@ -756,6 +772,36 @@ export default function TelaMensagensEnviar({
                     }}
                   />
                 </div>
+
+                {mensagemAtual.pessoaSaiu ? (
+                  <div
+                    role="alert"
+                    className="flex min-w-0 flex-col gap-2 rounded-md border border-warning/60 bg-warning/15 p-3 text-sm text-foreground wrap-anywhere"
+                  >
+                    <p className="font-medium wrap-anywhere">{MENSAGEM_PESSOA_SAIU_ASSISTIDO}.</p>
+                    {espaco.papel === 'dono' ? (
+                      <label className="flex min-h-11 items-start gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="mt-1 shrink-0"
+                          checked={confirmarSaidaId === mensagemAtual.id}
+                          disabled={ocupado}
+                          onChange={(evento) => {
+                            setConfirmarSaidaId(evento.target.checked ? mensagemAtual.id : null)
+                            if (erroAcao) setErroAcao(null)
+                          }}
+                        />
+                        <span className="min-w-0 wrap-anywhere">
+                          Confirmo que quero enviar esta mensagem mesmo assim.
+                        </span>
+                      </label>
+                    ) : (
+                      <p className="text-xs text-muted-foreground wrap-anywhere">
+                        Apenas o dono pode confirmar o envio mesmo assim.
+                      </p>
+                    )}
+                  </div>
+                ) : null}
 
                 {espaco.papel === 'dono' && <label className="flex items-start gap-2 text-sm">
                   <input type="checkbox" checked={urgenteId === mensagemAtual.id} disabled={ocupado} onChange={(e) => setUrgenteId(e.target.checked ? mensagemAtual.id : null)} />

@@ -78,7 +78,14 @@ export async function enviarPelaApiNoBanco(
   tx: TransacaoNodePg,
   contexto: Pick<ContextoSessao, 'espacoId'> & Partial<Pick<ContextoSessao, 'papel' | 'usuarioId'>>,
   entrada: EntradaEnviarPelaApi,
-  opcoes: { agora: Date; urgente?: boolean; aprovadoPeloDono?: boolean; quantidadeDestinatarios?: number },
+  opcoes: {
+    agora: Date
+    urgente?: boolean
+    aprovadoPeloDono?: boolean
+    quantidadeDestinatarios?: number
+    // Uso interno exclusivo da confirmação do pedido de saída (COM.7); nunca aceito em rotas HTTP.
+    confirmacaoSaida?: boolean
+  },
 ): Promise<ResultadoServicoMensagens<ResultadoEnviarPelaApi>> {
   const validado = esquemaEnviarPelaApi.safeParse(entrada)
   if (!validado.success) {
@@ -123,8 +130,20 @@ export async function enviarPelaApiNoBanco(
     return { ok: false, status: 400, code: 'SEM_TELEFONE', message: 'Pessoa sem telefone válido.' }
   }
 
+  const ehConfirmacaoSaida =
+    opcoes.confirmacaoSaida === true &&
+    texto !== undefined &&
+    modelo === undefined &&
+    origem.bloco === 'comunicacao'
+
   await travarEnvioPessoa(tx, espacoId, pessoaId)
-  const regra = await podeEnviar(tx, contexto, pessoaId, modelo ?? MODELO_TEXTO_LIVRE, { ...opcoes, canal: 'api' })
+  const regra = await podeEnviar(tx, contexto, pessoaId, modelo ?? MODELO_TEXTO_LIVRE, {
+    ...opcoes,
+    canal: 'api',
+    confirmacaoSaida: ehConfirmacaoSaida,
+    // No pedido do webhook, a tarefa nasce pronta para a tentativa imediata; se sobrar para o agendador, o silêncio vale lá.
+    dispensarSilencioConfirmacao: ehConfirmacaoSaida,
+  })
   if (regra.decisao === 'bloqueado') return { ok: false, status: 409, code: 'REGRA_ENVIO', message: regra.motivo }
 
   // Texto livre precisa continuar autorizado quando o silêncio terminar, sem ocupar a fila até uma falha previsível.
@@ -148,7 +167,8 @@ export async function enviarPelaApiNoBanco(
       situacao: regra.decisao === 'so_assistido' ? 'preparada' : 'na_fila',
       motivoRegra: regra.decisao === 'pode' ? null : regra.motivo,
       agendadaPara: regra.decisao === 'agendar' ? new Date(regra.para) : null,
-      urgenteAprovada: opcoes.urgente === true && opcoes.aprovadoPeloDono === true && contexto.papel === 'dono',
+      urgenteAprovada: !ehConfirmacaoSaida && opcoes.urgente === true && opcoes.aprovadoPeloDono === true && contexto.papel === 'dono',
+      confirmacaoSaida: ehConfirmacaoSaida,
       chaveIdempotencia: chave,
       preparadaEm: opcoes.agora,
     })
@@ -208,7 +228,12 @@ const esquemaDadosTarefa = z.object({ mensagemId: z.uuid() })
  * transação. Se não dá para saber se a mensagem saiu (tempo esgotado, erro interno da Meta ou queda do servidor no
  * meio), ela fica como sem_confirmacao e ninguém reenvia sozinho: um aviso da Meta ainda pode confirmá-la.
  */
-export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp; agora?: () => Date }): Readonly<Record<string, ExecutorTarefa>> {
+export function criarExecutoresEnvioApi(opcoes: {
+  abrirEnvio: AbrirEnvioWhatsapp
+  agora?: () => Date
+  // Somente na tentativa imediata pós-webhook: no agendador fica falso e a confirmação respeita o silêncio.
+  dispensarSilencioConfirmacao?: boolean
+}): Readonly<Record<string, ExecutorTarefa>> {
   return {
     [TIPO_TAREFA_ENVIAR_API]: async ({ tx, tarefa, agora: instante }) => {
       const dados = esquemaDadosTarefa.safeParse(tarefa.dados)
@@ -234,6 +259,7 @@ export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp
           id: mensagens.id,
           pessoaId: mensagens.pessoaId,
           urgenteAprovada: mensagens.urgenteAprovada,
+          confirmacaoSaida: mensagens.confirmacaoSaida,
           telefone: mensagens.telefone,
           modeloChave: mensagens.modeloChave,
           textoFinal: mensagens.textoFinal,
@@ -250,10 +276,11 @@ export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp
 
       await travarEnvioPessoa(tx, espacoId, mensagem.pessoaId)
       const agora = opcoes.agora?.() ?? instante
-      // A aprovação só foi persistida pelo serviço após conferir o papel do dono no pedido.
+      // A aprovação e a exceção de confirmação de saída só foram persistidas pelo servidor.
       const regra = await podeEnviar(tx, { espacoId, papel: mensagem.urgenteAprovada ? 'dono' : undefined },
         mensagem.pessoaId, mensagem.modeloChave, { agora, canal: 'api', urgente: mensagem.urgenteAprovada,
-          aprovadoPeloDono: mensagem.urgenteAprovada })
+          aprovadoPeloDono: mensagem.urgenteAprovada, confirmacaoSaida: mensagem.confirmacaoSaida,
+          dispensarSilencioConfirmacao: opcoes.dispensarSilencioConfirmacao === true })
       if (regra.decisao === 'agendar') {
         await tx.update(mensagens).set({ agendadaPara: new Date(regra.para), motivoRegra: regra.motivo }).where(naFila)
         await enfileirarTarefaNoBanco(tx, espacoId, { tipo: TIPO_TAREFA_ENVIAR_API,
@@ -267,7 +294,8 @@ export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp
         return
       }
       if (regra.decisao === 'bloqueado') {
-        await tx.update(mensagens).set({ situacao: 'falhou', falhaCodigo: 'LIMITE_SEMANAL', motivoRegra: regra.motivo, agendadaPara: null }).where(naFila)
+        const codigoFalha = regra.codigo ?? 'LIMITE_SEMANAL'
+        await tx.update(mensagens).set({ situacao: 'falhou', falhaCodigo: codigoFalha, motivoRegra: regra.motivo, agendadaPara: null }).where(naFila)
         return
       }
 

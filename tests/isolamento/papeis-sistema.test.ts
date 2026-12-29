@@ -103,7 +103,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
           and c.relkind in ('r', 'p')
-          and c.relname not in ('conexoes', 'contas_pagar', 'contatos_recebidos', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos', 'regras_periodo', 'pausas', 'janelas_whatsapp', 'mensagens', 'modelos_mensagem', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
+          and c.relname not in ('conexoes', 'contas_pagar', 'contatos_recebidos', 'categorias', 'tarefas', 'eventos', 'espacos', 'grupos', 'compromissos', 'assinaturas', 'ofertas', 'cobrancas', 'cobranca_itens', 'recebimentos', 'regras_periodo', 'pausas', 'janelas_whatsapp', 'mensagens', 'modelos_mensagem', 'preferencias_envio', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
       `,
     )
     expect(permissoesOutrasPublic.rows.map((r) => r.tabela).sort()).toEqual([
@@ -171,7 +171,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
         from pg_catalog.pg_class c
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
-          and c.relname in ('conexoes', 'contas_pagar', 'contatos_recebidos', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'janelas_whatsapp', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
+          and c.relname in ('conexoes', 'contas_pagar', 'contatos_recebidos', 'assinaturas', 'categorias', 'cobranca_itens', 'cobrancas', 'compromissos', 'espacos', 'grupos', 'janelas_whatsapp', 'mensagens', 'modelos_mensagem', 'ofertas', 'pausas', 'preferencias_envio', 'recebimentos', 'regras_periodo', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'excecoes_local', 'feriados', 'feriados_ignorados')
         order by c.relname
       `,
     )
@@ -199,6 +199,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       { tabela: 'modelos_mensagem', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'ofertas', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'pausas', sel: true, ins: false, upd: false, del: false, trunc: false },
+      { tabela: 'preferencias_envio', sel: true, ins: true, upd: true, del: false, trunc: false },
       { tabela: 'recebimentos', sel: true, ins: true, upd: false, del: false, trunc: false },
       { tabela: 'receitas', sel: true, ins: false, upd: false, del: false, trunc: false },
       { tabela: 'regras_periodo', sel: true, ins: false, upd: false, del: false, trunc: false },

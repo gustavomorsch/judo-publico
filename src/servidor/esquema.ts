@@ -10,7 +10,7 @@ import {
   criarTabelaPausas,
   criarTabelaRecebimentos,
 } from '../blocos/dinheiro/index.ts'
-import { criarTabelaMensagens } from '../blocos/comunicacao/index.ts'
+import { criarTabelaMensagens, criarTabelaPreferenciasEnvio } from '../blocos/comunicacao/index.ts'
 import { criarTabelaAceites } from '../blocos/documentos/index.ts'
 import { criarTabelaEventos, criarTabelaLinksAcesso } from '../blocos/nucleo/index.ts'
 import { criarTabelaObservacoes, criarTabelaVinculos, organizacoes, pessoas, relacoes } from '../blocos/pessoas/index.ts'
@@ -49,6 +49,7 @@ export { pedidosTitular } from '../blocos/nucleo/index.ts'
 export const contasPagar = criarTabelaContasPagar({ pessoa: pessoas, organizacao: organizacoes })
 export const pagamentos = criarTabelaPagamentos(contasPagar)
 export const mensagens = criarTabelaMensagens(pessoas)
+export const preferenciasEnvio = criarTabelaPreferenciasEnvio(pessoas)
 export { conexoes } from '../blocos/integracoes/index.ts'
 export { riscos, riscosFinanceiros } from '../blocos/retencao/index.ts'
 import { criarTabelaRespostasSaida } from '../blocos/retencao/index.ts'

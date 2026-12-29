@@ -9,8 +9,17 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0162_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0164_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
+  expect(atual.tables['public.preferencias_envio']).toBeDefined()
+  expect(atual.tables['public.preferencias_envio']?.uniqueConstraints.preferencias_envio_espaco_id_id_unique).toBeDefined()
+  expect(atual.tables['public.preferencias_envio']?.uniqueConstraints.preferencias_envio_espaco_pessoa_tipo_unique).toBeDefined()
+  expect(atual.tables['public.preferencias_envio']?.foreignKeys.preferencias_envio_espaco_id_espacos_id_fk).toBeDefined()
+  expect(atual.tables['public.preferencias_envio']?.foreignKeys.preferencias_envio_espaco_pessoa_fk).toBeDefined()
+  expect(atual.tables['public.preferencias_envio']?.checkConstraints.preferencias_envio_tipo_valido).toBeDefined()
+  expect(atual.tables['public.preferencias_envio']?.checkConstraints.preferencias_envio_canal_valido).toBeDefined()
+  expect(atual.tables['public.mensagens']?.columns.confirmacao_saida).toBeDefined()
+  expect(atual.tables['public.mensagens']?.checkConstraints.mensagens_confirmacao_saida_coerente).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.uniqueConstraints.contatos_recebidos_espaco_id_id_unique).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.foreignKeys.contatos_recebidos_espaco_id_espacos_id_fk).toBeDefined()
@@ -387,4 +396,18 @@ it('mantém 0161/0162 do ATD.8 estritamente posteriores à 0160 no relógio usad
   expect(m162?.tag).toBe('0162_rls_nao_interessado_atd8')
   expect(m161!.when).toBeGreaterThan(m160!.when)
   expect(m162!.when).toBeGreaterThan(m161!.when)
+})
+
+it('mantém 0163/0164 do COM.7 estritamente posteriores à 0162 no relógio usado pelo migrador', () => {
+  const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
+    entries: Array<{ idx: number; when: number; tag: string }>
+  }
+  const m162 = journal.entries.find((entrada) => entrada.idx === 162)
+  const m163 = journal.entries.find((entrada) => entrada.idx === 163)
+  const m164 = journal.entries.find((entrada) => entrada.idx === 164)
+  expect(m162?.tag).toBe('0162_rls_nao_interessado_atd8')
+  expect(m163?.tag).toBe('0163_preferencias_envio_com7')
+  expect(m164?.tag).toBe('0164_rls_preferencias_envio_com7')
+  expect(m163!.when).toBeGreaterThan(m162!.when)
+  expect(m164!.when).toBeGreaterThan(m163!.when)
 })

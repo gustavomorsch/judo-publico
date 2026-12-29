@@ -333,6 +333,7 @@ export interface MensagemDto {
   linkWhatsApp: string
   motivoRegra?: string | null
   agendadaPara?: string | null
+  pessoaSaiu?: boolean
 }
 
 export interface RespostaListaMensagensDto {

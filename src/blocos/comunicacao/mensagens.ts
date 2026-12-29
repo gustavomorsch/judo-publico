@@ -13,6 +13,7 @@ import {
 } from '../../lib/comunicacao.ts'
 import { extrairPrimeiroNome } from '../../lib/documentos.ts'
 import { gerarLinkWhatsApp } from '../../lib/organizacoes.ts'
+import { resolverTipoPreferenciaEnvio } from '../../lib/preferencias-envio.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { registrarEvento } from '../nucleo/index.ts'
 import {
@@ -24,7 +25,7 @@ import {
   obterContatoPessoaSistemaNoBanco,
 } from '../pessoas/index.ts'
 import { podeEnviar, travarEnvioPessoa } from './regras-envio.ts'
-import { mensagens, type CanalMensagem, type SituacaoMensagem } from './esquema.ts'
+import { mensagens, preferenciasEnvio, type CanalMensagem, type SituacaoMensagem } from './esquema.ts'
 import {
   lerConfiguracaoEspacoNoBanco,
   obterTextoModeloNoBanco,
@@ -130,7 +131,11 @@ function formatarErrosZod(
   return detalhes
 }
 
-function montarMensagemDto(linha: LinhaMensagemBanco, destinatarioNome: string): MensagemDto {
+function montarMensagemDto(
+  linha: LinhaMensagemBanco,
+  destinatarioNome: string,
+  pessoaSaiu = false,
+): MensagemDto {
   const linkWhatsApp = gerarLinkWhatsApp(linha.telefone, linha.textoFinal) ?? ''
   return {
     id: linha.id,
@@ -149,7 +154,33 @@ function montarMensagemDto(linha: LinhaMensagemBanco, destinatarioNome: string):
     linkWhatsApp,
     motivoRegra: linha.motivoRegra,
     agendadaPara: linha.agendadaPara?.toISOString() ?? null,
+    pessoaSaiu,
   }
+}
+
+async function mapearSaidasDasMensagens(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  linhas: ReadonlyArray<Pick<LinhaMensagemBanco, 'pessoaId' | 'situacao'>>,
+): Promise<ReadonlySet<string>> {
+  const pessoasPreparadas = [
+    ...new Set(linhas.filter((l) => l.situacao === 'preparada').map((l) => l.pessoaId)),
+  ]
+  if (pessoasPreparadas.length === 0) return new Set()
+  const bloqueios = await tx
+    .select({
+      pessoaId: preferenciasEnvio.pessoaId,
+      tipo: preferenciasEnvio.tipo,
+    })
+    .from(preferenciasEnvio)
+    .where(
+      and(
+        eq(preferenciasEnvio.espacoId, espacoId),
+        inArray(preferenciasEnvio.pessoaId, pessoasPreparadas),
+        eq(preferenciasEnvio.recebe, false),
+      ),
+    )
+  return new Set(bloqueios.map((b) => `${b.pessoaId}:${b.tipo}`))
 }
 
 /**
@@ -406,15 +437,23 @@ export async function listarMensagens(
       .orderBy(...ordenacao)
       .limit(limite)
 
-    const nomes = await listarNomesPessoasNoBanco(
-      tx,
-      contexto.espacoId,
-      linhas.map((linha) => linha.pessoaId),
-    )
+    const [nomes, saidas] = await Promise.all([
+      listarNomesPessoasNoBanco(
+        tx,
+        contexto.espacoId,
+        linhas.map((linha) => linha.pessoaId),
+      ),
+      mapearSaidasDasMensagens(tx, contexto.espacoId, linhas),
+    ])
 
     return {
       mensagens: linhas.map((linha) =>
-        montarMensagemDto(linha, nomes.get(linha.pessoaId) ?? 'Destinatário'),
+        montarMensagemDto(
+          linha,
+          nomes.get(linha.pessoaId) ?? 'Destinatário',
+          linha.situacao === 'preparada' &&
+            saidas.has(`${linha.pessoaId}:${resolverTipoPreferenciaEnvio(linha.modeloChave)}`),
+        ),
       ),
       contagens: { preparadas, enviadas },
       fuso: configEspaco.fuso,
@@ -493,10 +532,17 @@ export async function atualizarTextoMensagem(
       }
     }
 
-    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [atualizada.pessoaId])
+    const [nomes, saidas] = await Promise.all([
+      listarNomesPessoasNoBanco(tx, contexto.espacoId, [atualizada.pessoaId]),
+      mapearSaidasDasMensagens(tx, contexto.espacoId, [atualizada]),
+    ])
     return {
       ok: true,
-      dados: montarMensagemDto(atualizada, nomes.get(atualizada.pessoaId) ?? 'Destinatário'),
+      dados: montarMensagemDto(
+        atualizada,
+        nomes.get(atualizada.pessoaId) ?? 'Destinatário',
+        saidas.has(`${atualizada.pessoaId}:${resolverTipoPreferenciaEnvio(atualizada.modeloChave)}`),
+      ),
     }
   })
 }
@@ -562,7 +608,14 @@ export async function marcarMensagemEnviada(
       const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [aposTrava.pessoaId])
       return { ok: true, dados: montarMensagemDto(aposTrava, nomes.get(aposTrava.pessoaId) ?? 'Destinatário') }
     }
-    const regra = await podeEnviar(tx, contexto, atual.pessoaId, atual.modeloChave, { agora, canal: 'whatsapp_assistido', urgente: validado.data.urgente ?? opcoes?.urgente, aprovadoPeloDono: validado.data.urgente === true || opcoes?.aprovadoPeloDono, quantidadeDestinatarios: opcoes?.quantidadeDestinatarios })
+    const regra = await podeEnviar(tx, contexto, atual.pessoaId, atual.modeloChave, {
+      agora,
+      canal: 'whatsapp_assistido',
+      urgente: validado.data.urgente ?? opcoes?.urgente,
+      aprovadoPeloDono: validado.data.urgente === true || opcoes?.aprovadoPeloDono,
+      confirmarSaida: validado.data.confirmarSaida === true,
+      quantidadeDestinatarios: opcoes?.quantidadeDestinatarios,
+    })
     if (regra.decisao !== 'pode') {
       const motivo = regra.decisao === 'agendar'
         ? `${regra.motivo} Envio disponível em ${new Intl.DateTimeFormat('pt-BR', { timeZone: (await lerConfiguracaoEspacoNoBanco(tx, contexto.espacoId))!.fuso, dateStyle: 'short', timeStyle: 'short' }).format(new Date(regra.para))}.`
@@ -744,10 +797,17 @@ export async function desfazerEnvioMensagem(
       },
     })
 
-    const nomes = await listarNomesPessoasNoBanco(tx, contexto.espacoId, [reaberta.pessoaId])
+    const [nomes, saidas] = await Promise.all([
+      listarNomesPessoasNoBanco(tx, contexto.espacoId, [reaberta.pessoaId]),
+      mapearSaidasDasMensagens(tx, contexto.espacoId, [reaberta]),
+    ])
     return {
       ok: true,
-      dados: montarMensagemDto(reaberta, nomes.get(reaberta.pessoaId) ?? 'Destinatário'),
+      dados: montarMensagemDto(
+        reaberta,
+        nomes.get(reaberta.pessoaId) ?? 'Destinatário',
+        saidas.has(`${reaberta.pessoaId}:${resolverTipoPreferenciaEnvio(reaberta.modeloChave)}`),
+      ),
     }
   })
 }

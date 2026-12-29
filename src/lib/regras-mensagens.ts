@@ -10,4 +10,4 @@ export type DecisaoEnvio =
   | { decisao: 'pode'; excedeuLimite: boolean }
   | { decisao: 'agendar'; para: string; motivo: string }
   | { decisao: 'so_assistido'; motivo: string }
-  | { decisao: 'bloqueado'; motivo: string }
+  | { decisao: 'bloqueado'; motivo: string; codigo?: 'PESSOA_SAIU' | 'LIMITE_SEMANAL' }

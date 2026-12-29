@@ -49,6 +49,38 @@ const esquemaMensagem = z.object({
   timestamp: algarismos.optional().catch(undefined),
   type: palavra.optional().catch(undefined),
 })
+// Schema usado apenas para ler o texto em memória na entrada do webhook e decidir o sinal de saída.
+// O conteúdo de text.body nunca entra no aviso salvo nem sai da memória.
+const esquemaTextoMensagemEntrada = z.object({
+  text: z
+    .object({
+      body: z.string(),
+    })
+    .optional(),
+})
+// Schema usado apenas ao ler avisos já sanitizados em privado.avisos_recebidos (nunca na entrada bruta).
+const esquemaMensagemSeparada = esquemaMensagem.extend({
+  pedido_saida: z.literal(true).optional().catch(undefined),
+})
+
+const PALAVRAS_PEDIDO_SAIDA = new Set(['sair', 'parar'])
+// Qualquer mensagem acima desse tamanho não pode ser apenas SAIR ou PARAR: recusa antes de regex/normalize (O(1)).
+const LIMITE_CARACTERES_PEDIDO_SAIDA = 64
+
+// Reconhece apenas mensagem de texto cujo conteúdo inteiro seja SAIR ou PARAR,
+// sem diferenciar maiúsculas, acentos, espaços nas pontas e pontuação no fim.
+export function ehPedidoSaidaWhatsapp(valor: unknown): boolean {
+  if (typeof valor !== 'string' || valor.length === 0 || valor.length > LIMITE_CARACTERES_PEDIDO_SAIDA) {
+    return false
+  }
+  const limpo = valor
+    .replace(/^[\s\u200B-\u200F\uFEFF]+/u, '')
+    .replace(/[\s\u200B-\u200F\uFEFF\p{P}]+$/u, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+  return PALAVRAS_PEDIDO_SAIDA.has(limpo)
+}
 const esquemaContato = z.object({
   wa_id: algarismos.optional().catch(undefined),
   profile: z
@@ -193,13 +225,21 @@ export async function separarAvisosWhatsapp(
           descartados += 1
           continue
         }
+        // O sinal de saída é calculado apenas em memória a partir de text.body e nunca aceito do corpo recebido.
+        const textoEntrada =
+          mensagem.data.type === 'text' ? esquemaTextoMensagemEntrada.safeParse(bruta) : null
+        const pedidoSaida =
+          textoEntrada?.success === true && ehPedidoSaidaWhatsapp(textoEntrada.data.text?.body)
+        const mensagemSalva = pedidoSaida
+          ? { ...mensagem.data, pedido_saida: true as const }
+          : mensagem.data
         const podeLevarPerfil =
           Boolean(mensagem.data.from) &&
           (!mensagem.data.type || !TIPOS_MENSAGEM_SEM_PERFIL.has(mensagem.data.type))
         const nomePerfil = podeLevarPerfil
           ? nomesPerfil.get(telefoneWhatsappCanonico(mensagem.data.from!)) ?? null
           : null
-        const conteudoMensagem: Record<string, unknown> = { messages: [mensagem.data] }
+        const conteudoMensagem: Record<string, unknown> = { messages: [mensagemSalva] }
         if (nomePerfil !== null) {
           conteudoMensagem.contacts = [{ wa_id: mensagem.data.from, profile: { name: nomePerfil } }]
         }
@@ -254,6 +294,7 @@ export interface MensagemRecebidaWhatsapp {
   tx: TransacaoNodePg
   espacoId: string
   avisoId?: string
+  tarefaId?: string
   telefone: string
   // Nulo quando o aviso da Meta veio sem timestamp ou com valor fora de faixa.
   enviadaEm: Date | null
@@ -261,6 +302,8 @@ export interface MensagemRecebidaWhatsapp {
   tipo?: string
   // Nome do perfil do remetente, já sanitizado (ATD.2); nunca vai para contatos_recebidos, eventos ou logs.
   nomePerfil?: string | null
+  // Sinal booleano calculado em separarAvisosWhatsapp quando a pessoa enviou SAIR ou PARAR (COM.7).
+  pedidoSaida?: boolean
 }
 
 export interface EcoMensagemWhatsapp {
@@ -347,7 +390,7 @@ function interpretarTimestampMeta(timestamp: string | undefined): Date | null {
 
 // Acompanha a mensagem de teste e repassa mensagens, ecos e situações aos ouvintes.
 async function processarAvisoWhatsapp(
-  { tx, espacoId, aviso }: ContextoProcessamentoWebhook,
+  { tx, espacoId, aviso, tarefa }: ContextoProcessamentoWebhook,
   ouvintes: OuvintesAvisoWhatsapp,
 ): Promise<void> {
   const corpo = esquemaCorpoSeparado.safeParse(aviso.corpo)
@@ -380,7 +423,7 @@ async function processarAvisoWhatsapp(
 
   const valor = mudanca.value
 
-  const mensagem = esquemaMensagem.safeParse(valor.messages?.[0])
+  const mensagem = esquemaMensagemSeparada.safeParse(valor.messages?.[0])
   const nomesPerfil = extrairNomesPerfilPorTelefone(valor.contacts)
   let reterPerfilNoAviso = false
   // "system" é aviso da própria Meta (troca de número, por exemplo), não mensagem da pessoa.
@@ -393,11 +436,13 @@ async function processarAvisoWhatsapp(
       tx,
       espacoId,
       avisoId: aviso.id,
+      tarefaId: tarefa.id,
       telefone: mensagem.data.from,
       enviadaEm: interpretarTimestampMeta(mensagem.data.timestamp),
       recebidaEm: aviso.recebidoEm,
       tipo: mensagem.data.type,
       nomePerfil,
+      pedidoSaida: mensagem.data.pedido_saida === true,
     })
     reterPerfilNoAviso = resultadoMensagem?.reterPerfilNoAviso === true
   }

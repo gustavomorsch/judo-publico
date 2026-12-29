@@ -83,6 +83,7 @@ export { criarExecutoresWhatsapp, TIPO_TAREFA_MENSAGEM_TESTE } from './whatsapp/
 export {
   CABECALHO_ASSINATURA_META,
   criarOrigemWebhookWhatsapp,
+  ehPedidoSaidaWhatsapp,
   extrairNomePerfilDoCorpoAviso,
   extrairTelefoneEcoDoCorpoAviso,
   LIMITE_NOME_PERFIL_WHATSAPP,

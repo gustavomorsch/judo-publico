@@ -3,7 +3,7 @@ import type { ColecoesTitular } from '../../lib/dados-titular.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { telefoneWhatsappCanonico } from '../../lib/telefone.ts'
 import { obterContatoPessoaNoBanco } from '../pessoas/index.ts'
-import { janelasWhatsapp, mensagens } from './esquema.ts'
+import { janelasWhatsapp, mensagens, preferenciasEnvio } from './esquema.ts'
 
 export async function dadosDaPessoa(
   tx: TransacaoNodePg,
@@ -27,6 +27,7 @@ export async function dadosDaPessoa(
       motivoRegra: mensagens.motivoRegra,
       agendadaPara: mensagens.agendadaPara,
       urgenteAprovada: mensagens.urgenteAprovada,
+      confirmacaoSaida: mensagens.confirmacaoSaida,
     })
     .from(mensagens)
     .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.pessoaId, pessoaId)))
@@ -44,7 +45,19 @@ export async function dadosDaPessoa(
         )
     : []
 
-  return { mensagens: lista, janelas_whatsapp: janelas }
+  const preferencias = await tx
+    .select({
+      id: preferenciasEnvio.id,
+      pessoaId: preferenciasEnvio.pessoaId,
+      tipo: preferenciasEnvio.tipo,
+      recebe: preferenciasEnvio.recebe,
+      alteradoEm: preferenciasEnvio.alteradoEm,
+      canal: preferenciasEnvio.canal,
+    })
+    .from(preferenciasEnvio)
+    .where(and(eq(preferenciasEnvio.espacoId, contexto.espacoId), eq(preferenciasEnvio.pessoaId, pessoaId)))
+
+  return { mensagens: lista, janelas_whatsapp: janelas, preferencias_envio: preferencias }
 }
 
 export async function apagarDadosDaPessoa(

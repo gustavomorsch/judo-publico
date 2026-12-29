@@ -2356,6 +2356,11 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     executarTransacaoSistema: dependencias.executarTransacaoSistema,
     executarTransacaoSistemaSemEspaco: dependencias.executarTransacaoSistemaSemEspaco,
     processarTarefaAgora: dependencias.processarTarefaAgora ?? processarTarefaAgora,
+    abrirEnvioWhatsapp: (env) => (tx, espacoId) =>
+      abrirEnvioWhatsappNoBanco(tx, espacoId, {
+        chaveCifra: env?.CONEXOES_CHAVE_CIFRA,
+        buscar: dependencias.buscarGraph,
+      }),
     agora,
     agendarSegundoPlano: dependencias.agendarSegundoPlano,
   })
