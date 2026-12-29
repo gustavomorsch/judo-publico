@@ -3,6 +3,7 @@ import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RespostaCartoesIndicadorDto } from '@/lib/indicadores-explicados'
+import type { RespostaPainelClientesDto } from '@/lib/painel-clientes'
 import type { RespostaPainelFinanceiroDto } from '@/lib/painel-financeiro'
 import { BLOCOS } from '@/pacotes/tipos'
 import type { EspacoUsuario, RespostaEspacoAtivo } from './espacos-api'
@@ -374,5 +375,117 @@ describe('cartões explicados nos painéis (GES.5)', () => {
     const artigoRec = screen.getByRole('article', { name: 'Recebido' })
     expect(artigoRec).toHaveTextContent('sem dados · sem meta · outubro sem dados')
     expect(artigoRec.textContent).not.toMatch(/\b(undefined|null|NaN|Invalid Date)\b/)
+  })
+
+  it('painel de clientes: exibe Entenda seus números, evita prefixo repetido em Meta atingida e navega para /grupos', async () => {
+    const espaco: EspacoUsuario = {
+      id: ID(1),
+      nome: 'Judô Exemplo',
+      papel: 'dono',
+      pacoteId: 'artes-marciais',
+      pacoteVersao: '1.0.0',
+      blocosLigados: [...BLOCOS],
+      dicionario: {},
+    }
+    const painelClientesDto: RespostaPainelClientesDto = {
+      mes: '2026-11',
+      hoje: '2026-11-15',
+      fuso: 'America/Sao_Paulo',
+      ativos: 40,
+      variacaoNoMes: 2,
+      entradas: [],
+      saidas: [],
+      saidasPorMotivo: [],
+      risco: { calculadoEm: '2026-11-15T09:00:00.000Z', desatualizado: false, pessoas: [] },
+      frequenciaDisponivel: true,
+      locais: [],
+      metas: [],
+    }
+    const cartoesClientesDto: RespostaCartoesIndicadorDto = {
+      painel: 'clientes',
+      periodo: '2026-11',
+      mesAnterior: '2026-10',
+      hoje: '2026-11-15',
+      fuso: 'America/Sao_Paulo',
+      cartoes: [
+        {
+          indicadorId: 'presenca.frequencia_media',
+          painel: 'clientes',
+          titulo: 'Frequência média',
+          unidade: 'percentual',
+          sentidoBom: 'subir',
+          valorAtual: 88,
+          meta: { metaId: ID(40), valorAlvo: 85, fim: '2026-12-31', situacao: 'atingida' },
+          anterior: { mes: '2026-10', valor: 82, confiavel: true },
+          oQueE: 'Percentual médio de presença dos alunos nas aulas registradas neste mês até hoje.',
+          alavancas: ['Acompanhar os alunos em risco de afastamento.', 'Fazer a chamada em todas as aulas.'],
+          proximaAcao: { rotulo: 'Ver frequência das turmas', destino: '/grupos' },
+        },
+        {
+          indicadorId: 'atendimento.respostas_em_24h',
+          painel: 'clientes',
+          titulo: 'Contatos com resposta humana em até 24 horas',
+          unidade: 'percentual',
+          sentidoBom: 'subir',
+          valorAtual: 92,
+          meta: null,
+          anterior: { mes: '2026-10', valor: 90, confiavel: true },
+          oQueE: 'Percentual dos contatos que receberam resposta humana em até 24 horas neste mês até hoje.',
+          alavancas: ['Responder primeiro quem espera há mais tempo na lista de pendentes.'],
+          proximaAcao: { rotulo: 'Ver pendentes de resposta', destino: '/pendentes' },
+        },
+      ],
+      indicadoresComFalha: [],
+    }
+    const toquesPostados: unknown[] = []
+    const history = createMemoryHistory({ initialEntries: ['/painel/clientes'] })
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/auth/sessao') return json({ usuario: { id: ID(2), nome: 'Dono Demo' } })
+      if (url === '/api/espacos/ativo') {
+        return json({
+          espaco,
+          membros: [{ nome: 'Dono Demo', papel: 'dono' }],
+          demoBlocos: false,
+        } satisfies RespostaEspacoAtivo)
+      }
+      if (url === '/api/painel/clientes') return json(painelClientesDto)
+      if (url.startsWith('/api/painel/cartoes/toques')) {
+        const corpo = init?.body ? JSON.parse(String(init.body)) : null
+        toquesPostados.push(corpo)
+        return json({ registrado: true, id: ID(98), indicadorId: corpo?.indicadorId, tocadoEm: '2026-11-15T15:00:00.000Z' }, 201)
+      }
+      if (url.startsWith('/api/painel/cartoes?painel=clientes')) return json(cartoesClientesDto)
+      if (url.startsWith('/api/grupos')) return json({ grupos: [] })
+      if (url.startsWith('/api/locais')) return json({ locais: [] })
+      return json({}, 404)
+    })
+
+    const router = criarRoteador(history)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    const secao = await screen.findByRole('region', { name: 'Entenda seus números' })
+    const botaoFreq = await within(secao).findByRole('button', { name: /Frequência média/i })
+    expect(botaoFreq).toHaveTextContent('88%')
+    expect(
+      within(secao).getByRole('button', { name: /Contatos com resposta humana em até 24 horas/i }),
+    ).toHaveTextContent('92%')
+
+    fireEvent.click(botaoFreq)
+    const artigo = screen.getByRole('article', { name: 'Frequência média' })
+    expect(within(artigo).getByText('88% · meta 85% · outubro 82%')).toBeVisible()
+    expect(within(artigo).getByText('Meta atingida (até 31/12/2026)')).toBeVisible()
+    expect(artigo.textContent).not.toContain('Meta: Meta atingida')
+
+    fireEvent.click(within(artigo).getByRole('button', { name: 'Ver frequência das turmas' }))
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/grupos')
+    })
+    expect(toquesPostados).toEqual([{ indicadorId: 'presenca.frequencia_media' }])
   })
 })

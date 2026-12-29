@@ -88,6 +88,24 @@ async function limparFinanceiroEspacoA(banco: BancoTeste) {
   })
 }
 
+async function fixarDatasFinanceiroNoBanco(
+  banco: BancoTeste,
+  fn: (tx: BancoTeste['db']) => Promise<void>,
+) {
+  await banco.db.execute(sql`alter table public.cobrancas disable trigger cobrancas_atualizado_em`)
+  await banco.db.execute(sql`alter table public.cobranca_itens disable trigger cobranca_itens_atualizado_em`)
+  await banco.db.execute(sql`alter table public.acordos disable trigger acordos_atualizado_em`)
+  try {
+    await banco.db.transaction(async (tx) => {
+      await fn(tx as unknown as BancoTeste['db'])
+    })
+  } finally {
+    await banco.db.execute(sql`alter table public.cobrancas enable trigger cobrancas_atualizado_em`)
+    await banco.db.execute(sql`alter table public.cobranca_itens enable trigger cobranca_itens_atualizado_em`)
+    await banco.db.execute(sql`alter table public.acordos enable trigger acordos_atualizado_em`)
+  }
+}
+
 function prepararAppHttp(
   banco: BancoTeste,
   opcoes: {
@@ -172,13 +190,75 @@ describe('histórico de "Em atraso" no fim do mês anterior (GES.5)', () => {
     }
   })
 
-  it('reconstrói atraso com cobrança paga neste mês, pagamento parcial e recebimento desfeito depois/antes da virada no fuso do espaço', async () => {
+  it('reconstrói atraso com cobrança paga neste mês, pagamento parcial, recebimento desfeito com data retroativa e cobrança lançada depois do corte', async () => {
     banco = await prepararBanco()
     const agoraOutubro = new Date('2026-10-15T15:00:00.000Z')
     await semearEspacosDemo(banco.db, { agora: agoraOutubro })
     await limparFinanceiroEspacoA(banco)
 
     const executar = criarExecutor(banco)
+    const executarLeitura = criarExecutorLeitura(banco)
+
+    // Cenário direto da revisão: cobrança de R$ 500,00 vencida em 10/10; depois da virada (05/11),
+    // registra R$ 300,00 com recebidoEm retroativo (28/10) e desfaz no mesmo dia (05/11) via serviço.
+    // Recebimento desfeito NÃO pode descontar do mês passado: o certo é R$ 500,00.
+    const cDesfeitoRetro = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.maeA,
+        vencimento: '2026-10-10',
+        itens: [{ descricao: 'Outubro retroativo desfeito', valorCentavos: 50_000 }],
+      },
+      { agora: new Date('2026-10-01T15:00:00.000Z') },
+    )
+    expect(cDesfeitoRetro.ok).toBe(true)
+    if (!cDesfeitoRetro.ok) return
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      const emOut1 = new Date('2026-10-01T15:00:00.000Z')
+      await tx
+        .update(cobrancas)
+        .set({ criadoEm: emOut1, atualizadoEm: emOut1 })
+        .where(eq(cobrancas.id, cDesfeitoRetro.dados.id))
+      await tx
+        .update(cobrancaItens)
+        .set({ criadoEm: emOut1, atualizadoEm: emOut1 })
+        .where(eq(cobrancaItens.cobrancaId, cDesfeitoRetro.dados.id))
+    })
+
+    const recRetro = await registrarRecebimento(
+      executar,
+      DONO_A,
+      cDesfeitoRetro.dados.id,
+      { valorCentavos: 30_000, forma: 'pix', recebidoEm: '2026-10-28T15:00:00.000Z' },
+      { agora: new Date('2026-11-05T15:00:00.000Z') },
+    )
+    expect(recRetro.ok).toBe(true)
+    if (!recRetro.ok) return
+    const desfeitoRetro = await desfazerRecebimento(
+      executar,
+      DONO_A,
+      cDesfeitoRetro.dados.id,
+      recRetro.dados.recebimento.id,
+      { agora: new Date(recRetro.dados.recebimento.criadoEm) },
+    )
+    expect(desfeitoRetro.ok).toBe(true)
+
+    const histDesfeitoRetro = await executarLeitura(DONO_A, (tx) =>
+      obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+        dataReferencia: '2026-10-31',
+        fuso: 'America/Sao_Paulo',
+      }),
+    )
+    expect(histDesfeitoRetro).toEqual({
+      dataReferencia: '2026-10-31',
+      confiavel: true,
+      totalEmAtrasoCentavos: 50_000,
+      motivoIndisponivel: null,
+    })
+
+    // Agora monta o cenário completo de CA2 ("R$ 640,00 · meta R$ 300,00 · outubro R$ 820,00"):
+    await limparFinanceiroEspacoA(banco)
 
     // 1) Cobrança R$ 500,00 vencida em 10/10, paga integralmente em 05/11 -> conta R$ 500,00 em 31/10, R$ 0,00 hoje.
     const cPagaNov = await criarCobranca(
@@ -193,14 +273,17 @@ describe('histórico de "Em atraso" no fim do mês anterior (GES.5)', () => {
     )
     expect(cPagaNov.ok).toBe(true)
     if (!cPagaNov.ok) return
-    const recNov = await registrarRecebimento(
-      executar,
-      DONO_A,
-      cPagaNov.dados.id,
-      { valorCentavos: 50_000, forma: 'pix', recebidoEm: '2026-11-05T15:00:00.000Z' },
-      { agora: new Date('2026-11-05T15:00:00.000Z') },
-    )
-    expect(recNov.ok).toBe(true)
+    expect(
+      (
+        await registrarRecebimento(
+          executar,
+          DONO_A,
+          cPagaNov.dados.id,
+          { valorCentavos: 50_000, forma: 'pix', recebidoEm: '2026-11-05T15:00:00.000Z' },
+          { agora: new Date('2026-11-05T15:00:00.000Z') },
+        )
+      ).ok,
+    ).toBe(true)
 
     // 2) Cobrança R$ 320,00 vencida em 15/10, recebeu R$ 100,00 em 25/10 e R$ 220,00 em 02/11 -> conta R$ 220,00 em 31/10.
     const cParcial = await criarCobranca(
@@ -238,89 +321,50 @@ describe('histórico de "Em atraso" no fim do mês anterior (GES.5)', () => {
       ).ok,
     ).toBe(true)
 
-    // 3) Cobrança R$ 200,00 vencida em 12/10, recebida em 31/10 23:00 SP (01/11 02:00 UTC) e desfeita em 01/11 00:30 SP (01/11 03:30 UTC):
-    // no fim de 31/10 (01/11 03:00 UTC), o recebimento ainda estava ativo -> conta R$ 0,00 em 31/10!
-    const cDesfeitoDepois = await criarCobranca(
+    // 3) Cobrança R$ 100,00 lançada depois do corte (05/11) com vencimento anterior (18/10) -> entra no mês do vencimento (R$ 100,00 em 31/10 e em 15/11).
+    const cLancadaDepois = await criarCobranca(
       executar,
       DONO_A,
       {
         pagadorId: DEMO_IDS.pessoaA2,
-        vencimento: '2026-10-12',
-        itens: [{ descricao: 'Desfeito depois', valorCentavos: 20_000 }],
-      },
-      { agora: new Date('2026-10-02T15:00:00.000Z') },
-    )
-    expect(cDesfeitoDepois.ok).toBe(true)
-    if (!cDesfeitoDepois.ok) return
-    await banco.db.insert(recebimentos).values({
-      id: gerarId(),
-      espacoId: DEMO_IDS.espacoA,
-      cobrancaId: cDesfeitoDepois.dados.id,
-      recebidoEm: new Date('2026-11-01T02:00:00.000Z'), // 31/10 23:00 SP
-      valorCentavos: 20_000,
-      taxaCentavos: 0,
-      forma: 'pix',
-      origem: 'manual',
-      registradoPor: DEMO_IDS.donoA,
-      desfeitoEm: new Date('2026-11-01T03:30:00.000Z'), // 01/11 00:30 SP
-      desfeitoPor: DEMO_IDS.donoA,
-      criadoEm: new Date('2026-11-01T02:00:00.000Z'),
-    })
-
-    // 4) Cobrança R$ 100,00 vencida em 18/10, recebida em 20/10 e desfeita no mesmo dia 20/10 -> conta R$ 100,00 em 31/10!
-    const cDesfeitoAntes = await criarCobranca(
-      executar,
-      DONO_A,
-      {
-        pagadorId: DEMO_IDS.maeA,
         vencimento: '2026-10-18',
-        itens: [{ descricao: 'Desfeito antes', valorCentavos: 10_000 }],
+        itens: [{ descricao: 'Lançada em novembro vencida em outubro', valorCentavos: 10_000 }],
       },
-      { agora: new Date('2026-10-02T15:00:00.000Z') },
+      { agora: new Date('2026-11-05T15:00:00.000Z') },
     )
-    expect(cDesfeitoAntes.ok).toBe(true)
-    if (!cDesfeitoAntes.ok) return
-    const rec20Id = gerarId()
-    await banco.db.insert(recebimentos).values({
-      id: rec20Id,
-      espacoId: DEMO_IDS.espacoA,
-      cobrancaId: cDesfeitoAntes.dados.id,
-      recebidoEm: new Date('2026-10-20T15:00:00.000Z'),
-      valorCentavos: 10_000,
-      taxaCentavos: 0,
-      forma: 'pix',
-      origem: 'manual',
-      registradoPor: DEMO_IDS.donoA,
-      criadoEm: new Date('2026-10-20T15:00:00.000Z'),
-    })
-    await banco.db
-      .update(cobrancas)
-      .set({ situacao: 'paga' })
-      .where(eq(cobrancas.id, cDesfeitoAntes.dados.id))
-    expect(
-      (
-        await desfazerRecebimento(
-          executar,
-          DONO_A,
-          cDesfeitoAntes.dados.id,
-          rec20Id,
-          { agora: new Date('2026-10-20T16:00:00.000Z') },
-        )
-      ).ok,
-    ).toBe(true)
+    expect(cLancadaDepois.ok).toBe(true)
+    if (!cLancadaDepois.ok) return
 
-    // 5) Cobrança R$ 340,00 vencida em 05/11 (mês atual) -> NÃO entra em 31/10, mas entra no atual (R$ 640,00 total hoje: 200 + 100 + 340).
+    // 4) Cobrança R$ 540,00 vencida em 05/11 (mês atual) -> NÃO entra em 31/10, mas entra no atual (R$ 640,00 total hoje: 100 + 540).
     const cNov = await criarCobranca(
       executar,
       DONO_A,
       {
         pagadorId: DEMO_IDS.carlaA,
         vencimento: '2026-11-05',
-        itens: [{ descricao: 'Novembro', valorCentavos: 34_000 }],
+        itens: [{ descricao: 'Novembro', valorCentavos: 54_000 }],
       },
       { agora: new Date('2026-11-01T15:00:00.000Z') },
     )
     expect(cNov.ok).toBe(true)
+    if (!cNov.ok) return
+
+    // Fixa criado_em e atualizado_em coerentes com as datas simuladas.
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      const out1 = new Date('2026-10-01T15:00:00.000Z')
+      const out2 = new Date('2026-10-02T15:00:00.000Z')
+      const nov1 = new Date('2026-11-01T15:00:00.000Z')
+      const nov2 = new Date('2026-11-02T15:00:00.000Z')
+      const nov5 = new Date('2026-11-05T15:00:00.000Z')
+      await tx.update(cobrancas).set({ criadoEm: out1, atualizadoEm: nov5 }).where(eq(cobrancas.id, cPagaNov.dados.id))
+      await tx.update(cobrancaItens).set({ criadoEm: out1, atualizadoEm: out1 }).where(eq(cobrancaItens.cobrancaId, cPagaNov.dados.id))
+      await tx.update(cobrancas).set({ criadoEm: out2, atualizadoEm: nov2 }).where(eq(cobrancas.id, cParcial.dados.id))
+      await tx.update(cobrancaItens).set({ criadoEm: out2, atualizadoEm: out2 }).where(eq(cobrancaItens.cobrancaId, cParcial.dados.id))
+      await tx.update(cobrancas).set({ criadoEm: nov5, atualizadoEm: nov5 }).where(eq(cobrancas.id, cLancadaDepois.dados.id))
+      await tx.update(cobrancaItens).set({ criadoEm: nov5, atualizadoEm: nov5 }).where(eq(cobrancaItens.cobrancaId, cLancadaDepois.dados.id))
+      await tx.update(cobrancas).set({ criadoEm: nov1, atualizadoEm: nov1 }).where(eq(cobrancas.id, cNov.dados.id))
+      await tx.update(cobrancaItens).set({ criadoEm: nov1, atualizadoEm: nov1 }).where(eq(cobrancaItens.cobrancaId, cNov.dados.id))
+    })
 
     // Atualiza a meta de dinheiro.em_atraso para R$ 300,00 (30.000 centavos) para conferir o formato exato do CA2.
     await banco.db
@@ -328,9 +372,9 @@ describe('histórico de "Em atraso" no fim do mês anterior (GES.5)', () => {
       .set({ valorAlvo: 30_000 })
       .where(and(eq(metas.espacoId, DEMO_IDS.espacoA), eq(metas.indicadorId, 'dinheiro.em_atraso')))
 
-    // Total esperado em 31/10: 500 + 220 + 0 + 100 = R$ 820,00 (82.000 centavos).
-    // Total esperado em 15/11: 0 (cPagaNov) + 0 (cParcial) + 200 (cDesfeitoDepois) + 100 (cDesfeitoAntes) + 340 (cNov) = R$ 640,00 (64.000 centavos).
-    const resCartoes = await obterCartoesIndicadores(criarExecutorLeitura(banco), DONO_A, {
+    // Total esperado em 31/10: 500 + 220 + 100 = R$ 820,00 (82.000 centavos).
+    // Total esperado em 15/11: 0 + 0 + 100 + 540 = R$ 640,00 (64.000 centavos).
+    const resCartoes = await obterCartoesIndicadores(executarLeitura, DONO_A, {
       painel: 'financeiro',
       indicadores: INDICADORES_PRODUCAO,
       agora: () => new Date('2026-11-15T15:00:00.000Z'),
@@ -352,118 +396,656 @@ describe('histórico de "Em atraso" no fim do mês anterior (GES.5)', () => {
     )
   })
 
-  it('devolve "sem histórico" (confiavel: false) quando há cancelamento, acordo posterior ou valor alterado', async () => {
+  it('cancelamento antigo vale zero sem invalidar meses seguintes e cancelamento depois do corte continua "sem histórico"', async () => {
     banco = await prepararBanco()
     await semearEspacosDemo(banco.db, { agora: new Date('2026-10-15T15:00:00.000Z') })
     const executar = criarExecutor(banco)
     const executarLeitura = criarExecutorLeitura(banco)
 
-    // Cenário A: cancelamento de cobrança vencida em outubro.
+    // 1) Cancelamento antigo (15/10, antes do corte 31/10): vale 0 em 31/10 e em 30/11.
     await limparFinanceiroEspacoA(banco)
-    const cCanc = await criarCobranca(
+    const cAntiga = await criarCobranca(
       executar,
       DONO_A,
       {
         pagadorId: DEMO_IDS.maeA,
         vencimento: '2026-10-10',
-        itens: [{ descricao: 'Cancelada', valorCentavos: 18_000 }],
+        itens: [{ descricao: 'Cancelada em outubro', valorCentavos: 18_000 }],
       },
       { agora: new Date('2026-10-01T15:00:00.000Z') },
     )
-    expect(cCanc.ok).toBe(true)
-    if (!cCanc.ok) return
+    expect(cAntiga.ok).toBe(true)
+    if (!cAntiga.ok) return
     expect(
       (
         await cancelarCobranca(
           executar,
           DONO_A,
-          cCanc.dados.id,
+          cAntiga.dados.id,
           { motivo: 'duplicada' },
-          { agora: new Date('2026-11-02T15:00:00.000Z') },
+          { agora: new Date('2026-10-15T15:00:00.000Z') },
         )
       ).ok,
     ).toBe(true)
-    const histCanc = await executarLeitura(DONO_A, (tx) =>
-      obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
-        dataReferencia: '2026-10-31',
-        fuso: 'America/Sao_Paulo',
-      }),
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      const out1 = new Date('2026-10-01T15:00:00.000Z')
+      const out15 = new Date('2026-10-15T15:00:00.000Z')
+      await tx.update(cobrancas).set({ criadoEm: out1, atualizadoEm: out15 }).where(eq(cobrancas.id, cAntiga.dados.id))
+      await tx.update(cobrancaItens).set({ criadoEm: out1, atualizadoEm: out1 }).where(eq(cobrancaItens.cobrancaId, cAntiga.dados.id))
+    })
+
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-10-31',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-10-31',
+      confiavel: true,
+      totalEmAtrasoCentavos: 0,
+      motivoIndisponivel: null,
+    })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-11-30',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-11-30',
+      confiavel: true,
+      totalEmAtrasoCentavos: 0,
+      motivoIndisponivel: null,
+    })
+
+    // 2) Cancelamento depois do corte (05/11): "sem histórico" em 31/10, mas confiável (0) em 30/11.
+    await limparFinanceiroEspacoA(banco)
+    const cDepois = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.maeA,
+        vencimento: '2026-10-10',
+        itens: [{ descricao: 'Cancelada em novembro', valorCentavos: 18_000 }],
+      },
+      { agora: new Date('2026-10-01T15:00:00.000Z') },
     )
-    expect(histCanc).toEqual({
+    expect(cDepois.ok).toBe(true)
+    if (!cDepois.ok) return
+    expect(
+      (
+        await cancelarCobranca(
+          executar,
+          DONO_A,
+          cDepois.dados.id,
+          { motivo: 'duplicada' },
+          { agora: new Date('2026-11-05T15:00:00.000Z') },
+        )
+      ).ok,
+    ).toBe(true)
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      const out1 = new Date('2026-10-01T15:00:00.000Z')
+      const nov5 = new Date('2026-11-05T15:00:00.000Z')
+      await tx.update(cobrancas).set({ criadoEm: out1, atualizadoEm: nov5 }).where(eq(cobrancas.id, cDepois.dados.id))
+      await tx.update(cobrancaItens).set({ criadoEm: out1, atualizadoEm: out1 }).where(eq(cobrancaItens.cobrancaId, cDepois.dados.id))
+    })
+
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-10-31',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
       dataReferencia: '2026-10-31',
       confiavel: false,
       totalEmAtrasoCentavos: null,
       motivoIndisponivel: 'cancelamento_sem_data',
     })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-11-30',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-11-30',
+      confiavel: true,
+      totalEmAtrasoCentavos: 0,
+      motivoIndisponivel: null,
+    })
+  })
 
-    // Cenário B: acordo nova_data feito em novembro adiando cobrança vencida em outubro.
+  it('reconstrói acordos de nova_data, desconto e parcelamento antes e depois do corte', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db, { agora: new Date('2026-10-15T15:00:00.000Z') })
+    const executar = criarExecutor(banco)
+    const executarLeitura = criarExecutorLeitura(banco)
     await limparFinanceiroEspacoA(banco)
-    const cNovaData = await criarCobranca(
+
+    const out1 = new Date('2026-10-01T15:00:00.000Z')
+    const out20 = new Date('2026-10-20T15:00:00.000Z')
+    const nov5 = new Date('2026-11-05T15:00:00.000Z')
+    const nov10 = new Date('2026-11-10T15:00:00.000Z')
+
+    // A) nova_data ANTES do corte (20/10): adiada de 10/10 para 20/11 -> fora do atraso em 31/10 (0).
+    const cNdAntes = await criarCobranca(
       executar,
       DONO_A,
       {
         pagadorId: DEMO_IDS.maeA,
         vencimento: '2026-10-10',
-        itens: [{ descricao: 'Adiada', valorCentavos: 18_000 }],
+        itens: [{ descricao: 'Nova data antes', valorCentavos: 18_000 }],
       },
-      { agora: new Date('2026-10-01T15:00:00.000Z') },
+      { agora: out1 },
     )
-    expect(cNovaData.ok).toBe(true)
-    if (!cNovaData.ok) return
-    expect(
-      (
-        await registrarAcordo(
-          executar,
-          DONO_A,
-          cNovaData.dados.id,
-          { tipo: 'nova_data', vencimentoNovo: '2026-11-20' },
-          { agora: new Date('2026-11-02T15:00:00.000Z') },
-        )
-      ).ok,
-    ).toBe(true)
-    const histAcordo = await executarLeitura(DONO_A, (tx) =>
-      obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
-        dataReferencia: '2026-10-31',
-        fuso: 'America/Sao_Paulo',
-      }),
+    expect(cNdAntes.ok).toBe(true)
+    if (!cNdAntes.ok) return
+    const acNdAntes = await registrarAcordo(
+      executar,
+      DONO_A,
+      cNdAntes.dados.id,
+      { tipo: 'nova_data', vencimentoNovo: '2026-11-20' },
+      { agora: out20 },
     )
-    expect(histAcordo).toEqual({
-      dataReferencia: '2026-10-31',
-      confiavel: false,
-      totalEmAtrasoCentavos: null,
-      motivoIndisponivel: 'acordo_posterior',
+    expect(acNdAntes.ok).toBe(true)
+    if (!acNdAntes.ok) return
+
+    // B) nova_data DEPOIS do corte (05/11 e 10/11): usa o primeiro vencimentoOriginal (10/10) -> entra R$ 200,00 em 31/10.
+    const cNdDepois = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.carlaA,
+        vencimento: '2026-10-10',
+        itens: [{ descricao: 'Nova data depois', valorCentavos: 20_000 }],
+      },
+      { agora: out1 },
+    )
+    expect(cNdDepois.ok).toBe(true)
+    if (!cNdDepois.ok) return
+    const acNdDepois1 = await registrarAcordo(
+      executar,
+      DONO_A,
+      cNdDepois.dados.id,
+      { tipo: 'nova_data', vencimentoNovo: '2026-11-15' },
+      { agora: nov5 },
+    )
+    expect(acNdDepois1.ok).toBe(true)
+    if (!acNdDepois1.ok) return
+    const acNdDepois2 = await registrarAcordo(
+      executar,
+      DONO_A,
+      cNdDepois.dados.id,
+      { tipo: 'nova_data', vencimentoNovo: '2026-11-25' },
+      { agora: nov10 },
+    )
+    expect(acNdDepois2.ok).toBe(true)
+    if (!acNdDepois2.ok) return
+
+    // C) desconto ANTES do corte (20/10): R$ 300,00 com desconto de R$ 60,00 -> entra R$ 240,00 em 31/10.
+    const cDescAntes = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.maeA,
+        vencimento: '2026-10-12',
+        itens: [{ descricao: 'Desconto antes', valorCentavos: 30_000 }],
+      },
+      { agora: out1 },
+    )
+    expect(cDescAntes.ok).toBe(true)
+    if (!cDescAntes.ok) return
+    const acDescAntes = await registrarAcordo(
+      executar,
+      DONO_A,
+      cDescAntes.dados.id,
+      { tipo: 'desconto', valorCentavos: 6_000, motivo: 'negociacao' },
+      { agora: out20 },
+    )
+    expect(acDescAntes.ok).toBe(true)
+    if (!acDescAntes.ok) return
+    const itemDescAntesId = (acDescAntes.dados.acordo.detalhes as { itemAjusteId: string }).itemAjusteId
+
+    // D) desconto DEPOIS do corte (05/11 e 10/11): R$ 400,00 -> R$ 350,00 -> R$ 320,00.
+    // Usa valorTotalAnteriorCentavos do primeiro desconto (R$ 400,00) e os ajustes não invalidam o mês.
+    const cDescDepois = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.carlaA,
+        vencimento: '2026-10-14',
+        itens: [{ descricao: 'Desconto depois', valorCentavos: 40_000 }],
+      },
+      { agora: out1 },
+    )
+    expect(cDescDepois.ok).toBe(true)
+    if (!cDescDepois.ok) return
+    const acDescDepois1 = await registrarAcordo(
+      executar,
+      DONO_A,
+      cDescDepois.dados.id,
+      { tipo: 'desconto', valorCentavos: 5_000, motivo: 'negociacao' },
+      { agora: nov5 },
+    )
+    expect(acDescDepois1.ok).toBe(true)
+    if (!acDescDepois1.ok) return
+    const itemDescDepois1Id = (acDescDepois1.dados.acordo.detalhes as { itemAjusteId: string }).itemAjusteId
+    const acDescDepois2 = await registrarAcordo(
+      executar,
+      DONO_A,
+      cDescDepois.dados.id,
+      { tipo: 'desconto', valorCentavos: 3_000, motivo: 'cortesia' },
+      { agora: nov10 },
+    )
+    expect(acDescDepois2.ok).toBe(true)
+    if (!acDescDepois2.ok) return
+    const itemDescDepois2Id = (acDescDepois2.dados.acordo.detalhes as { itemAjusteId: string }).itemAjusteId
+
+    // E) parcelamento ANTES do corte (20/10): original cancelada por acordo vale 0 (mesmo com atualizado_em >= corte).
+    const cParcAntes = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.pessoaA2,
+        vencimento: '2026-10-08',
+        itens: [{ descricao: 'Parcelada antes', valorCentavos: 24_000 }],
+      },
+      { agora: out1 },
+    )
+    expect(cParcAntes.ok).toBe(true)
+    if (!cParcAntes.ok) return
+    const acParcAntes = await registrarAcordo(
+      executar,
+      DONO_A,
+      cParcAntes.dados.id,
+      { tipo: 'parcelamento', vencimentos: ['2026-11-10', '2026-12-10'] },
+      { agora: out20 },
+    )
+    expect(acParcAntes.ok).toBe(true)
+    if (!acParcAntes.ok) return
+
+    // F) parcelamento DEPOIS do corte (05/11): original estava aberta no corte com R$ 260,00.
+    const cParcDepois = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.pessoaA2,
+        vencimento: '2026-10-16',
+        itens: [{ descricao: 'Parcelada depois', valorCentavos: 26_000 }],
+      },
+      { agora: out1 },
+    )
+    expect(cParcDepois.ok).toBe(true)
+    if (!cParcDepois.ok) return
+    const acParcDepois = await registrarAcordo(
+      executar,
+      DONO_A,
+      cParcDepois.dados.id,
+      { tipo: 'parcelamento', vencimentos: ['2026-12-10', '2027-01-10'] },
+      { agora: nov5 },
+    )
+    expect(acParcDepois.ok).toBe(true)
+    if (!acParcDepois.ok) return
+
+    // Fixa criado_em e atualizado_em de todas as linhas coerentes com as datas simuladas.
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      for (const cobId of [
+        cNdAntes.dados.id,
+        cNdDepois.dados.id,
+        cDescAntes.dados.id,
+        cDescDepois.dados.id,
+        cParcAntes.dados.id,
+        cParcDepois.dados.id,
+      ]) {
+        await tx.update(cobrancas).set({ criadoEm: out1 }).where(eq(cobrancas.id, cobId))
+        await tx
+          .update(cobrancaItens)
+          .set({ criadoEm: out1, atualizadoEm: out1 })
+          .where(and(eq(cobrancaItens.cobrancaId, cobId), eq(cobrancaItens.tipo, 'regular')))
+      }
+      await tx.update(cobrancas).set({ atualizadoEm: out20 }).where(eq(cobrancas.id, cNdAntes.dados.id))
+      await tx.update(acordos).set({ criadoEm: out20, atualizadoEm: out20 }).where(eq(acordos.id, acNdAntes.dados.acordo.id))
+
+      await tx.update(cobrancas).set({ atualizadoEm: nov10 }).where(eq(cobrancas.id, cNdDepois.dados.id))
+      await tx.update(acordos).set({ criadoEm: nov5, atualizadoEm: nov5 }).where(eq(acordos.id, acNdDepois1.dados.acordo.id))
+      await tx.update(acordos).set({ criadoEm: nov10, atualizadoEm: nov10 }).where(eq(acordos.id, acNdDepois2.dados.acordo.id))
+
+      await tx.update(cobrancas).set({ atualizadoEm: out20 }).where(eq(cobrancas.id, cDescAntes.dados.id))
+      await tx.update(cobrancaItens).set({ criadoEm: out20, atualizadoEm: out20 }).where(eq(cobrancaItens.id, itemDescAntesId))
+      await tx.update(acordos).set({ criadoEm: out20, atualizadoEm: out20 }).where(eq(acordos.id, acDescAntes.dados.acordo.id))
+
+      await tx.update(cobrancas).set({ atualizadoEm: nov10 }).where(eq(cobrancas.id, cDescDepois.dados.id))
+      await tx.update(cobrancaItens).set({ criadoEm: nov5, atualizadoEm: nov5 }).where(eq(cobrancaItens.id, itemDescDepois1Id))
+      await tx.update(cobrancaItens).set({ criadoEm: nov10, atualizadoEm: nov10 }).where(eq(cobrancaItens.id, itemDescDepois2Id))
+      await tx.update(acordos).set({ criadoEm: nov5, atualizadoEm: nov5 }).where(eq(acordos.id, acDescDepois1.dados.acordo.id))
+      await tx.update(acordos).set({ criadoEm: nov10, atualizadoEm: nov10 }).where(eq(acordos.id, acDescDepois2.dados.acordo.id))
+
+      // Parcelamento anterior: atualizado_em mantido em nov5 para provar que a exceção pelo acordo anterior funciona.
+      await tx.update(cobrancas).set({ atualizadoEm: nov5 }).where(eq(cobrancas.id, cParcAntes.dados.id))
+      await tx.update(acordos).set({ criadoEm: out20, atualizadoEm: out20 }).where(eq(acordos.id, acParcAntes.dados.acordo.id))
+
+      await tx.update(cobrancas).set({ atualizadoEm: nov5 }).where(eq(cobrancas.id, cParcDepois.dados.id))
+      await tx.update(acordos).set({ criadoEm: nov5, atualizadoEm: nov5 }).where(eq(acordos.id, acParcDepois.dados.acordo.id))
     })
 
-    // Cenário C: valor alterado (saldo_dispensado_centavos preenchido) em cobrança vencida em outubro.
-    await limparFinanceiroEspacoA(banco)
-    const cAlterada = await criarCobranca(
-      executar,
-      DONO_A,
-      {
-        pagadorId: DEMO_IDS.maeA,
-        vencimento: '2026-10-10',
-        itens: [{ descricao: 'Alterada', valorCentavos: 18_000 }],
-      },
-      { agora: new Date('2026-10-01T15:00:00.000Z') },
-    )
-    expect(cAlterada.ok).toBe(true)
-    if (!cAlterada.ok) return
-    await banco.db
-      .update(cobrancas)
-      .set({ saldoDispensadoCentavos: 5_000 })
-      .where(eq(cobrancas.id, cAlterada.dados.id))
-    const histAlterada = await executarLeitura(DONO_A, (tx) =>
+    // Soma esperada em 31/10: 0 (ndAntes) + 200 (ndDepois) + 240 (descAntes) + 400 (descDepois) + 0 (parcAntes) + 260 (parcDepois) = R$ 1.100,00 (110.000).
+    const hist = await executarLeitura(DONO_A, (tx) =>
       obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
         dataReferencia: '2026-10-31',
         fuso: 'America/Sao_Paulo',
       }),
     )
-    expect(histAlterada).toEqual({
+    expect(hist).toEqual({
+      dataReferencia: '2026-10-31',
+      confiavel: true,
+      totalEmAtrasoCentavos: 110_000,
+      motivoIndisponivel: null,
+    })
+  })
+
+  it('trata item incluído depois do corte, saldo dispensado, pendência do provedor e devolução antes e depois do corte', async () => {
+    banco = await prepararBanco()
+    await semearEspacosDemo(banco.db, { agora: new Date('2026-10-15T15:00:00.000Z') })
+    const executar = criarExecutor(banco)
+    const executarLeitura = criarExecutorLeitura(banco)
+
+    const out1 = new Date('2026-10-01T15:00:00.000Z')
+    const out20 = new Date('2026-10-20T15:00:00.000Z')
+    const nov5 = new Date('2026-11-05T15:00:00.000Z')
+
+    // 1) Item incluído depois do corte (fora de acordo de desconto) -> "sem histórico" em 31/10.
+    await limparFinanceiroEspacoA(banco)
+    const cItemPos = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.maeA,
+        vencimento: '2026-10-10',
+        itens: [{ descricao: 'Item inicial', valorCentavos: 18_000 }],
+      },
+      { agora: out1 },
+    )
+    expect(cItemPos.ok).toBe(true)
+    if (!cItemPos.ok) return
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      await tx.update(cobrancas).set({ criadoEm: out1, atualizadoEm: nov5, valorTotalCentavos: 23_000 }).where(eq(cobrancas.id, cItemPos.dados.id))
+      await tx.update(cobrancaItens).set({ criadoEm: out1, atualizadoEm: out1 }).where(eq(cobrancaItens.cobrancaId, cItemPos.dados.id))
+      await tx.insert(cobrancaItens).values({
+        id: gerarId(),
+        espacoId: DEMO_IDS.espacoA,
+        cobrancaId: cItemPos.dados.id,
+        tipo: 'avulsa',
+        descricao: 'Item agrupado depois do corte',
+        valorCentavos: 5_000,
+        criadoEm: nov5,
+        atualizadoEm: nov5,
+      })
+    })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-10-31',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
       dataReferencia: '2026-10-31',
       confiavel: false,
       totalEmAtrasoCentavos: null,
       motivoIndisponivel: 'valor_alterado_posterior',
     })
+
+    // 2) Saldo dispensado ANTES do corte -> confiável em 31/10 e 30/11; DEPOIS do corte -> "sem histórico" em 31/10 e confiável em 30/11.
+    await limparFinanceiroEspacoA(banco)
+    const cDisp = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.maeA,
+        vencimento: '2026-10-10',
+        itens: [{ descricao: 'Taxa evento', valorCentavos: 18_000 }],
+      },
+      { agora: out1 },
+    )
+    expect(cDisp.ok).toBe(true)
+    if (!cDisp.ok) return
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      await tx.update(cobrancaItens).set({ criadoEm: out1, atualizadoEm: out1 }).where(eq(cobrancaItens.cobrancaId, cDisp.dados.id))
+      await tx
+        .update(cobrancas)
+        .set({ criadoEm: out1, atualizadoEm: out20, saldoDispensadoCentavos: 5_000 })
+        .where(eq(cobrancas.id, cDisp.dados.id))
+    })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-10-31',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-10-31',
+      confiavel: true,
+      totalEmAtrasoCentavos: 18_000,
+      motivoIndisponivel: null,
+    })
+
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      await tx.update(cobrancas).set({ atualizadoEm: nov5 }).where(eq(cobrancas.id, cDisp.dados.id))
+    })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-10-31',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-10-31',
+      confiavel: false,
+      totalEmAtrasoCentavos: null,
+      motivoIndisponivel: 'valor_alterado_posterior',
+    })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-11-30',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-11-30',
+      confiavel: true,
+      totalEmAtrasoCentavos: 18_000,
+      motivoIndisponivel: null,
+    })
+
+    // 3) Pendência do provedor: antes do corte não invalida (31/10 e 30/11); depois do corte invalida 31/10 e não invalida 30/11.
+    await limparFinanceiroEspacoA(banco)
+    const cPend = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.maeA,
+        vencimento: '2026-10-10',
+        itens: [{ descricao: 'Pendência provedor', valorCentavos: 15_000 }],
+      },
+      { agora: out1 },
+    )
+    expect(cPend.ok).toBe(true)
+    if (!cPend.ok) return
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      await tx.update(cobrancaItens).set({ criadoEm: out1, atualizadoEm: out1 }).where(eq(cobrancaItens.cobrancaId, cPend.dados.id))
+      await tx
+        .update(cobrancas)
+        .set({
+          criadoEm: out1,
+          atualizadoEm: out20,
+          pendenciaProvedor: 'estorno',
+          pendenciaProvedorEm: out20,
+        })
+        .where(eq(cobrancas.id, cPend.dados.id))
+    })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-10-31',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-10-31',
+      confiavel: true,
+      totalEmAtrasoCentavos: 15_000,
+      motivoIndisponivel: null,
+    })
+
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      await tx
+        .update(cobrancas)
+        .set({ atualizadoEm: nov5, pendenciaProvedorEm: nov5 })
+        .where(eq(cobrancas.id, cPend.dados.id))
+    })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-10-31',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-10-31',
+      confiavel: false,
+      totalEmAtrasoCentavos: null,
+      motivoIndisponivel: 'pendencia_ou_devolucao',
+    })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-11-30',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-11-30',
+      confiavel: true,
+      totalEmAtrasoCentavos: 15_000,
+      motivoIndisponivel: null,
+    })
+
+    // 4) Devolução (desfecho_devolucao = 'devolvida'): antes do corte não invalida; depois do corte invalida 31/10 e libera 30/11.
+    await limparFinanceiroEspacoA(banco)
+    const cDev = await criarCobranca(
+      executar,
+      DONO_A,
+      {
+        pagadorId: DEMO_IDS.maeA,
+        vencimento: '2026-10-10',
+        itens: [{ descricao: 'Taxa devolvida', valorCentavos: 12_000 }],
+      },
+      { agora: out1 },
+    )
+    expect(cDev.ok).toBe(true)
+    if (!cDev.ok) return
+    expect(
+      (
+        await registrarRecebimento(
+          executar,
+          DONO_A,
+          cDev.dados.id,
+          { valorCentavos: 12_000, forma: 'pix', recebidoEm: '2026-10-12T15:00:00.000Z' },
+          { agora: new Date('2026-10-12T15:00:00.000Z') },
+        )
+      ).ok,
+    ).toBe(true)
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      await tx.update(cobrancaItens).set({ criadoEm: out1, atualizadoEm: out1 }).where(eq(cobrancaItens.cobrancaId, cDev.dados.id))
+      await tx
+        .update(cobrancas)
+        .set({ criadoEm: out1, atualizadoEm: out20, desfechoDevolucao: 'devolvida' })
+        .where(eq(cobrancas.id, cDev.dados.id))
+    })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-10-31',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-10-31',
+      confiavel: true,
+      totalEmAtrasoCentavos: 0,
+      motivoIndisponivel: null,
+    })
+
+    await fixarDatasFinanceiroNoBanco(banco, async (tx) => {
+      await tx.update(cobrancas).set({ atualizadoEm: nov5 }).where(eq(cobrancas.id, cDev.dados.id))
+    })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-10-31',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-10-31',
+      confiavel: false,
+      totalEmAtrasoCentavos: null,
+      motivoIndisponivel: 'pendencia_ou_devolucao',
+    })
+    expect(
+      await executarLeitura(DONO_A, (tx) =>
+        obterEmAtrasoNoFimDoDiaNoBanco(tx, DEMO_IDS.espacoA, {
+          dataReferencia: '2026-11-30',
+          fuso: 'America/Sao_Paulo',
+        }),
+      ),
+    ).toEqual({
+      dataReferencia: '2026-11-30',
+      confiavel: true,
+      totalEmAtrasoCentavos: 0,
+      motivoIndisponivel: null,
+    })
+  })
+
+  it('mostra o valor do mês passado no cartão com o seed de demonstração intacto no meio do mês (e no dia 1 e dia 25)', async () => {
+    const casos = [
+      { dia: '2026-11-15T15:00:00.000Z', esperadoAnterior: 52_400, trecho: 'outubro R$ 524,00' },
+      { dia: '2026-11-01T15:00:00.000Z', esperadoAnterior: 32_400, trecho: 'outubro R$ 324,00' },
+      { dia: '2026-11-25T15:00:00.000Z', esperadoAnterior: 52_400, trecho: 'outubro R$ 524,00' },
+    ] as const
+
+    for (const caso of casos) {
+      const bancoCaso = await prepararBanco()
+      try {
+        const agora = new Date(caso.dia)
+        await semearEspacosDemo(bancoCaso.db, { agora })
+        const res = await obterCartoesIndicadores(criarExecutorLeitura(bancoCaso), DONO_A, {
+          painel: 'financeiro',
+          indicadores: INDICADORES_PRODUCAO,
+          agora: () => agora,
+        })
+        expect(res.ok).toBe(true)
+        if (!res.ok) return
+        const cartaoAtraso = res.dados.cartoes.find((c) => c.indicadorId === 'dinheiro.em_atraso')!
+        expect(cartaoAtraso.anterior).toEqual({
+          mes: '2026-10',
+          valor: caso.esperadoAnterior,
+          confiavel: true,
+        })
+        expect(formatarLinhaComoEsta(cartaoAtraso, res.dados.periodo)).toContain(caso.trecho)
+      } finally {
+        await bancoCaso.fechar()
+      }
+    }
   })
 
   it('respeita virada de ano no fuso do espaço (janeiro compara com dezembro do ano anterior)', async () => {

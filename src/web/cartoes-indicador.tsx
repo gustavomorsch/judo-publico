@@ -86,6 +86,12 @@ function classeBadgeSituacaoMeta(situacao: SituacaoMeta): string {
   return 'border-border bg-muted text-muted-foreground'
 }
 
+function textoBadgeMeta(meta: NonNullable<CartaoIndicadorDto['meta']>): string {
+  const rotulo = ROTULOS_SITUACAO_META[meta.situacao]
+  const prefixo = meta.situacao === 'atingida' ? rotulo : `Meta: ${rotulo}`
+  return `${prefixo} (até ${formatarDataIsoBr(meta.fim)})`
+}
+
 function CartaoExplicadoDetalhe({
   cartao,
   mesAtual,
@@ -170,7 +176,7 @@ function CartaoExplicadoDetalhe({
                 <span
                   className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${classeBadgeSituacaoMeta(cartao.meta.situacao)}`}
                 >
-                  Meta: {ROTULOS_SITUACAO_META[cartao.meta.situacao]} (até {formatarDataIsoBr(cartao.meta.fim)})
+                  {textoBadgeMeta(cartao.meta)}
                 </span>
               ) : null}
             </div>
