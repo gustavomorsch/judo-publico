@@ -105,3 +105,4 @@ export {
   type ResultadoSaidaWhatsapp,
   type ResultadoServicoPreferencias,
 } from './preferencias.ts'
+export { consultarPaginaResponsavelDoLink, atualizarPreferenciaDoLink } from './pagina-responsavel.ts'

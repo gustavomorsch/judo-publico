@@ -169,13 +169,13 @@ test('AGD.2 (375px): cria e encerra turma em /demo/grupos, atualiza contagem em 
     await amb.entrarCom(pageDono, DEMO_EMAILS.donoA)
     await expect(pageDono.getByRole('heading', { name: 'Hoje', exact: true })).toBeVisible()
 
-    // Em /locais, Colégio X já começa com 1 turma ativa ("Infantil 6 a 9") e Sede com 0.
+    // O seed tem duas turmas ativas em cada local, incluindo as da família do COM.10.
     await pageDono.getByRole('link', { name: 'Locais' }).click()
     await expect(pageDono.getByRole('heading', { name: 'Locais' })).toBeVisible()
     const cartaoColegioX = pageDono.getByRole('listitem').filter({ hasText: 'Colégio X' })
     const cartaoSede = pageDono.getByRole('listitem').filter({ hasText: 'Sede Judô Exemplo' })
-    await expect(cartaoColegioX.getByRole('button', { name: 'Desativar (1 turma ativa)', exact: true })).toBeVisible()
-    await expect(cartaoSede.getByRole('button', { name: 'Desativar (1 turma ativa)', exact: true })).toBeVisible()
+    await expect(cartaoColegioX.getByRole('button', { name: 'Desativar (2 turmas ativas)', exact: true })).toBeVisible()
+    await expect(cartaoSede.getByRole('button', { name: 'Desativar (2 turmas ativas)', exact: true })).toBeVisible()
     expect(await pageDono.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 
     // Abre /demo/grupos pelo menu, vê a turma inicial e cria uma segunda turma no Colégio X.
@@ -190,17 +190,17 @@ test('AGD.2 (375px): cria e encerra turma em /demo/grupos, atualiza contagem em 
     await pageDono.getByRole('button', { name: 'Criar turma' }).click()
     await expect(pageDono.getByText('Juvenil 10 a 14')).toBeVisible()
 
-    // Volta em /locais e confirma plural: "Desativar (2 turmas ativas)".
+    // Volta em /locais e confirma plural: "Desativar (3 turmas ativas)".
     await pageDono.getByRole('link', { name: 'Hoje', exact: true }).click()
     await pageDono.getByRole('link', { name: 'Locais' }).click()
     await expect(
       pageDono
         .getByRole('listitem')
         .filter({ hasText: 'Colégio X' })
-        .getByRole('button', { name: 'Desativar (2 turmas ativas)', exact: true }),
+        .getByRole('button', { name: 'Desativar (3 turmas ativas)', exact: true }),
     ).toBeVisible()
 
-    // Volta em /demo/grupos, encerra "Juvenil 10 a 14", verifica que sai da lista ativa e volta a 1 em /locais.
+    // Volta em /demo/grupos, encerra "Juvenil 10 a 14", verifica que sai da lista ativa e volta a 2 em /locais.
     await pageDono.getByRole('link', { name: 'Hoje', exact: true }).click()
     await pageDono.getByRole('link', { name: 'Turmas (demonstração)', exact: true }).click()
     await pageDono.getByRole('button', { name: 'Encerrar Juvenil 10 a 14' }).click()
@@ -217,7 +217,7 @@ test('AGD.2 (375px): cria e encerra turma em /demo/grupos, atualiza contagem em 
       pageDono
         .getByRole('listitem')
         .filter({ hasText: 'Colégio X' })
-        .getByRole('button', { name: 'Desativar (1 turma ativa)', exact: true }),
+        .getByRole('button', { name: 'Desativar (2 turmas ativas)', exact: true }),
     ).toBeVisible()
 
     // Equipe não vê o link no menu e recebe 403 em POST /api/grupos.
@@ -254,7 +254,7 @@ test('EQP.2: define titular, mostra na equipe e resiste a nomes longos em 320, 3
   const dados=await resposta.json() as {hoje:string;alocacoes:{id:string}[]}
   expect((await page.request.patch(`${amb.baseUrl}/api/equipe/alocacoes/${dados.alocacoes[0]!.id}`,{data:{fimEm:dados.hoje}})).status()).toBe(200)
   await page.goto(`${amb.baseUrl}/grupos`)
-  await page.getByRole('region',{name:'Colégio X',exact:true}).getByRole('button',{name:'Definir equipe'}).click()
+  await page.getByRole('listitem').filter({has:page.getByRole('heading',{name:'Infantil 6 a 9',exact:true})}).getByRole('button',{name:'Definir equipe'}).click()
   await page.getByLabel('Pessoa da equipe').selectOption({label:'Rodolfo'})
   await page.getByLabel('Início',{exact:true}).fill(dados.hoje)
   await page.getByRole('button',{name:'Salvar alocação'}).click()
@@ -268,7 +268,7 @@ test('EQP.2: define titular, mostra na equipe e resiste a nomes longos em 320, 3
    await page.setViewportSize({width,height:900})
    await page.evaluate(()=>{document.documentElement.style.fontSize='200%'})
    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
-   await expect(page.getByRole('region',{name:'Colégio X',exact:true}).getByRole('button',{name:'Definir equipe'})).toBeVisible()
+   await expect(page.getByRole('listitem').filter({has:page.getByRole('heading',{name:'Infantil 6 a 9',exact:true})}).getByRole('button',{name:'Definir equipe'})).toBeVisible()
    await page.screenshot({path:`test-results/eqp2-pior-caso-${width}.png`,fullPage:true})
   }
  } finally {await contexto.close();await amb.fechar()}

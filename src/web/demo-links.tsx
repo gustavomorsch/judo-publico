@@ -8,6 +8,7 @@ import type { EspacoUsuario } from './espacos-api'
 
 interface RespostaListarDemo {
   pessoaDemo: { id: string; nome: string } | null
+  responsavelDemo?: { id: string; nome: string } | null
   links: ResumoLinkDemo[]
 }
 
@@ -15,7 +16,7 @@ interface RespostaGerarDemo {
   id: string
   url: string
   finalidade: string
-  expiraEm: string
+  expiraEm: string | null
 }
 
 async function listarDemoLinksApi(signal?: AbortSignal): Promise<RespostaListarDemo> {
@@ -26,12 +27,12 @@ async function listarDemoLinksApi(signal?: AbortSignal): Promise<RespostaListarD
   return (await resposta.json()) as RespostaListarDemo
 }
 
-async function gerarDemoLinkApi(pessoaId?: string): Promise<RespostaGerarDemo> {
+async function gerarDemoLinkApi(pessoaId?: string, finalidade = 'teste'): Promise<RespostaGerarDemo> {
   const resposta = await fetch('/api/demo/links', {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(pessoaId ? { pessoaId } : {}),
+    body: JSON.stringify({ pessoaId, finalidade }),
   })
   if (!resposta.ok) {
     throw new Error('Não foi possível gerar o link de demonstração.')
@@ -59,6 +60,7 @@ function formatarDataHora(iso: string | null): string {
 
 export function TelaDemoLinks({ espaco }: { espaco: EspacoUsuario }) {
   const queryClient = useQueryClient()
+  const [finalidade, setFinalidade] = useState('teste')
   const [linkGerado, setLinkGerado] = useState<RespostaGerarDemo | null>(null)
   const [erroAcao, setErroAcao] = useState<string | null>(null)
   const [revogandoId, setRevogandoId] = useState<string | null>(null)
@@ -70,7 +72,7 @@ export function TelaDemoLinks({ espaco }: { espaco: EspacoUsuario }) {
   })
 
   const mutacaoGerar = useMutation({
-    mutationFn: () => gerarDemoLinkApi(consulta.data?.pessoaDemo?.id),
+    mutationFn: () => gerarDemoLinkApi(finalidade === 'pagina_responsavel' ? consulta.data?.responsavelDemo?.id : consulta.data?.pessoaDemo?.id, finalidade),
     onMutate: () => setErroAcao(null),
     onSuccess: async (dados) => {
       setLinkGerado(dados)
@@ -97,7 +99,7 @@ export function TelaDemoLinks({ espaco }: { espaco: EspacoUsuario }) {
   })
 
   const links = consulta.data?.links ?? []
-  const pessoaDemo = consulta.data?.pessoaDemo ?? null
+  const pessoaDemo = (finalidade === 'pagina_responsavel' ? consulta.data?.responsavelDemo : consulta.data?.pessoaDemo) ?? null
   const urlCompleta =
     linkGerado && typeof window !== 'undefined'
       ? `${window.location.origin}${linkGerado.url}`
@@ -115,10 +117,17 @@ export function TelaDemoLinks({ espaco }: { espaco: EspacoUsuario }) {
             Teste de links pessoais sem senha em {espaco.nome} (apenas desenvolvimento e teste).
           </p>
         </div>
+        <div className="flex min-w-0 flex-col gap-1 text-sm">
+          <label htmlFor="demo-finalidade">Finalidade</label>
+          <select id="demo-finalidade" className="min-h-11 max-w-full rounded-md border border-input bg-background p-2" value={finalidade} onChange={(event) => setFinalidade(event.target.value)}>
+            <option value="teste">Teste</option>
+            <option value="pagina_responsavel">Página do responsável</option>
+          </select>
+        </div>
         <Button
           type="button"
           className="min-h-11 shrink-0"
-          disabled={mutacaoGerar.isPending || !pessoaDemo}
+          disabled={mutacaoGerar.isPending || !(finalidade === 'pagina_responsavel' ? consulta.data?.responsavelDemo : pessoaDemo)}
           onClick={() => mutacaoGerar.mutate()}
         >
           {mutacaoGerar.isPending ? 'Gerando...' : 'Gerar link de demonstração'}
@@ -197,7 +206,7 @@ export function TelaDemoLinks({ espaco }: { espaco: EspacoUsuario }) {
                       </span>
                     </div>
                     <p className="text-muted-foreground">Último uso: {formatarDataHora(item.ultimoUsoEm)}</p>
-                    <p className="text-muted-foreground">Expira em: {formatarDataHora(item.expiraEm)}</p>
+                    <p className="text-muted-foreground">Expira em: {item.expiraEm ? formatarDataHora(item.expiraEm) : 'Sem prazo, até revogação'}</p>
                     {!revogado ? (
                       <div className="pt-2">
                         <Button

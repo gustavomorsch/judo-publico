@@ -48,6 +48,21 @@ describe('isolamento e privilégios mínimos de app_publico (NUC.10)', () => {
       { rolbypassrls: false, rolsuper: false, rolcanlogin: false, rolinherit: false },
     ])
 
+    // COM.10 acrescenta somente duas funções, sem abrir tabelas.
+    const funcoes = await banco.db.execute<{ nome: string }>(sql`
+      select p.proname as nome from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'privado' and pg_catalog.has_function_privilege('app_publico', p.oid, 'EXECUTE')
+      order by p.proname
+    `)
+    expect(funcoes.rows.map((f) => f.nome)).toEqual([
+      'contexto_avaliacao_apelido', 'contexto_avaliacao_link', 'contexto_pesquisa_saida_link',
+      'criancas_do_link', 'e_dependente_do_link', 'e_pedido_avaliacao_do_link',
+      'e_vinculo_pesquisa_do_link', 'espaco_do_link',
+      'pagina_responsavel', 'preferencia_pagina_responsavel',
+      'registrar_avaliacao_geral', 'registrar_clique_google_avaliacao', 'resolver_link',
+    ])
+
     const tabelasProprias = await banco.db.execute<{ total: number }>(
       sql`select count(*)::int as total from pg_catalog.pg_class c join pg_catalog.pg_roles r on r.oid = c.relowner where r.rolname = 'app_publico'`,
     )

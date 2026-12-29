@@ -1,3 +1,4 @@
+import { semearPaginaResponsavel } from './pagina-responsavel.ts'
 import { janelasWhatsapp, mensagens, modelosMensagem, preferenciasEnvio } from '../../src/blocos/comunicacao/index.ts'
 import { DEMO_IDS, type SeedBloco } from './tipos.ts'
 
@@ -129,5 +130,8 @@ export const seedComunicacao: SeedBloco = {
         },
       ])
       .onConflictDoNothing()
+  },
+  async semearDepois(db, ctx) {
+    await semearPaginaResponsavel(db, ctx)
   },
 }

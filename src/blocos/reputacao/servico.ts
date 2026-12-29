@@ -636,7 +636,7 @@ export async function criarPedidoAvaliacao(
         link: {
           id: link!.id,
           url: `/l/${token}`,
-          expiraEm: link!.expiraEm.toISOString(),
+          expiraEm: link!.expiraEm!.toISOString(),
         },
       }
     })

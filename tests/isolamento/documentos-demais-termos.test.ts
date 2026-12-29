@@ -65,7 +65,7 @@ it('DOC.4: função de preenchimento tem apenas EXECUTE para sistema, espaço ob
   expect(await codigo(comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) => tx.execute(chamada)))).toBe('permitiu')
   const def = await banco.db.execute<{ prosecdef: boolean; proconfig: string[] }>(sql`select prosecdef, proconfig from pg_proc where oid = 'privado.acrescentar_termo_pacote(uuid,uuid,text,text,text)'::regprocedure`)
   expect(def.rows[0]).toEqual({ prosecdef: true, proconfig: ['search_path=""'] })
-  const verPublico = (fn: (tx: TransacaoNodePg) => Promise<unknown>) => comTransacaoPublicaNoBanco(banco.db, { espacoId: DEMO_IDS.espacoA, pessoaId: DEMO_IDS.maeA }, (tx) => fn(tx as unknown as TransacaoNodePg))
+  const verPublico = (fn: (tx: TransacaoNodePg) => Promise<unknown>) => comTransacaoPublicaNoBanco(banco.db, { espacoId: DEMO_IDS.espacoA, pessoaId: DEMO_IDS.maeA, finalidade: 'aceite' as const }, (tx) => fn(tx as unknown as TransacaoNodePg))
   for (const tabela of ['pessoas', 'relacoes']) {
     const consulta = tabela === 'pessoas' ? sql`select id from public.pessoas` : sql`select id from public.relacoes`
     expect(await codigo(verPublico((tx) => tx.execute(consulta)))).toBe('42501')

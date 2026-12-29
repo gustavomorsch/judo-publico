@@ -232,3 +232,4 @@ export {
   type MembrosSegmento,
   type OpcoesSegmentos,
 } from './segmentos.ts'
+export { obterResponsavelDemoNoBanco } from './demo-responsavel.ts'

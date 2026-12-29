@@ -69,7 +69,7 @@ export const CENARIO_DEMO: CenarioIsolamento = {
   membroAmbosAtivoB: { usuarioId: DEMO_IDS.membroAmbos, espacoId: DEMO_IDS.espacoB, papel: 'rahz' },
   publicoA: { espacoId: DEMO_IDS.espacoA, pessoaId: DEMO_IDS.pessoaA1 },
   publicoB: { espacoId: DEMO_IDS.espacoB, pessoaId: DEMO_IDS.pessoaB1 },
-  publicoResponsavelA: { espacoId: DEMO_IDS.espacoA, pessoaId: DEMO_IDS.maeA },
+  publicoResponsavelA: { espacoId: DEMO_IDS.espacoA, pessoaId: DEMO_IDS.maeA, finalidade: 'aceite' },
 }
 
 export async function listarTabelasIsoladas(banco: BancoTeste): Promise<TabelaIsolada[]> {
@@ -1013,7 +1013,7 @@ export async function verificarIsolamento(
             ? ('pesquisa_saida' as const)
             : item.tabela === 'avaliacoes'
               ? ('avaliacao' as const)
-              : undefined
+              : ('aceite' as const)
         const perfisPublico = [
           { nome: 'app_publico com link do espaço A', contexto: { ...cenario.publicoA, finalidade: finalidadePublico }, esperado: cenario.espacoA, proibido: cenario.espacoB },
           { nome: 'app_publico com link do espaço B', contexto: { ...cenario.publicoB, finalidade: finalidadePublico }, esperado: cenario.espacoB, proibido: cenario.espacoA },

@@ -278,7 +278,7 @@ test('AGD.9 (375px): o recesso do Colégio X cancela as aulas dele, poupa a que 
     await page.getByLabel('Início').fill('2026-11-23')
     await page.getByLabel('Fim').fill('2026-12-04')
     await page.getByRole('button', { name: 'Salvar período' }).click()
-    await expect(page.getByText(/^Período "Recesso de primavera" cadastrado\. 4 aulas canceladas\.$/)).toBeVisible()
+    await expect(page.getByText(/^Período "Recesso de primavera" cadastrado\. 6 aulas canceladas\.$/)).toBeVisible()
     await expect(page.getByText('1 aula com chamada ficou fora do recesso')).toBeVisible()
     await conferirSemRolagemHorizontal(page)
 
@@ -297,7 +297,7 @@ test('AGD.9 (375px): o recesso do Colégio X cancela as aulas dele, poupa a que 
     await page.goto(`${ambiente.baseUrl}/configuracoes/calendario`)
     await page.getByRole('button', { name: 'Apagar Recesso de primavera' }).click()
     await page.getByRole('button', { name: 'Confirmar e apagar Recesso de primavera' }).click()
-    await expect(page.getByText(/^Período apagado\. 4 aulas voltaram para a agenda\.$/)).toBeVisible()
+    await expect(page.getByText(/^Período apagado\. 6 aulas voltaram para a agenda\.$/)).toBeVisible()
 
     await page.goto(`${ambiente.baseUrl}/demo/agenda`)
     await expect(dia('Qui, 26/11').getByRole('button', { name: 'Cancelar aula de 17:00' })).toBeVisible()

@@ -127,7 +127,8 @@ describe('cobertura de autorização das rotas montadas', () => {
       'POST /api/auth/verificar-codigo', 'POST /api/publico/aceite',
       'POST /api/publico/avaliacao', 'POST /api/publico/avaliacao/clique-google',
       'POST /api/publico/avaliacao/contexto', 'POST /api/publico/avaliacao/geral',
-      'POST /api/publico/link', 'POST /api/publico/pesquisa-saida', 'GET /webhooks/:origem', 'POST /webhooks/:origem',
+      'POST /api/publico/link',
+      'POST /api/publico/responsavel/preferencias', 'POST /api/publico/pesquisa-saida', 'GET /webhooks/:origem', 'POST /webhooks/:origem',
     ].sort())
     const semEspaco = Object.entries(CLASSIFICACAO_ROTAS).filter(([, r]) => 'autenticadaSemEspaco' in r)
     expect(semEspaco.map(([chave]) => chave).sort()).toEqual([

@@ -25,7 +25,7 @@ let banco: BancoTeste
 const executar = <T>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
   comTransacaoNoBanco(banco.db, ctx, (tx) => fn(tx as unknown as TransacaoNodePg))
 const publico = <T>(fn: (tx: TransacaoNodePg) => Promise<T>, pessoaId = DEMO_IDS.carlaA) =>
-  comTransacaoPublicaNoBanco(banco.db, { espacoId: DEMO_IDS.espacoA, pessoaId }, (tx) => fn(tx as unknown as TransacaoNodePg))
+  comTransacaoPublicaNoBanco(banco.db, { espacoId: DEMO_IDS.espacoA, pessoaId, finalidade: 'aceite' }, (tx) => fn(tx as unknown as TransacaoNodePg))
 async function preparar() { banco = await prepararBanco(); await semearEspacosDemo(banco.db) }
 async function termo(tipo: string) {
   const lista = await listarTermos(executar, DONO)
