@@ -304,7 +304,9 @@ test('COM.7 CA4: no assistido em 375 px para quem saiu, mostra aviso antes do en
     // Sem marcar a confirmação explícita: aba fecha e mensagem continua preparada.
     await page.getByRole('link', { name: 'Enviar', exact: true }).click()
     await expect(
-      page.getByText('Esta pessoa pediu para não receber mensagens. Confirme se deseja enviar mesmo assim.'),
+      page.getByRole('alert').filter({
+        hasText: 'Esta pessoa pediu para não receber mensagens. Confirme se deseja enviar mesmo assim.',
+      }),
     ).toBeVisible()
     await expect.poll(() => page.context().pages().filter((p) => p !== page).length).toBe(0)
     expect(externos).toEqual([])
