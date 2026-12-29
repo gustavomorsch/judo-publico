@@ -1,18 +1,26 @@
 export {
   CANAIS_MENSAGEM,
+  CANAIS_PREFERENCIA_ENVIO,
   CATEGORIAS_META_MODELO,
   criarTabelaMensagens,
+  criarTabelaPreferenciasEnvio,
   janelasWhatsapp,
   mensagens,
   modelosMensagem,
+  preferenciasEnvio,
   SITUACOES_MENSAGEM,
+  TIPOS_PREFERENCIA_ENVIO,
   type CanalMensagem,
+  type CanalPreferenciaEnvio,
   type CategoriaMetaModelo,
   type MensagemRegistro,
   type ModeloMensagemRegistro,
   type NovaMensagemRegistro,
+  type NovaPreferenciaEnvioRegistro,
   type NovoModeloMensagemRegistro,
+  type PreferenciaEnvioRegistro,
   type SituacaoMensagem,
+  type TipoPreferenciaEnvio,
 } from './esquema.ts'
 export {
   criarRotasComunicacao,
@@ -83,4 +91,16 @@ export { listarMensagensDoRegistroNoBanco } from './registro-automacoes.ts'
 
 export { lerConfiguracaoEspacoNoBanco as lerConfiguracaoMensagensNoBanco } from './servico.ts'
 
-export { podeEnviar, type OpcoesPodeEnviar } from './regras-envio.ts'
+export { podeEnviar, travarEnvioPessoa, type OpcoesPodeEnviar } from './regras-envio.ts'
+export {
+  atualizarPreferenciaEnvio,
+  atualizarPreferenciaEnvioNoBanco,
+  listarPreferenciasEnvio,
+  listarPreferenciasEnvioNoBanco,
+  registrarSaidaPorWhatsappNoBanco,
+  TIPO_EVENTO_PREFERENCIA_ALTERADA,
+  type EntradaSaidaWhatsapp,
+  type ResultadoAtualizarPreferenciaEnvio,
+  type ResultadoSaidaWhatsapp,
+  type ResultadoServicoPreferencias,
+} from './preferencias.ts'

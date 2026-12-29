@@ -1,7 +1,12 @@
-import { sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
+import {
+  MENSAGEM_PESSOA_SAIU_ASSISTIDO,
+  resolverTipoPreferenciaEnvio,
+} from '../../lib/preferencias-envio.ts'
 import type { DecisaoEnvio } from '../../lib/regras-mensagens.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { lerRegrasMensagensNoBanco } from '../nucleo/index.ts'
+import { preferenciasEnvio } from './esquema.ts'
 
 export interface OpcoesPodeEnviar {
   agora: Date
@@ -9,6 +14,9 @@ export interface OpcoesPodeEnviar {
   urgente?: boolean
   aprovadoPeloDono?: boolean
   quantidadeDestinatarios?: number
+  confirmarSaida?: boolean
+  // Exceção interna estreita para a confirmação do pedido de saída no WhatsApp (COM.7).
+  confirmacaoSaida?: boolean
 }
 
 // Deve compartilhar a transação com a reserva do envio. A trava permanece até o commit, inclusive se outro bloco envia.
@@ -30,6 +38,36 @@ export async function podeEnviar(
   }
   const config = await lerRegrasMensagensNoBanco(tx, contexto.espacoId)
   if (!config) return { decisao: 'bloqueado', motivo: 'Espaço não encontrado.' }
+  // A confirmação do pedido de saída dispensa saída, aceite, silêncio e limite, mas ainda exige a janela de 24h na API.
+  if (opcoes.canal === 'api' && opcoes.confirmacaoSaida === true) {
+    return { decisao: 'pode', excedeuLimite: false }
+  }
+  // Conferida antes do aceite: quem saiu recebe bloqueio na API, nunca mensagem preparada por falta de aceite.
+  const tipoPreferencia = resolverTipoPreferenciaEnvio(tipo)
+  const [preferencia] = await tx
+    .select({ recebe: preferenciasEnvio.recebe })
+    .from(preferenciasEnvio)
+    .where(
+      and(
+        eq(preferenciasEnvio.espacoId, contexto.espacoId),
+        eq(preferenciasEnvio.pessoaId, pessoaId),
+        eq(preferenciasEnvio.tipo, tipoPreferencia),
+      ),
+    )
+    .limit(1)
+  if (preferencia?.recebe === false) {
+    if (opcoes.canal === 'api') {
+      return { decisao: 'bloqueado', codigo: 'PESSOA_SAIU', motivo: 'pessoa saiu' }
+    }
+    const saidaConfirmada = opcoes.confirmarSaida === true && contexto.papel === 'dono'
+    if (!saidaConfirmada) {
+      return {
+        decisao: 'bloqueado',
+        codigo: 'PESSOA_SAIU',
+        motivo: `${MENSAGEM_PESSOA_SAIU_ASSISTIDO}. Confirme se deseja enviar mesmo assim.`,
+      }
+    }
+  }
   // Sem aceite, a mensagem permanece disponível ao dono, sem acionar a API.
   // Contrato SQL estreito de documentos. Evita o ciclo, pois documentos já usa os modelos de comunicação.
   const aceite = opcoes.canal === 'api'
@@ -58,7 +96,7 @@ export async function podeEnviar(
   `)
   const excedeuLimite = Number(contagem.rows[0]?.total ?? 0) >= config.limiteSemanalMensagens
   if (excedeuLimite && !(opcoes.urgente && aprovado)) {
-    return { decisao: 'bloqueado', motivo: 'Limite semanal de mensagens atingido.' }
+    return { decisao: 'bloqueado', codigo: 'LIMITE_SEMANAL', motivo: 'Limite semanal de mensagens atingido.' }
   }
   return { decisao: 'pode', excedeuLimite }
 }

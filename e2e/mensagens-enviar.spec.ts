@@ -128,6 +128,7 @@ async function subirServidorEnvioAssistidoE2e(agora = new Date('2026-12-23T15:00
   const baseUrl = `http://127.0.0.1:${endereco.port}`
 
   return {
+    banco,
     baseUrl,
     codigosEnviados,
     aguardarEmails: () => Promise.allSettled(tarefas),
@@ -269,4 +270,56 @@ test('COM.6: clique no silêncio mantém a mensagem pendente e fecha a aba sem a
       expect.objectContaining({ id: DEMO_IDS.mensagemPreparadaA1, situacao: 'preparada', enviadaEm: null }),
     ]))
   } finally { await ambiente.fechar() }
+})
+
+test('COM.7 CA4: no assistido em 375 px para quem saiu, mostra aviso antes do envio, fecha aba sem confirmação e permite confirmar', async ({
+  page,
+}) => {
+  const ambiente = await subirServidorEnvioAssistidoE2e()
+  const externos: string[] = []
+  try {
+    await page.context().route('https://wa.me/**', (route) => {
+      externos.push(route.request().url())
+      return route.fulfill({ body: 'WhatsApp simulado.' })
+    })
+    await entrarComo(page, ambiente, DEMO_EMAILS.donoA)
+
+    // Desliga lembretes_pagamento de Carla pela rota real de preferências.
+    const putResp = await page.request.put(
+      `${ambiente.baseUrl}/api/comunicacao/pessoas/${DEMO_IDS.carlaA}/preferencias`,
+      {
+        data: { tipo: 'lembretes_pagamento', recebe: false },
+      },
+    )
+    expect(putResp.status()).toBe(200)
+
+    await page.goto(`${ambiente.baseUrl}/mensagens`)
+    await expect(page.getByText('Esta pessoa pediu para não receber mensagens.')).toBeVisible()
+
+    // Sem rolagem horizontal em 375 px.
+    const temRolagem = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    )
+    expect(temRolagem).toBe(false)
+
+    // Sem marcar a confirmação explícita: aba fecha e mensagem continua preparada.
+    await page.getByRole('link', { name: 'Enviar', exact: true }).click()
+    await expect(
+      page.getByText('Esta pessoa pediu para não receber mensagens. Confirme se deseja enviar mesmo assim.'),
+    ).toBeVisible()
+    await expect.poll(() => page.context().pages().filter((p) => p !== page).length).toBe(0)
+    expect(externos).toEqual([])
+
+    // Com confirmação explícita: envia e abre o link simulado do WhatsApp.
+    await page.getByRole('checkbox', { name: 'Confirmo que quero enviar esta mensagem mesmo assim.' }).check()
+    const popup = page.waitForEvent('popup')
+    await page.getByRole('link', { name: 'Enviar', exact: true }).click()
+    const janela = await popup
+    await expect(janela).toHaveURL(/^https:\/\/wa\.me\/\d+\?text=.+/)
+    await janela.close()
+    await expect(page.getByText(/Marcada como enviada\./)).toBeVisible()
+    expect(externos).toHaveLength(1)
+  } finally {
+    await ambiente.fechar()
+  }
 })

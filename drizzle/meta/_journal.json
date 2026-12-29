@@ -1142,6 +1142,20 @@
       "when": 1798487859558,
       "tag": "0162_rls_nao_interessado_atd8",
       "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1798504440459,
+      "tag": "0163_preferencias_envio_com7",
+      "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1798504441631,
+      "tag": "0164_rls_preferencias_envio_com7",
+      "breakpoints": true
     }
   ]
 }

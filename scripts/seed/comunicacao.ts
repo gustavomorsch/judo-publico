@@ -1,4 +1,4 @@
-import { janelasWhatsapp, mensagens, modelosMensagem } from '../../src/blocos/comunicacao/index.ts'
+import { janelasWhatsapp, mensagens, modelosMensagem, preferenciasEnvio } from '../../src/blocos/comunicacao/index.ts'
 import { DEMO_IDS, type SeedBloco } from './tipos.ts'
 
 // Um modelo personalizado por espaço de demonstração (COM.1) e mensagens de envio assistido (COM.2).
@@ -101,6 +101,31 @@ export const seedComunicacao: SeedBloco = {
           espacoId: DEMO_IDS.espacoB,
           telefone: '+5511999990002',
           abertaAte: new Date('2026-12-02T12:00:00.000Z'),
+        },
+      ])
+      .onConflictDoNothing()
+
+    // Preferência de exemplo por espaço (COM.7): mantém os fluxos principais de demonstração recebendo.
+    await db
+      .insert(preferenciasEnvio)
+      .values([
+        {
+          id: DEMO_IDS.preferenciaEnvioA1,
+          espacoId: DEMO_IDS.espacoA,
+          pessoaId: DEMO_IDS.pessoaA2,
+          tipo: 'avaliacao',
+          recebe: false,
+          alteradoEm: ctx.momentoSeed,
+          canal: 'whatsapp',
+        },
+        {
+          id: DEMO_IDS.preferenciaEnvioB1,
+          espacoId: DEMO_IDS.espacoB,
+          pessoaId: DEMO_IDS.pessoaB1,
+          tipo: 'avaliacao',
+          recebe: false,
+          alteradoEm: ctx.momentoSeed,
+          canal: 'whatsapp',
         },
       ])
       .onConflictDoNothing()

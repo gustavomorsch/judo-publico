@@ -15,7 +15,11 @@ import {
   registrarEcoRespostaWhatsapp,
   registrarMensagemRecebidaWhatsapp,
 } from '../blocos/atendimento/index.ts'
-import { abrirJanelaWhatsapp, registrarSituacaoEnvioApi } from '../blocos/comunicacao/index.ts'
+import {
+  abrirJanelaWhatsapp,
+  registrarSaidaPorWhatsappNoBanco,
+  registrarSituacaoEnvioApi,
+} from '../blocos/comunicacao/index.ts'
 import {
   criarOrigemWebhookPagamentoFalso,
   criarOrigemWebhookWhatsapp,
@@ -176,6 +180,9 @@ export const ORIGENS_WEBHOOK_PADRAO: ReadonlyMap<string, DefinicaoOrigemWebhook>
           await abrirJanelaWhatsapp({ ...dados, enviadaEm: dados.enviadaEm })
         }
         const resultado = await registrarMensagemRecebidaWhatsapp(dados)
+        if (dados.pedidoSaida === true) {
+          await registrarSaidaPorWhatsappNoBanco(dados)
+        }
         return { reterPerfilNoAviso: resultado?.interessadoPendente === true }
       },
       aoReceberEco: async (dados) => {

@@ -8,6 +8,7 @@ import {
   PADRAO_ORIGEM_BLOCO_MENSAGEM,
   VARIAVEIS_MODELO_MENSAGEM,
 } from '../../lib/comunicacao.ts'
+import { TIPOS_PREFERENCIA_ENVIO } from '../../lib/preferencias-envio.ts'
 
 export const esquemaChaveModelo = z
   .string()
@@ -86,12 +87,22 @@ export const esquemaAtualizarTextoMensagem = z
 export const esquemaMarcarMensagemEnviada = z
   .object({
     urgente: z.boolean().optional(),
+    confirmarSaida: z.boolean().optional(),
     textoFinal: z
       .string({ error: 'Escreva o texto da mensagem.' })
       .trim()
       .min(1, 'Escreva o texto da mensagem.')
       .max(LIMITE_TEXTO_MENSAGEM, `O texto pode ter no máximo ${LIMITE_TEXTO_MENSAGEM} caracteres.`)
       .optional(),
+  })
+  .strict()
+
+export const esquemaIdPessoaPreferencia = z.string().uuid('Identificador de pessoa inválido.')
+
+export const esquemaAtualizarPreferenciaEnvio = z
+  .object({
+    tipo: z.enum(TIPOS_PREFERENCIA_ENVIO, { error: 'Tipo de preferência inválido.' }),
+    recebe: z.boolean({ error: 'Informe se a pessoa deseja receber este tipo de mensagem.' }),
   })
   .strict()
 
@@ -110,4 +121,5 @@ export type EntradaPrepararMensagem = z.input<typeof esquemaPrepararMensagem>
 export type FiltrosListarMensagens = z.input<typeof esquemaListarMensagens>
 export type EntradaAtualizarTextoMensagem = z.input<typeof esquemaAtualizarTextoMensagem>
 export type EntradaMarcarMensagemEnviada = z.input<typeof esquemaMarcarMensagemEnviada>
+export type EntradaAtualizarPreferenciaEnvio = z.input<typeof esquemaAtualizarPreferenciaEnvio>
 export type EntradaPrepararDemoMensagens = z.input<typeof esquemaPrepararDemoMensagens>

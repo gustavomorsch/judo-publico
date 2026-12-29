@@ -65,7 +65,7 @@ function montarApp({
 } = {}) {
   let bancoMensagens = [...mensagensIniciais]
   let tentativasGet = 0
-  const enviosChamados: Array<{ id: string; textoFinal?: string }> = []
+  const enviosChamados: Array<{ id: string; textoFinal?: string; confirmarSaida?: boolean }> = []
   const desfeitosChamados: string[] = []
   const textosSalvos: Array<{ id: string; textoFinal: string }> = []
 
@@ -129,8 +129,20 @@ function montarApp({
     if (matchEnviar && metodo === 'POST') {
       if (falharEnvio) return new Response(JSON.stringify({ error: { message: 'Limite semanal de mensagens atingido.' } }), { status: 409 })
       const id = decodeURIComponent(matchEnviar[1]!)
-      const corpo = JSON.parse(String(init?.body ?? '{}')) as { textoFinal?: string }
-      enviosChamados.push({ id, textoFinal: corpo.textoFinal })
+      const corpo = JSON.parse(String(init?.body ?? '{}')) as { textoFinal?: string; confirmarSaida?: boolean }
+      const atual = bancoMensagens.find((m) => m.id === id)
+      if (atual?.pessoaSaiu && !corpo.confirmarSaida) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'REGRA_ENVIO',
+              message: 'Esta pessoa pediu para não receber mensagens. Confirme se deseja enviar mesmo assim.',
+            },
+          }),
+          { status: 409 },
+        )
+      }
+      enviosChamados.push({ id, textoFinal: corpo.textoFinal, confirmarSaida: corpo.confirmarSaida })
       bancoMensagens = bancoMensagens.map((m) =>
         m.id === id
           ? {
@@ -333,5 +345,43 @@ describe('TelaMensagensEnviar (/mensagens, COM.2)', () => {
     montarApp({ papel: 'equipe' })
     expect(await screen.findByRole('heading', { name: 'Você não tem acesso a esta tela' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Mensagens a enviar' })).not.toBeInTheDocument()
+  })
+
+  it('COM.7 CA4: para quem saiu, mostra aviso antes do envio, fecha a aba se enviar sem confirmar e permite seguir com confirmação explícita', async () => {
+    const { enviosChamados } = montarApp({
+      mensagensIniciais: [
+        criarMensagem({
+          id: 'm-saiu',
+          destinatarioNome: 'Carla Souza',
+          textoFinal: 'Oi, Carla! Mensalidade vence dia 10.',
+          pessoaSaiu: true,
+        }),
+      ],
+    })
+
+    expect(await screen.findByText('Esta pessoa pediu para não receber mensagens.')).toBeInTheDocument()
+    const checkboxConfirmar = screen.getByRole('checkbox', {
+      name: 'Confirmo que quero enviar esta mensagem mesmo assim.',
+    })
+    expect(checkboxConfirmar).not.toBeChecked()
+
+    // Sem confirmar: aba nasce no clique, servidor recusa e a aba fecha.
+    const janelaRecusada = { location: { href: '' }, opener: window, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValueOnce(janelaRecusada as unknown as Window)
+    fireEvent.click(screen.getByRole('link', { name: 'Enviar' }))
+    await waitFor(() => expect(janelaRecusada.close).toHaveBeenCalledTimes(1))
+    expect(
+      await screen.findByText('Esta pessoa pediu para não receber mensagens. Confirme se deseja enviar mesmo assim.'),
+    ).toBeInTheDocument()
+    expect(enviosChamados).toEqual([])
+
+    // Marcando confirmação explícita: envia confirmarSaida=true e navega para WhatsApp.
+    const janelaAprovada = { location: { href: '' }, opener: window, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValueOnce(janelaAprovada as unknown as Window)
+    fireEvent.click(checkboxConfirmar)
+    fireEvent.click(screen.getByRole('link', { name: 'Enviar' }))
+    await waitFor(() => expect(enviosChamados).toEqual([{ id: 'm-saiu', textoFinal: undefined, confirmarSaida: true }]))
+    expect(janelaAprovada.location.href).toContain('https://wa.me/')
+    expect(janelaAprovada.close).not.toHaveBeenCalled()
   })
 })

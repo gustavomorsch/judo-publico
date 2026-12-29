@@ -45,6 +45,7 @@ const TABELAS_SEMEADAS = [
   'public.modelos_mensagem',
   'public.mensagens',
   'public.janelas_whatsapp',
+  'public.preferencias_envio',
   'public.importacoes',
   'public.leituras_saude',
   'public.observacoes',
