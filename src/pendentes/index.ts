@@ -15,6 +15,7 @@ import {
   type ItemPendenteDto,
   type RespostaListaPendentesDto,
 } from '../lib/pendentes.ts'
+import { extrairCodigoErroBanco } from '../servidor/banco.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../servidor/transacao.ts'
 import type {
   ContextoPendentes,
@@ -293,6 +294,7 @@ export const ID_ENCAIXE_HOJE_PENDENTES = 'pendentes.resumo'
 // Só aparece para dono e Rahz; some quando há zero pendentes.
 export function criarEncaixeHojePendentes(
   fontes: readonly FontePendentes[] = FONTES_PENDENTES_PRODUCAO,
+  opcoes: { aoFalharFonte?: (fonte: FontePendentes, erro: unknown) => void } = {},
 ): Encaixe {
   return {
     id: ID_ENCAIXE_HOJE_PENDENTES,
@@ -314,6 +316,23 @@ export function criarEncaixeHojePendentes(
           t: ctx.t,
         },
         fontes,
+        aoFalharFonte: (fonte, erro) => {
+          if (opcoes.aoFalharFonte) {
+            opcoes.aoFalharFonte(fonte, erro)
+            return
+          }
+          console.error(
+            JSON.stringify({
+              rota: '/api/hoje',
+              encaixeId: ID_ENCAIXE_HOJE_PENDENTES,
+              fonte: fonte.id,
+              bloco: fonte.bloco,
+              codigo: extrairCodigoErroBanco(erro),
+              espacoId: ctx.espacoId,
+              usuarioId: ctx.usuarioId,
+            }),
+          )
+        },
       })
 
       // Erro nunca aparece como zero pendentes: se nenhuma fonte conseguiu carregar, o Hoje mostra cartão de erro.

@@ -1,5 +1,5 @@
 {
-  "id": "0f3af31b-55b2-4959-8808-95dbe0e488ad",
+  "id": "fff460de-8290-4d11-befd-5fcd83910be5",
   "prevId": "aa18b7c8-7a5e-4853-a3a5-72893ddc83e9",
   "version": "7",
   "dialect": "postgresql",
@@ -4048,6 +4048,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "primeira_resposta_humana_em": {
+          "name": "primeira_resposta_humana_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pendente_desde": {
+          "name": "pendente_desde",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "situacao": {
           "name": "situacao",
           "type": "text",
@@ -4063,6 +4075,12 @@
         },
         "resolvido_em": {
           "name": "resolvido_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolvido_ate": {
+          "name": "resolvido_ate",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -4320,7 +4338,15 @@
         },
         "contatos_recebidos_resolvido_coerente": {
           "name": "contatos_recebidos_resolvido_coerente",
-          "value": "(\"contatos_recebidos\".\"resolvido_por\" is null and \"contatos_recebidos\".\"resolvido_em\" is null) or (\"contatos_recebidos\".\"resolvido_por\" is not null and \"contatos_recebidos\".\"resolvido_em\" is not null)"
+          "value": "(\"contatos_recebidos\".\"resolvido_por\" is null and \"contatos_recebidos\".\"resolvido_em\" is null and \"contatos_recebidos\".\"resolvido_ate\" is null) or (\"contatos_recebidos\".\"resolvido_por\" is not null and \"contatos_recebidos\".\"resolvido_em\" is not null and \"contatos_recebidos\".\"resolvido_ate\" is not null)"
+        },
+        "contatos_recebidos_primeira_resposta_coerente": {
+          "name": "contatos_recebidos_primeira_resposta_coerente",
+          "value": "\"contatos_recebidos\".\"primeira_resposta_humana_em\" is null or (\"contatos_recebidos\".\"respondido_humano_em\" is not null and \"contatos_recebidos\".\"primeira_resposta_humana_em\" >= \"contatos_recebidos\".\"recebido_em\")"
+        },
+        "contatos_recebidos_pendente_desde_coerente": {
+          "name": "contatos_recebidos_pendente_desde_coerente",
+          "value": "\"contatos_recebidos\".\"pendente_desde\" is null or (\"contatos_recebidos\".\"pendente_desde\" >= \"contatos_recebidos\".\"recebido_em\" and \"contatos_recebidos\".\"pendente_desde\" <= \"contatos_recebidos\".\"ultima_mensagem_em\")"
         }
       },
       "isRLSEnabled": false

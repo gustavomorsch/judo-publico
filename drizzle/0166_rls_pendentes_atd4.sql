@@ -1,6 +1,20 @@
--- ATD.4: permissão de UPDATE apenas em resolvido_por e resolvido_em para dono em public.contatos_recebidos,
--- gatilho que fixa resolvido_por pela sessão sem aceitar outro usuário e restrição do evento atendimento.contato_resolvido.
+-- ATD.4: preenchimento inicial de primeira_resposta_humana_em e pendente_desde, permissão de UPDATE apenas em
+-- resolvido_por, resolvido_em e resolvido_ate para dono em public.contatos_recebidos, gatilho que fixa resolvido_por
+-- pela sessão sem aceitar outro usuário e restrição do evento atendimento.contato_resolvido.
 
+UPDATE public.contatos_recebidos
+SET primeira_resposta_humana_em = respondido_humano_em
+WHERE respondido_humano_em IS NOT NULL
+  AND primeira_resposta_humana_em IS NULL;
+--> statement-breakpoint
+UPDATE public.contatos_recebidos
+SET pendente_desde = CASE
+  WHEN respondido_humano_em IS NULL THEN recebido_em
+  ELSE ultima_mensagem_em
+END
+WHERE situacao = 'pendente'
+  AND pendente_desde IS NULL;
+--> statement-breakpoint
 CREATE POLICY contatos_recebidos_update ON public.contatos_recebidos
   FOR UPDATE TO app_usuario
   USING (
@@ -14,7 +28,7 @@ CREATE POLICY contatos_recebidos_update ON public.contatos_recebidos
     AND privado.papel_atual() = 'dono'
   );
 --> statement-breakpoint
-GRANT UPDATE (resolvido_por, resolvido_em) ON TABLE public.contatos_recebidos TO app_usuario;
+GRANT UPDATE (resolvido_por, resolvido_em, resolvido_ate) ON TABLE public.contatos_recebidos TO app_usuario;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION privado.validar_resolucao_contato_recebido()
 RETURNS trigger
@@ -35,9 +49,11 @@ BEGIN
        OR NEW.ultima_mensagem_em IS DISTINCT FROM OLD.ultima_mensagem_em
        OR NEW.respondido_auto_em IS DISTINCT FROM OLD.respondido_auto_em
        OR NEW.respondido_humano_em IS DISTINCT FROM OLD.respondido_humano_em
+       OR NEW.primeira_resposta_humana_em IS DISTINCT FROM OLD.primeira_resposta_humana_em
+       OR NEW.pendente_desde IS DISTINCT FROM OLD.pendente_desde
        OR NEW.situacao IS DISTINCT FROM OLD.situacao
        OR NEW.criado_em IS DISTINCT FROM OLD.criado_em THEN
-      RAISE EXCEPTION 'Somente resolvido_por e resolvido_em podem ser atualizados em contatos_recebidos'
+      RAISE EXCEPTION 'Somente resolvido_por, resolvido_em e resolvido_ate podem ser atualizados em contatos_recebidos'
         USING ERRCODE = '42501';
     END IF;
 
@@ -52,8 +68,13 @@ BEGIN
         USING ERRCODE = '42501';
     END IF;
 
-    IF NEW.resolvido_em IS NULL THEN
-      RAISE EXCEPTION 'Informe resolvido_em ao resolver contato'
+    IF NEW.resolvido_em IS NULL OR NEW.resolvido_ate IS NULL THEN
+      RAISE EXCEPTION 'Informe resolvido_em e resolvido_ate ao resolver contato'
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF NEW.resolvido_ate > OLD.ultima_mensagem_em THEN
+      RAISE EXCEPTION 'resolvido_ate não pode ser posterior a ultima_mensagem_em'
         USING ERRCODE = '23514';
     END IF;
 
@@ -61,7 +82,10 @@ BEGIN
        AND NEW.resolvido_por IS DISTINCT FROM v_usuario_sessao
        AND (
          NEW.resolvido_por IS DISTINCT FROM OLD.resolvido_por
-         OR NEW.resolvido_em IS NOT DISTINCT FROM OLD.resolvido_em
+         OR (
+           NEW.resolvido_em IS NOT DISTINCT FROM OLD.resolvido_em
+           AND NEW.resolvido_ate IS NOT DISTINCT FROM OLD.resolvido_ate
+         )
        ) THEN
       RAISE EXCEPTION 'resolvido_por deve corresponder ao usuário autenticado'
         USING ERRCODE = '42501';

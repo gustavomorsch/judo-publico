@@ -30,6 +30,8 @@ export const seedAtendimento: SeedBloco = {
           ultimaMensagemEm: hora(-47.5),
           respondidoAutoEm: null,
           respondidoHumanoEm: null,
+          primeiraRespostaHumanaEm: null,
+          pendenteDesde: hora(-48),
           situacao: 'pendente',
         },
         // Pendente intermediário (3 horas antes da base): desconhecido.
@@ -44,6 +46,8 @@ export const seedAtendimento: SeedBloco = {
           ultimaMensagemEm: hora(-3),
           respondidoAutoEm: null,
           respondidoHumanoEm: null,
+          primeiraRespostaHumanaEm: null,
+          pendenteDesde: hora(-3),
           situacao: 'pendente',
         },
         // Pendente recente (25 minutos antes da base): desconhecido.
@@ -58,6 +62,8 @@ export const seedAtendimento: SeedBloco = {
           ultimaMensagemEm: minuto(-25),
           respondidoAutoEm: null,
           respondidoHumanoEm: null,
+          primeiraRespostaHumanaEm: null,
+          pendenteDesde: minuto(-25),
           situacao: 'pendente',
         },
         // Contato já resolvido manualmente pelo dono (não aparece em Pendentes e fica fora do indicador).
@@ -72,9 +78,12 @@ export const seedAtendimento: SeedBloco = {
           ultimaMensagemEm: hora(-10),
           respondidoAutoEm: null,
           respondidoHumanoEm: null,
+          primeiraRespostaHumanaEm: null,
+          pendenteDesde: hora(-10),
           situacao: 'pendente',
           resolvidoPor: DEMO_IDS.donoA,
           resolvidoEm: hora(-9),
+          resolvidoAte: hora(-10),
         },
         {
           id: DEMO_IDS.contatoRecebidoExClienteA,
@@ -87,6 +96,8 @@ export const seedAtendimento: SeedBloco = {
           ultimaMensagemEm: hora(-24),
           respondidoAutoEm: null,
           respondidoHumanoEm: hora(-23.75),
+          primeiraRespostaHumanaEm: hora(-23.75),
+          pendenteDesde: null,
           situacao: 'respondido',
         },
         {
@@ -100,6 +111,8 @@ export const seedAtendimento: SeedBloco = {
           ultimaMensagemEm: hora(-20),
           respondidoAutoEm: null,
           respondidoHumanoEm: hora(-19.5),
+          primeiraRespostaHumanaEm: hora(-19.5),
+          pendenteDesde: null,
           situacao: 'respondido',
         },
         {
@@ -113,6 +126,8 @@ export const seedAtendimento: SeedBloco = {
           ultimaMensagemEm: hora(-18),
           respondidoAutoEm: null,
           respondidoHumanoEm: hora(-17.5),
+          primeiraRespostaHumanaEm: hora(-17.5),
+          pendenteDesde: null,
           situacao: 'respondido',
         },
         {
@@ -126,6 +141,8 @@ export const seedAtendimento: SeedBloco = {
           ultimaMensagemEm: hora(-4),
           respondidoAutoEm: null,
           respondidoHumanoEm: null,
+          primeiraRespostaHumanaEm: null,
+          pendenteDesde: hora(-4),
           situacao: 'pendente',
         },
         {
@@ -139,6 +156,8 @@ export const seedAtendimento: SeedBloco = {
           ultimaMensagemEm: hora(-2),
           respondidoAutoEm: null,
           respondidoHumanoEm: hora(-1.5),
+          primeiraRespostaHumanaEm: hora(-1.5),
+          pendenteDesde: null,
           situacao: 'respondido',
         },
       ])

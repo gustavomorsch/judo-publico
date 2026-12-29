@@ -339,7 +339,7 @@ describe('ATD.4: Pendentes, resolução manual, Hoje, fontes plugáveis e indica
     })
     expect(travaAdquirida).toBe(true)
 
-    // Contato continua com situacao = 'pendente', mas resolvido_por e resolvido_em preenchidos.
+    // Contato continua com situacao = 'pendente', mas resolvido_por, resolvido_em e resolvido_ate preenchidos.
     const [linhaBanco] = await banco.db
       .select()
       .from(contatosRecebidos)
@@ -348,6 +348,7 @@ describe('ATD.4: Pendentes, resolução manual, Hoje, fontes plugáveis e indica
     expect(linhaBanco?.respondidoHumanoEm).toBeNull()
     expect(linhaBanco?.resolvidoPor).toBe(DEMO_IDS.donoA)
     expect(linhaBanco?.resolvidoEm?.toISOString()).toBe('2026-12-28T14:30:00.000Z')
+    expect(linhaBanco?.resolvidoAte?.toISOString()).toBe('2026-12-28T14:00:00.000Z')
 
     // Funil de interessados não mudou.
     const [oportunidadeDepois] = await banco.db
@@ -950,6 +951,7 @@ describe('ATD.4: Pendentes, resolução manual, Hoje, fontes plugáveis e indica
         situacao: 'pendente',
         resolvidoPor: DEMO_IDS.donoA,
         resolvidoEm: new Date('2026-12-18T13:00:00.000Z'),
+        resolvidoAte: new Date('2026-12-18T12:00:00.000Z'),
       },
       // Marcado "Não é interessado" -> FORA da conta
       {
@@ -969,12 +971,20 @@ describe('ATD.4: Pendentes, resolução manual, Hoje, fontes plugáveis e indica
     expect((await consultarIndicador('2026-12'))?.valor).toBe(33)
   })
 
-  it('LGPD: exportação inclui resolvidoPor e resolvidoEm e exclusão apaga contatos resolvidos do titular', async () => {
+  it('LGPD: exportação inclui resolvidoPor, resolvidoEm, resolvidoAte, primeiraRespostaHumanaEm e pendenteDesde e exclusão apaga contatos resolvidos do titular', async () => {
     const contatoId = DEMO_IDS.contatoRecebidoResponsavelA
+    const [linhaOriginal] = await banco.db
+      .select({ ultimaMensagemEm: contatosRecebidos.ultimaMensagemEm })
+      .from(contatosRecebidos)
+      .where(eq(contatosRecebidos.id, contatoId))
     await comTransacaoNoBanco(banco.db, DONO_A, async (tx) => {
       await tx
         .update(contatosRecebidos)
-        .set({ resolvidoPor: DEMO_IDS.donoA, resolvidoEm: new Date('2026-12-28T14:00:00.000Z') })
+        .set({
+          resolvidoPor: DEMO_IDS.donoA,
+          resolvidoEm: new Date('2026-12-28T14:00:00.000Z'),
+          resolvidoAte: linhaOriginal!.ultimaMensagemEm,
+        })
         .where(eq(contatosRecebidos.id, contatoId))
     })
 
@@ -993,6 +1003,9 @@ describe('ATD.4: Pendentes, resolução manual, Hoje, fontes plugáveis e indica
     expect(exportado).toBeDefined()
     expect(exportado?.resolvidoPor).toBe(DEMO_IDS.donoA)
     expect(exportado?.resolvidoEm).toBeTruthy()
+    expect(exportado?.resolvidoAte).toBeTruthy()
+    expect('primeiraRespostaHumanaEm' in exportado!).toBe(true)
+    expect(exportado?.pendenteDesde).toBeTruthy()
 
     // Cria pessoa sem impedimento de exclusão e um contato resolvido dela para provar a exclusão.
     const pessoaExcluirId = gerarId()
@@ -1010,9 +1023,11 @@ describe('ATD.4: Pendentes, resolução manual, Hoje, fontes plugáveis e indica
       tipoReconhecido: 'cadastro',
       recebidoEm: new Date('2026-12-28T10:00:00.000Z'),
       ultimaMensagemEm: new Date('2026-12-28T10:00:00.000Z'),
+      pendenteDesde: new Date('2026-12-28T10:00:00.000Z'),
       situacao: 'pendente',
       resolvidoPor: DEMO_IDS.donoA,
       resolvidoEm: new Date('2026-12-28T10:30:00.000Z'),
+      resolvidoAte: new Date('2026-12-28T10:00:00.000Z'),
     })
 
     const previa = await comTransacaoNoBanco(banco.db, DONO_A, (tx) =>
@@ -1028,5 +1043,281 @@ describe('ATD.4: Pendentes, resolução manual, Hoje, fontes plugáveis e indica
       .from(contatosRecebidos)
       .where(eq(contatosRecebidos.id, contatoExcluirId))
     expect(restantes).toEqual([])
+  })
+
+  it('S1: mensagem escrita antes do "Resolvido" e entregue depois reabre o contato na lista e no indicador', async () => {
+    await limparContatosEspacos()
+    const cookieDono = await autenticar(DEMO_EMAILS.donoA, DEMO_IDS.espacoA)
+    const telefone = '5521988887001'
+
+    // Mensagem 1 escrita e entregue às 10:00.
+    agoraAtual = new Date('2026-12-28T10:00:00.000Z')
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.s1.1', from: telefone, timestamp: unix('2026-12-28T10:00:00.000Z') },
+      ]),
+    ])
+
+    // Dono lista às 10:20 e marca "Resolvido" às 10:30 (vistoAte = 10:00).
+    agoraAtual = new Date('2026-12-28T10:20:00.000Z')
+    const l1 = (await (await pedir('/api/pendentes', { cookie: cookieDono })).json()) as RespostaListaPendentesDto
+    expect(l1.total).toBe(1)
+
+    agoraAtual = new Date('2026-12-28T10:30:00.000Z')
+    const r1 = await pedir(`/api/pendentes/atendimento/${l1.itens[0]!.id}/resolver`, {
+      metodo: 'POST',
+      cookie: cookieDono,
+      corpo: { vistoAte: l1.itens[0]!.vistoAte },
+    })
+    expect(r1.status).toBe(200)
+
+    // Mensagem 2 foi escrita às 10:25, mas só chegou pelo webhook às 11:00.
+    agoraAtual = new Date('2026-12-28T11:00:00.000Z')
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.s1.2', from: telefone, timestamp: unix('2026-12-28T10:25:00.000Z') },
+      ]),
+    ])
+
+    // Às 11:05 o contato precisa voltar a aparecer em Pendentes, esperando desde 10:25.
+    agoraAtual = new Date('2026-12-28T11:05:00.000Z')
+    const depois = (await (await pedir('/api/pendentes', { cookie: cookieDono })).json()) as RespostaListaPendentesDto
+    expect(depois.total).toBe(1)
+    expect(depois.itens[0]!.esperandoDesde).toBe('2026-12-28T10:25:00.000Z')
+    expect(formatarTempoEspera(depois.itens[0]!.esperandoDesde, depois.agora)).toBe('há 40 min')
+
+    // Depois de 24h sem resposta, esse contato não está mais "resolvido sem resposta" e entra na base do indicador (0%).
+    agoraAtual = new Date('2026-12-29T11:00:00.000Z')
+    const indRes = (await (await pedir('/api/indicadores?periodo=2026-12', { cookie: cookieDono })).json()) as RespostaIndicadoresDto
+    expect(indRes.indicadores.find((i) => i.id === 'atendimento.respostas_em_24h')?.valor).toBe(0)
+  })
+
+  it('S2: pessoa cadastrada fora do cartão depois da marca do ATD.8 volta a aparecer em Pendentes e no indicador', async () => {
+    await limparContatosEspacos()
+    const cookieDono = await autenticar(DEMO_EMAILS.donoA, DEMO_IDS.espacoA)
+    const telefone = '5521988887002'
+    const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
+      comTransacaoNoBanco(banco.db, ctx, (tx) => fn(tx as unknown as TransacaoNodePg))
+
+    // 20/12: número desconhecido escreve e dono marca como "Não é interessado".
+    agoraAtual = new Date('2026-12-20T10:00:00.000Z')
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.s2.1', from: telefone, timestamp: unix('2026-12-20T10:00:00.000Z') },
+      ]),
+    ])
+    const [op] = await banco.db
+      .select()
+      .from(oportunidades)
+      .where(and(eq(oportunidades.espacoId, DEMO_IDS.espacoA), eq(oportunidades.telefone, `+${telefone}`)))
+    expect(op).toBeDefined()
+    expect((await marcarNaoInteressado(executar, DONO_A, op!.id, new Date('2026-12-20T10:10:00.000Z'))).ok).toBe(true)
+
+    // Depois a pessoa é cadastrada fora do cartão (em public.pessoas), mantendo a marca antiga em oportunidades.
+    await banco.db.execute(sql`
+      insert into public.pessoas (id, espaco_id, nome, telefone)
+      values (${gerarId()}::uuid, ${DEMO_IDS.espacoA}::uuid, 'Paula Cadastrada', ${`+${telefone}`})
+    `)
+
+    // 28/12: a pessoa cadastrada volta a escrever (chega como tipo_reconhecido = 'cadastro').
+    agoraAtual = new Date('2026-12-28T10:00:00.000Z')
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.s2.2', from: telefone, timestamp: unix('2026-12-28T10:00:00.000Z') },
+      ]),
+    ])
+
+    agoraAtual = new Date('2026-12-28T10:30:00.000Z')
+    const depois = (await (await pedir('/api/pendentes', { cookie: cookieDono })).json()) as RespostaListaPendentesDto
+    expect(depois.total).toBe(1)
+    expect(depois.itens[0]!.titulo).toBe('Paula Cadastrada')
+    expect(depois.itens[0]!.esperandoDesde).toBe('2026-12-28T10:00:00.000Z')
+
+    // Ao responder em 45 min, o contato de cadastro entra no indicador (100%), enquanto o desconhecido antigo fica fora.
+    agoraAtual = new Date('2026-12-28T10:45:00.000Z')
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [
+        { id: 'wamid.s2.eco', to: telefone, timestamp: unix('2026-12-28T10:45:00.000Z') },
+      ]),
+    ])
+    const indRes = (await (await pedir('/api/indicadores?periodo=2026-12', { cookie: cookieDono })).json()) as RespostaIndicadoresDto
+    expect(indRes.indicadores.find((i) => i.id === 'atendimento.respostas_em_24h')?.valor).toBe(100)
+  })
+
+  it('S3: indicador de 24 horas usa a primeira resposta humana mesmo após reabertura e segunda resposta no dia seguinte (e aceita eco anterior atrasado)', async () => {
+    await limparContatosEspacos()
+    const cookieDono = await autenticar(DEMO_EMAILS.donoA, DEMO_IDS.espacoA)
+    const telefone = '5521988887003'
+
+    const consultarIndicador = async (iso: string) => {
+      agoraAtual = new Date(iso)
+      const r = (await (await pedir('/api/indicadores?periodo=2026-12', { cookie: cookieDono })).json()) as RespostaIndicadoresDto
+      return r.indicadores.find((i) => i.id === 'atendimento.respostas_em_24h')?.valor
+    }
+
+    // Contato às 10:00, respondido em 10 min (10:10) -> 100%.
+    agoraAtual = new Date('2026-12-20T10:00:00.000Z')
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.s3.1', from: telefone, timestamp: unix('2026-12-20T10:00:00.000Z') },
+      ]),
+    ])
+    agoraAtual = new Date('2026-12-20T10:10:00.000Z')
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [
+        { id: 'wamid.s3.e1', to: telefone, timestamp: unix('2026-12-20T10:10:00.000Z') },
+      ]),
+    ])
+    expect(await consultarIndicador('2026-12-20T10:15:00.000Z')).toBe(100)
+
+    // Pessoa escreve de novo às 10:20 (dentro das 4h) e dono responde só no dia seguinte às 13:00 (> 24h).
+    agoraAtual = new Date('2026-12-20T10:20:00.000Z')
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.s3.2', from: telefone, timestamp: unix('2026-12-20T10:20:00.000Z') },
+      ]),
+    ])
+    expect(await consultarIndicador('2026-12-21T12:00:00.000Z')).toBe(100)
+
+    agoraAtual = new Date('2026-12-21T13:00:00.000Z')
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [
+        { id: 'wamid.s3.e2', to: telefone, timestamp: unix('2026-12-21T13:00:00.000Z') },
+      ]),
+    ])
+    // A primeira resposta foi em 10 minutos, então o indicador continua em 100%!
+    expect(await consultarIndicador('2026-12-21T13:05:00.000Z')).toBe(100)
+
+    // Segundo contato: eco inicial chega depois de 25h (0%), mas depois chega eco anterior atrasado de 2h -> corrige para 100%.
+    const telefone2 = '5521988887004'
+    agoraAtual = new Date('2026-12-22T10:00:00.000Z')
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.s3.3', from: telefone2, timestamp: unix('2026-12-22T10:00:00.000Z') },
+      ]),
+    ])
+    agoraAtual = new Date('2026-12-23T11:00:00.000Z')
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [
+        { id: 'wamid.s3.e3', to: telefone2, timestamp: unix('2026-12-23T11:00:00.000Z') },
+      ]),
+    ])
+    expect(await consultarIndicador('2026-12-23T11:05:00.000Z')).toBe(50)
+
+    agoraAtual = new Date('2026-12-23T11:10:00.000Z')
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [
+        { id: 'wamid.s3.e4', to: telefone2, timestamp: unix('2026-12-22T12:00:00.000Z') },
+      ]),
+    ])
+    expect(await consultarIndicador('2026-12-23T11:15:00.000Z')).toBe(100)
+  })
+
+  it('S4: espera após reabertura (depois de resposta ou de "Resolvido") conta da primeira mensagem sem tratamento e não reinicia a cada nova mensagem', async () => {
+    await limparContatosEspacos()
+    const cookieDono = await autenticar(DEMO_EMAILS.donoA, DEMO_IDS.espacoA)
+
+    // 1) Reabertura após resposta humana pelo celular.
+    const tel1 = '5521988887005'
+    agoraAtual = new Date('2026-12-28T10:00:00.000Z')
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.s4.1', from: tel1, timestamp: unix('2026-12-28T10:00:00.000Z') },
+      ]),
+    ])
+    agoraAtual = new Date('2026-12-28T10:05:00.000Z')
+    await enviarWebhookMeta([
+      mudancaEco(NUMERO_A, [
+        { id: 'wamid.s4.e1', to: tel1, timestamp: unix('2026-12-28T10:05:00.000Z') },
+      ]),
+    ])
+    // Pessoa escreve às 11:00, 14:30 e 18:00 (cada uma < 4h da anterior, mantendo 1 contato).
+    for (const [id, iso] of [
+      ['wamid.s4.2', '2026-12-28T11:00:00.000Z'],
+      ['wamid.s4.3', '2026-12-28T14:30:00.000Z'],
+      ['wamid.s4.4', '2026-12-28T18:00:00.000Z'],
+    ] as const) {
+      agoraAtual = new Date(iso)
+      await enviarWebhookMeta([mudancaMensagem(NUMERO_A, [{ id, from: tel1, timestamp: unix(iso) }])])
+    }
+
+    agoraAtual = new Date('2026-12-28T18:10:00.000Z')
+    const lResp = (await (await pedir('/api/pendentes', { cookie: cookieDono })).json()) as RespostaListaPendentesDto
+    expect(lResp.total).toBe(1)
+    expect(lResp.itens[0]!.esperandoDesde).toBe('2026-12-28T11:00:00.000Z')
+    expect(formatarTempoEspera(lResp.itens[0]!.esperandoDesde, lResp.agora)).toBe('há 7 horas')
+
+    // 2) Reabertura após "Resolvido".
+    await limparContatosEspacos()
+    const tel2 = '5521988887006'
+    agoraAtual = new Date('2026-12-28T10:00:00.000Z')
+    await enviarWebhookMeta([
+      mudancaMensagem(NUMERO_A, [
+        { id: 'wamid.s4.r1', from: tel2, timestamp: unix('2026-12-28T10:00:00.000Z') },
+      ]),
+    ])
+    const antesRes = (await (await pedir('/api/pendentes', { cookie: cookieDono })).json()) as RespostaListaPendentesDto
+    agoraAtual = new Date('2026-12-28T10:05:00.000Z')
+    expect(
+      (
+        await pedir(`/api/pendentes/atendimento/${antesRes.itens[0]!.id}/resolver`, {
+          metodo: 'POST',
+          cookie: cookieDono,
+          corpo: { vistoAte: antesRes.itens[0]!.vistoAte },
+        })
+      ).status,
+    ).toBe(200)
+
+    // Pessoa escreve às 11:00, 14:30 e 18:00 após o "Resolvido": espera precisa continuar contando de 11:00.
+    for (const [id, iso] of [
+      ['wamid.s4.r2', '2026-12-28T11:00:00.000Z'],
+      ['wamid.s4.r3', '2026-12-28T14:30:00.000Z'],
+      ['wamid.s4.r4', '2026-12-28T18:00:00.000Z'],
+    ] as const) {
+      agoraAtual = new Date(iso)
+      await enviarWebhookMeta([mudancaMensagem(NUMERO_A, [{ id, from: tel2, timestamp: unix(iso) }])])
+    }
+
+    agoraAtual = new Date('2026-12-28T18:10:00.000Z')
+    const lResolv = (await (await pedir('/api/pendentes', { cookie: cookieDono })).json()) as RespostaListaPendentesDto
+    expect(lResolv.total).toBe(1)
+    expect(lResolv.itens[0]!.esperandoDesde).toBe('2026-12-28T11:00:00.000Z')
+    expect(formatarTempoEspera(lResolv.itens[0]!.esperandoDesde, lResolv.agora)).toBe('há 7 horas')
+
+    // 3) Compatibilidade com o Worker anterior: linha sem pendente_desde usa recebido_em e linha sem primeira_resposta_humana_em usa respondido_humano_em.
+    await limparContatosEspacos()
+    await banco.db.insert(contatosRecebidos).values([
+      {
+        id: gerarId(),
+        espacoId: DEMO_IDS.espacoA,
+        canal: 'whatsapp',
+        telefone: '+5521988887098',
+        pessoaId: null,
+        tipoReconhecido: 'desconhecido',
+        recebidoEm: new Date('2026-12-28T17:45:00.000Z'),
+        ultimaMensagemEm: new Date('2026-12-28T18:05:00.000Z'),
+        pendenteDesde: null,
+        situacao: 'pendente',
+      },
+      {
+        id: gerarId(),
+        espacoId: DEMO_IDS.espacoA,
+        canal: 'whatsapp',
+        telefone: '+5521988887099',
+        pessoaId: null,
+        tipoReconhecido: 'desconhecido',
+        recebidoEm: new Date('2026-12-28T10:00:00.000Z'),
+        ultimaMensagemEm: new Date('2026-12-28T10:00:00.000Z'),
+        respondidoHumanoEm: new Date('2026-12-28T10:30:00.000Z'),
+        primeiraRespostaHumanaEm: null,
+        situacao: 'respondido',
+      },
+    ])
+    const lLegado = (await (await pedir('/api/pendentes', { cookie: cookieDono })).json()) as RespostaListaPendentesDto
+    expect(lLegado.total).toBe(1)
+    expect(lLegado.itens[0]!.esperandoDesde).toBe('2026-12-28T17:45:00.000Z')
+    expect(formatarTempoEspera(lLegado.itens[0]!.esperandoDesde, lLegado.agora)).toBe('há 25 min')
+    const indLegado = (await (await pedir('/api/indicadores?periodo=2026-12', { cookie: cookieDono })).json()) as RespostaIndicadoresDto
+    expect(indLegado.indicadores.find((i) => i.id === 'atendimento.respostas_em_24h')?.valor).toBe(100)
   })
 })

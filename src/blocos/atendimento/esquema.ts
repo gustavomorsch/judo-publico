@@ -27,10 +27,16 @@ export const contatosRecebidos = pgTable(
     ultimaMensagemEm: timestamp('ultima_mensagem_em', { withTimezone: true }).notNull(),
     respondidoAutoEm: timestamp('respondido_auto_em', { withTimezone: true }),
     respondidoHumanoEm: timestamp('respondido_humano_em', { withTimezone: true }),
+    // Primeira resposta humana do contato (ATD.4): preservada mesmo após reabertura dentro das 4 horas.
+    primeiraRespostaHumanaEm: timestamp('primeira_resposta_humana_em', { withTimezone: true }),
+    // Início da espera atual sem resposta nem resolução (ATD.4): fixado ao nascer ou ao reabrir.
+    pendenteDesde: timestamp('pendente_desde', { withTimezone: true }),
     situacao: text('situacao').$type<SituacaoContatoRecebido>().notNull().default('pendente'),
     // Resolução manual na tela /pendentes (ATD.4): não altera situacao, que continua reservada à resposta humana.
+    // resolvidoAte guarda a ultima_mensagem_em conhecida no momento da resolução; resolvidoEm guarda a hora real do toque.
     resolvidoPor: uuid('resolvido_por'),
     resolvidoEm: timestamp('resolvido_em', { withTimezone: true }),
+    resolvidoAte: timestamp('resolvido_ate', { withTimezone: true }),
     criadoEm: momento('criado_em'),
     atualizadoEm: momento('atualizado_em'),
   },
@@ -98,7 +104,15 @@ export const contatosRecebidos = pgTable(
     ),
     check(
       'contatos_recebidos_resolvido_coerente',
-      sql`(${t.resolvidoPor} is null and ${t.resolvidoEm} is null) or (${t.resolvidoPor} is not null and ${t.resolvidoEm} is not null)`,
+      sql`(${t.resolvidoPor} is null and ${t.resolvidoEm} is null and ${t.resolvidoAte} is null) or (${t.resolvidoPor} is not null and ${t.resolvidoEm} is not null and ${t.resolvidoAte} is not null)`,
+    ),
+    check(
+      'contatos_recebidos_primeira_resposta_coerente',
+      sql`${t.primeiraRespostaHumanaEm} is null or (${t.respondidoHumanoEm} is not null and ${t.primeiraRespostaHumanaEm} >= ${t.recebidoEm})`,
+    ),
+    check(
+      'contatos_recebidos_pendente_desde_coerente',
+      sql`${t.pendenteDesde} is null or (${t.pendenteDesde} >= ${t.recebidoEm} and ${t.pendenteDesde} <= ${t.ultimaMensagemEm})`,
     ),
   ],
 )
