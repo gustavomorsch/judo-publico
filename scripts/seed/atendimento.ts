@@ -1,8 +1,9 @@
 import { contatosRecebidos } from '../../src/blocos/atendimento/index.ts'
 import { DEMO_IDS, type SeedBloco } from './tipos.ts'
 
-// Exemplos dos quatro tipos de reconhecimento em Judô Exemplo (ATD.1) e dois em Judô Filial Demo para isolamento.
-// Usa somente horários fixos derivados de ctx.momentoSeed, sem depender do dia de hoje.
+// Exemplos dos tipos de reconhecimento e de pendentes de idades diferentes (dias, horas e minutos)
+// em Judô Exemplo (ATD.1/ATD.4) e registros em Judô Filial Demo para isolamento.
+// Usa somente horários fixos derivados de ctx.momentoSeed e telefones sintéticos, sem depender do dia de hoje.
 export const seedAtendimento: SeedBloco = {
   nome: 'atendimento',
 
@@ -11,11 +12,13 @@ export const seedAtendimento: SeedBloco = {
   // Roda em semearDepois porque usa DEMO_IDS.exAlunoA e DEMO_IDS.exAlunoB criados em seedRetencao.semearDepois.
   async semearDepois(db, ctx) {
     const base = ctx.momentoSeed.getTime()
-    const hora = (horasDepois: number) => new Date(base + horasDepois * 60 * 60 * 1000)
+    const minuto = (minutosDeslocados: number) => new Date(base + minutosDeslocados * 60 * 1000)
+    const hora = (horasDeslocadas: number) => new Date(base + horasDeslocadas * 60 * 60 * 1000)
 
     await db
       .insert(contatosRecebidos)
       .values([
+        // Pendente mais antigo (2 dias antes da base): responsável conhecida.
         {
           id: DEMO_IDS.contatoRecebidoResponsavelA,
           espacoId: DEMO_IDS.espacoA,
@@ -23,11 +26,55 @@ export const seedAtendimento: SeedBloco = {
           telefone: '+5521999990020',
           pessoaId: DEMO_IDS.carlaA,
           tipoReconhecido: 'contato_relacionado',
-          recebidoEm: hora(1),
-          ultimaMensagemEm: hora(1.5),
+          recebidoEm: hora(-48),
+          ultimaMensagemEm: hora(-47.5),
           respondidoAutoEm: null,
           respondidoHumanoEm: null,
           situacao: 'pendente',
+        },
+        // Pendente intermediário (3 horas antes da base): desconhecido.
+        {
+          id: DEMO_IDS.contatoRecebidoPendenteHorasA,
+          espacoId: DEMO_IDS.espacoA,
+          canal: 'whatsapp',
+          telefone: '+5521999990993',
+          pessoaId: null,
+          tipoReconhecido: 'desconhecido',
+          recebidoEm: hora(-3),
+          ultimaMensagemEm: hora(-3),
+          respondidoAutoEm: null,
+          respondidoHumanoEm: null,
+          situacao: 'pendente',
+        },
+        // Pendente recente (25 minutos antes da base): desconhecido.
+        {
+          id: DEMO_IDS.contatoRecebidoDesconhecidoA,
+          espacoId: DEMO_IDS.espacoA,
+          canal: 'whatsapp',
+          telefone: '+5521999990991',
+          pessoaId: null,
+          tipoReconhecido: 'desconhecido',
+          recebidoEm: minuto(-25),
+          ultimaMensagemEm: minuto(-25),
+          respondidoAutoEm: null,
+          respondidoHumanoEm: null,
+          situacao: 'pendente',
+        },
+        // Contato já resolvido manualmente pelo dono (não aparece em Pendentes e fica fora do indicador).
+        {
+          id: DEMO_IDS.contatoRecebidoResolvidoA,
+          espacoId: DEMO_IDS.espacoA,
+          canal: 'whatsapp',
+          telefone: '+5521999990994',
+          pessoaId: null,
+          tipoReconhecido: 'desconhecido',
+          recebidoEm: hora(-10),
+          ultimaMensagemEm: hora(-10),
+          respondidoAutoEm: null,
+          respondidoHumanoEm: null,
+          situacao: 'pendente',
+          resolvidoPor: DEMO_IDS.donoA,
+          resolvidoEm: hora(-9),
         },
         {
           id: DEMO_IDS.contatoRecebidoExClienteA,
@@ -36,10 +83,10 @@ export const seedAtendimento: SeedBloco = {
           telefone: '+5521999990091',
           pessoaId: DEMO_IDS.exAlunoA,
           tipoReconhecido: 'ex_cliente',
-          recebidoEm: hora(2),
-          ultimaMensagemEm: hora(2),
+          recebidoEm: hora(-24),
+          ultimaMensagemEm: hora(-24),
           respondidoAutoEm: null,
-          respondidoHumanoEm: hora(2.25),
+          respondidoHumanoEm: hora(-23.75),
           situacao: 'respondido',
         },
         {
@@ -49,10 +96,10 @@ export const seedAtendimento: SeedBloco = {
           telefone: '+5521999990011',
           pessoaId: DEMO_IDS.filhoA1,
           tipoReconhecido: 'cliente',
-          recebidoEm: hora(3),
-          ultimaMensagemEm: hora(3),
+          recebidoEm: hora(-20),
+          ultimaMensagemEm: hora(-20),
           respondidoAutoEm: null,
-          respondidoHumanoEm: hora(3.5),
+          respondidoHumanoEm: hora(-19.5),
           situacao: 'respondido',
         },
         {
@@ -62,24 +109,11 @@ export const seedAtendimento: SeedBloco = {
           telefone: '+5521999990001',
           pessoaId: DEMO_IDS.pessoaA1,
           tipoReconhecido: 'cadastro',
-          recebidoEm: hora(3.25),
-          ultimaMensagemEm: hora(3.25),
+          recebidoEm: hora(-18),
+          ultimaMensagemEm: hora(-18),
           respondidoAutoEm: null,
-          respondidoHumanoEm: hora(3.75),
+          respondidoHumanoEm: hora(-17.5),
           situacao: 'respondido',
-        },
-        {
-          id: DEMO_IDS.contatoRecebidoDesconhecidoA,
-          espacoId: DEMO_IDS.espacoA,
-          canal: 'whatsapp',
-          telefone: '+5521999990991',
-          pessoaId: null,
-          tipoReconhecido: 'desconhecido',
-          recebidoEm: hora(4),
-          ultimaMensagemEm: hora(4),
-          respondidoAutoEm: null,
-          respondidoHumanoEm: null,
-          situacao: 'pendente',
         },
         {
           id: DEMO_IDS.contatoRecebidoResponsavelB,
@@ -88,8 +122,8 @@ export const seedAtendimento: SeedBloco = {
           telefone: '+5511999990002',
           pessoaId: DEMO_IDS.pessoaB1,
           tipoReconhecido: 'contato_relacionado',
-          recebidoEm: hora(1),
-          ultimaMensagemEm: hora(1),
+          recebidoEm: hora(-4),
+          ultimaMensagemEm: hora(-4),
           respondidoAutoEm: null,
           respondidoHumanoEm: null,
           situacao: 'pendente',
@@ -101,10 +135,10 @@ export const seedAtendimento: SeedBloco = {
           telefone: '+5511999990992',
           pessoaId: null,
           tipoReconhecido: 'desconhecido',
-          recebidoEm: hora(2),
-          ultimaMensagemEm: hora(2),
+          recebidoEm: hora(-2),
+          ultimaMensagemEm: hora(-2),
           respondidoAutoEm: null,
-          respondidoHumanoEm: hora(2.5),
+          respondidoHumanoEm: hora(-1.5),
           situacao: 'respondido',
         },
       ])

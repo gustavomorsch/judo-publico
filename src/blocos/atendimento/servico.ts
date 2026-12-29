@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, gt, lt, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import { z } from 'zod'
 import type {
   ContatoRecebidoDto,
   RespostaListaContatosRecebidos,
@@ -6,7 +7,14 @@ import type {
   TipoReconhecidoContato,
 } from '../../lib/atendimento.ts'
 import type { FuncaoTradutorTermos } from '../../lib/dicionario.ts'
+import { formatarTelefonePendente, montarLinkConversaWhatsapp } from '../../lib/pendentes.ts'
 import { telefoneWhatsappCanonico } from '../../lib/telefone.ts'
+import type {
+  ContextoPendentes,
+  FontePendentes,
+  ItemPendenteBruto,
+  ResultadoResolverPendente,
+} from '../../pendentes/tipos.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import {
@@ -26,6 +34,7 @@ import {
 } from '../pessoas/index.ts'
 import {
   garantirInteressadoWhatsappNoBanco,
+  listarTelefonesNaoInteressadosAtivosNoBanco,
   marcarInteressadoRespondidoWhatsappNoBanco,
 } from '../vendas/index.ts'
 import { contatosRecebidos } from './esquema.ts'
@@ -605,4 +614,298 @@ export async function listarContatosRecebidos(
   })
 
   return { ok: true, dados }
+}
+
+interface GrupoPendenteAtendimento {
+  id: string
+  telefone: string
+  pessoaId: string | null
+  tipoReconhecido: TipoReconhecidoContato
+  esperandoDesde: Date
+  vistoAte: Date
+}
+
+// Regra única para listar e contar pendentes do atendimento (ATD.4):
+// 1) um item por telefone, mesmo com vários contatos pendentes em dias diferentes;
+// 2) espera conta da mensagem mais antiga sem resposta/resolução (recebido_em se nunca respondeu/resolveu,
+//    ou ultima_mensagem_em quando a pessoa voltou a escrever depois);
+// 3) números marcados como "Não é interessado" (ATD.8) ficam fora enquanto a marca valer,
+//    consultados exclusivamente pela porta pública do bloco vendas.
+async function consultarGruposPendentesAtendimentoNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+): Promise<GrupoPendenteAtendimento[]> {
+  const res = await tx.execute<{
+    id: string
+    telefone: string
+    pessoa_id: string | null
+    tipo_reconhecido: TipoReconhecidoContato
+    esperando_desde: string
+    visto_ate: string
+  }>(sql`
+    with pendentes as (
+      select
+        cr.id,
+        cr.telefone,
+        cr.pessoa_id,
+        cr.tipo_reconhecido,
+        cr.ultima_mensagem_em,
+        case
+          when cr.respondido_humano_em is null and cr.resolvido_em is null then cr.recebido_em
+          else cr.ultima_mensagem_em
+        end as esperando_contato
+      from public.contatos_recebidos cr
+      where cr.espaco_id = ${espacoId}::uuid
+        and cr.situacao = 'pendente'
+        and (cr.resolvido_em is null or cr.resolvido_em < cr.ultima_mensagem_em)
+    ),
+    agrupados as (
+      select
+        p.telefone,
+        min(p.esperando_contato) as esperando_desde,
+        max(p.ultima_mensagem_em) as visto_ate
+      from pendentes p
+      group by p.telefone
+    ),
+    mais_recente as (
+      select distinct on (p.telefone)
+        p.telefone,
+        p.id,
+        p.pessoa_id,
+        p.tipo_reconhecido
+      from pendentes p
+      order by p.telefone, p.ultima_mensagem_em desc, p.id desc
+    )
+    select
+      mr.id::text as id,
+      a.telefone,
+      mr.pessoa_id::text as pessoa_id,
+      mr.tipo_reconhecido,
+      to_char(a.esperando_desde at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as esperando_desde,
+      to_char(a.visto_ate at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as visto_ate
+    from agrupados a
+    join mais_recente mr on mr.telefone = a.telefone
+    order by a.esperando_desde asc, mr.id asc
+  `)
+
+  if (res.rows.length === 0) return []
+
+  const telefones = res.rows.map((linha) => linha.telefone)
+  const naoInteressados = await listarTelefonesNaoInteressadosAtivosNoBanco(tx, espacoId, telefones)
+
+  const grupos: GrupoPendenteAtendimento[] = []
+  for (const linha of res.rows) {
+    if (naoInteressados.has(telefoneWhatsappCanonico(linha.telefone))) continue
+    grupos.push({
+      id: linha.id,
+      telefone: linha.telefone,
+      pessoaId: linha.pessoa_id,
+      tipoReconhecido: linha.tipo_reconhecido,
+      esperandoDesde: new Date(linha.esperando_desde),
+      vistoAte: new Date(linha.visto_ate),
+    })
+  }
+  return grupos
+}
+
+export async function contarPendentesAtendimentoNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+): Promise<number> {
+  const grupos = await consultarGruposPendentesAtendimentoNoBanco(tx, espacoId)
+  return grupos.length
+}
+
+export async function listarPendentesAtendimentoNoBanco(
+  contexto: ContextoPendentes,
+  parametros: { limite: number },
+): Promise<ItemPendenteBruto[]> {
+  const grupos = await consultarGruposPendentesAtendimentoNoBanco(contexto.tx, contexto.espacoId)
+  const pagina = grupos.slice(0, parametros.limite)
+  if (pagina.length === 0) return []
+
+  const pessoasIds = pagina
+    .map((grupo) => grupo.pessoaId)
+    .filter((id): id is string => id !== null)
+  const responsaveisIds = pagina
+    .filter((grupo) => grupo.tipoReconhecido === 'contato_relacionado' && grupo.pessoaId !== null)
+    .map((grupo) => grupo.pessoaId as string)
+
+  const [nomesPorPessoa, dependentesPorResponsavel] = await Promise.all([
+    listarNomesPessoasNoBanco(contexto.tx, contexto.espacoId, pessoasIds),
+    listarDependentesDosResponsaveisNoBanco(
+      contexto.tx,
+      contexto.espacoId,
+      responsaveisIds,
+      contexto.dataHoje,
+    ),
+  ])
+
+  return pagina.map((grupo) => {
+    const pessoaNome = grupo.pessoaId ? (nomesPorPessoa.get(grupo.pessoaId) ?? null) : null
+    const dependentes = grupo.pessoaId ? (dependentesPorResponsavel.get(grupo.pessoaId) ?? []) : []
+    return {
+      id: grupo.id,
+      titulo: pessoaNome ?? formatarTelefonePendente(grupo.telefone),
+      tipo: formatarIdentificacaoContato(grupo.tipoReconhecido, contexto.t, dependentes),
+      esperandoDesde: grupo.esperandoDesde,
+      vistoAte: grupo.vistoAte,
+      linkConversa: montarLinkConversaWhatsapp(grupo.telefone),
+    }
+  })
+}
+
+// Marca como resolvidos todos os contatos pendentes daquele telefone até a hora vista na tela (ATD.4).
+// Usa a trava por telefone (semente 4101) antes de atualizar. Não altera situacao nem o funil de interessados.
+export async function resolverContatoPendenteNoBanco(
+  contexto: ContextoPendentes,
+  entrada: { itemId: string; vistoAte: Date },
+): Promise<ResultadoResolverPendente> {
+  if (contexto.papel !== 'dono') {
+    return {
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+      message: 'Apenas o dono pode marcar um pendente como resolvido.',
+    }
+  }
+  if (!z.uuid().safeParse(entrada.itemId).success) {
+    return {
+      ok: false,
+      status: 404,
+      code: 'NOT_FOUND',
+      message: 'Contato pendente não encontrado neste espaço.',
+    }
+  }
+  if (Number.isNaN(entrada.vistoAte.getTime())) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: 'Data de referência inválida.',
+    }
+  }
+
+  const [referencia] = await contexto.tx
+    .select({
+      telefone: contatosRecebidos.telefone,
+    })
+    .from(contatosRecebidos)
+    .where(
+      and(
+        eq(contatosRecebidos.espacoId, contexto.espacoId),
+        eq(contatosRecebidos.id, entrada.itemId),
+      ),
+    )
+    .limit(1)
+
+  if (!referencia) {
+    return {
+      ok: false,
+      status: 404,
+      code: 'NOT_FOUND',
+      message: 'Contato pendente não encontrado neste espaço.',
+    }
+  }
+
+  const telefoneCanonico = telefoneWhatsappCanonico(referencia.telefone)
+  await travarTelefoneNoEspaco(contexto.tx, contexto.espacoId, telefoneCanonico)
+
+  const alcancados = await contexto.tx
+    .select({
+      id: contatosRecebidos.id,
+      pessoaId: contatosRecebidos.pessoaId,
+      ultimaMensagemEm: contatosRecebidos.ultimaMensagemEm,
+    })
+    .from(contatosRecebidos)
+    .where(
+      and(
+        eq(contatosRecebidos.espacoId, contexto.espacoId),
+        eq(contatosRecebidos.canal, 'whatsapp'),
+        eq(contatosRecebidos.telefone, telefoneCanonico),
+        eq(contatosRecebidos.situacao, 'pendente'),
+        or(
+          isNull(contatosRecebidos.resolvidoEm),
+          lt(contatosRecebidos.resolvidoEm, contatosRecebidos.ultimaMensagemEm),
+        ),
+        lte(contatosRecebidos.ultimaMensagemEm, entrada.vistoAte),
+      ),
+    )
+    .orderBy(asc(contatosRecebidos.ultimaMensagemEm), asc(contatosRecebidos.id))
+
+  for (const contato of alcancados) {
+    const momentoResolucao = new Date(
+      Math.max(contexto.agora.getTime(), contato.ultimaMensagemEm.getTime()),
+    )
+    await contexto.tx
+      .update(contatosRecebidos)
+      .set({
+        resolvidoPor: contexto.usuarioId,
+        resolvidoEm: momentoResolucao,
+      })
+      .where(
+        and(
+          eq(contatosRecebidos.espacoId, contexto.espacoId),
+          eq(contatosRecebidos.id, contato.id),
+        ),
+      )
+
+    await registrarEvento(
+      contexto.tx,
+      { espacoId: contexto.espacoId },
+      {
+        tipo: TIPOS_EVENTO_ATENDIMENTO.contatoResolvido,
+        pessoaId: contato.pessoaId,
+        alvoTipo: 'contato_recebido',
+        alvoId: contato.id,
+        dados: { canal: 'whatsapp', resolvidoPor: contexto.usuarioId },
+      },
+    )
+  }
+
+  const [maisNovo] = await contexto.tx
+    .select({ id: contatosRecebidos.id })
+    .from(contatosRecebidos)
+    .where(
+      and(
+        eq(contatosRecebidos.espacoId, contexto.espacoId),
+        eq(contatosRecebidos.canal, 'whatsapp'),
+        eq(contatosRecebidos.telefone, telefoneCanonico),
+        eq(contatosRecebidos.situacao, 'pendente'),
+        or(
+          isNull(contatosRecebidos.resolvidoEm),
+          lt(contatosRecebidos.resolvidoEm, contatosRecebidos.ultimaMensagemEm),
+        ),
+        gt(contatosRecebidos.ultimaMensagemEm, entrada.vistoAte),
+      ),
+    )
+    .limit(1)
+
+  if (alcancados.length === 0 && maisNovo) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'CONFLICT',
+      message: 'Chegou uma nova mensagem deste contato depois que a lista carregou. Atualize antes de resolver.',
+    }
+  }
+
+  if (alcancados.length === 0) {
+    return { ok: true, jaResolvido: true }
+  }
+
+  return {
+    ok: true,
+    jaResolvido: false,
+    ...(maisNovo ? { temMaisRecente: true } : {}),
+  }
+}
+
+export const FONTE_PENDENTES_ATENDIMENTO: FontePendentes = {
+  id: 'atendimento',
+  bloco: 'nucleo',
+  papelMinimo: 'dono',
+  listar: listarPendentesAtendimentoNoBanco,
+  contar: (contexto) => contarPendentesAtendimentoNoBanco(contexto.tx, contexto.espacoId),
+  resolver: resolverContatoPendenteNoBanco,
 }

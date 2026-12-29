@@ -100,6 +100,7 @@ const TelaLinkPublicoPreguicosa = lazy(() => import('./link-publico'))
 const TelaAvaliacaoGeralPreguicosa = lazy(() => import('./avaliacao-geral'))
 const TelaCampanhaAvaliacoesPreguicosa = lazy(() => import('./campanha-avaliacoes'))
 const TelaInteressadosPreguicosa = lazy(() => import('./interessados'))
+const TelaPendentesPreguicosa = lazy(() => import('./pendentes'))
 const ConfiguracoesNomesPreguicoso = lazy(() => import('./configuracoes-nomes'))
 const TelaMembrosPreguicosa = lazy(() => import('./membros'))
 const TelaOrganizacoesPreguicosa = lazy(() => import('./organizacoes'))
@@ -2176,6 +2177,29 @@ function PaginaInstalar() {
   )
 }
 
+function PaginaPendentes() {
+  return (
+    <RotaAutenticada>
+      <ConteudoComEspaco papelMinimo="dono">
+        {({ espaco }) => (
+          <Suspense
+            fallback={
+              <Card aria-busy="true" aria-label="Carregando pendentes">
+                <CardContent className="flex flex-col gap-3 pt-6">
+                  <div className="h-7 w-40 max-w-full animate-pulse rounded bg-muted" />
+                  <div className="h-24 w-full animate-pulse rounded bg-muted" />
+                </CardContent>
+              </Card>
+            }
+          >
+            <TelaPendentesPreguicosa key={espaco.id} espaco={espaco} />
+          </Suspense>
+        )}
+      </ConteudoComEspaco>
+    </RotaAutenticada>
+  )
+}
+
 const componentesBlocos = {
   'controle-blocos': PaginaControleBlocos,
   'configuracoes-nomes': PaginaConfiguracoesNomes,
@@ -2214,6 +2238,7 @@ const componentesBlocos = {
   'campanha-avaliacoes': PaginaCampanhaAvaliacoes,
   eventos: PaginaEventos,
   interessados: PaginaInteressados,
+  pendentes: PaginaPendentes,
   cobrancas: PaginaCobrancas,
   'cobrancas-lembretes': PaginaCobrancasLembretes,
   'ferias-e-pausas': PaginaFeriasEPausas,

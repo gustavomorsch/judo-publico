@@ -1,4 +1,5 @@
 // Registro central de indicadores por bloco (GES.1), fora de src/blocos/ para evitar ciclos.
+import { INDICADORES_ATENDIMENTO } from '../blocos/atendimento/index.ts'
 import { INDICADORES_DINHEIRO } from '../blocos/dinheiro/index.ts'
 import { INDICADORES_GESTAO } from '../blocos/gestao/index.ts'
 import { INDICADORES_NIVEIS } from '../blocos/niveis/index.ts'
@@ -38,4 +39,5 @@ export const INDICADORES_PRODUCAO: readonly Indicador[] = montarCatalogoIndicado
   INDICADORES_DINHEIRO,
   INDICADORES_RETENCAO,
   INDICADORES_NIVEIS,
+  INDICADORES_ATENDIMENTO,
 ])

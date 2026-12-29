@@ -103,6 +103,13 @@ import {
 import { obterEncaixesTeste } from '../encaixes/teste.ts'
 import { GANCHOS_CRIACAO_ESPACO, type MapaGanchosCriacaoEspaco } from '../ganchos/index.ts'
 import { INDICADORES_PRODUCAO, type Indicador } from '../indicadores/index.ts'
+import {
+  criarEncaixeHojePendentes,
+  FONTES_PENDENTES_PRODUCAO,
+  ID_ENCAIXE_HOJE_PENDENTES,
+  type FontePendentes,
+} from '../pendentes/index.ts'
+import { criarRotasPendentes } from '../pendentes/rotas.ts'
 import { criarRotasImplantacao } from '../implantacao/rotas.ts'
 import { ROTINAS_PRODUCAO } from '../rotinas/index.ts'
 import type { RotinaAgendada } from '../blocos/nucleo/index.ts'
@@ -227,6 +234,8 @@ export interface DependenciasApp {
   descritoresEventos?: readonly DescritorEventos[]
   // Só para testes do catálogo de indicadores (GES.1): por padrão, INDICADORES_PRODUCAO.
   indicadores?: readonly Indicador[]
+  // Só para testes de pendentes (ATD.4): por padrão, FONTES_PENDENTES_PRODUCAO.
+  fontesPendentes?: readonly FontePendentes[]
   capturarErro?: (erro: unknown, contexto: ContextoErroWorker) => void
   fetchEmail?: FetchEmail
   // Só para testes (COM.3): por padrão, o fetch do Worker.
@@ -2066,7 +2075,14 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   })
 
   // Papel mínimo: equipe. Tela Hoje real (NUC.6): executa exclusivamente ENCAIXES_PRODUCAO.
-  app.get('/api/hoje', (c) => responderHoje(c, ENCAIXES_PRODUCAO, '/api/hoje'))
+  const encaixesHoje = dependencias.fontesPendentes
+    ? ENCAIXES_PRODUCAO.map((encaixe) =>
+        encaixe.id === ID_ENCAIXE_HOJE_PENDENTES
+          ? criarEncaixeHojePendentes(dependencias.fontesPendentes)
+          : encaixe,
+      )
+    : ENCAIXES_PRODUCAO
+  app.get('/api/hoje', (c) => responderHoje(c, encaixesHoje, '/api/hoje'))
 
   // Papel mínimo: equipe. Prova de encaixes (NUC.6): 404 antes do handler fora de desenvolvimento e teste.
   app.get('/api/demo/hoje', (c) => {
@@ -2302,6 +2318,16 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   )
   app.route('/api/eventos', criarRotasEventos({ executarTransacao, agora }))
   app.route('/api/atendimento', criarRotasAtendimento({ executarTransacaoLeitura, agora }))
+  app.route(
+    '/api/pendentes',
+    criarRotasPendentes({
+      executarTransacao,
+      executarTransacaoLeitura,
+      fontes: dependencias.fontesPendentes ?? FONTES_PENDENTES_PRODUCAO,
+      agora,
+      capturarErro,
+    }),
+  )
   app.route('/api/interessados', criarRotasVendas({ executarTransacao, agora }))
   app.route('/api/demo/eventos', criarRotasDemoEventos({ executarTransacao, agora }))
   app.route(

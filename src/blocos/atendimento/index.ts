@@ -5,18 +5,23 @@ export {
 } from './esquema.ts'
 export { TIPOS_EVENTO_ATENDIMENTO, type TipoEventoAtendimento } from './eventos.ts'
 export {
+  contarPendentesAtendimentoNoBanco,
   escolherReconhecimentoContato,
+  FONTE_PENDENTES_ATENDIMENTO,
   formatarIdentificacaoContato,
   JANELA_MESMO_CONTATO_MS,
   listarContatosRecebidos,
+  listarPendentesAtendimentoNoBanco,
   registrarEcoRespostaWhatsapp,
   registrarMensagemRecebidaWhatsapp,
+  resolverContatoPendenteNoBanco,
   type EntradaEcoRespostaAtendimento,
   type EntradaMensagemRecebidaAtendimento,
   type ExecutorTransacaoAtendimento,
   type ResultadoReconhecimentoContato,
   type ResultadoServicoAtendimento,
 } from './servico.ts'
+export { INDICADORES_ATENDIMENTO } from './indicadores.ts'
 export {
   criarRotasAtendimento,
   type ExecutorTransacaoAtendimentoComEnv,

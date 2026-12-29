@@ -37,6 +37,17 @@ describe('cobertura de autorização das rotas montadas', () => {
     }
   })
 
+  it('ATD.4 exige dono e bloco nucleo para pendentes e resolução', () => {
+    expect(CLASSIFICACAO_ROTAS['GET /api/pendentes']).toEqual({
+      bloco: 'nucleo',
+      papelMinimo: 'dono',
+    })
+    expect(CLASSIFICACAO_ROTAS['POST /api/pendentes/:fonte/:id/resolver']).toEqual({
+      bloco: 'nucleo',
+      papelMinimo: 'dono',
+    })
+  })
+
   it('INT.3 exige dono e bloco dinheiro para conferir pendência do provedor', () => {
     expect(CLASSIFICACAO_ROTAS['POST /api/cobrancas/:id/conferir-pendencia']).toEqual({
       bloco: 'dinheiro',

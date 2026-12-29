@@ -33,6 +33,8 @@ export async function dadosDaPessoa(
       respondidoAutoEm: contatosRecebidos.respondidoAutoEm,
       respondidoHumanoEm: contatosRecebidos.respondidoHumanoEm,
       situacao: contatosRecebidos.situacao,
+      resolvidoPor: contatosRecebidos.resolvidoPor,
+      resolvidoEm: contatosRecebidos.resolvidoEm,
     })
     .from(contatosRecebidos)
     .where(and(eq(contatosRecebidos.espacoId, contexto.espacoId), filtroTitular))

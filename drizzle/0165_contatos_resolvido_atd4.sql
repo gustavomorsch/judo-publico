@@ -1,0 +1,5 @@
+ALTER TABLE "contatos_recebidos" ADD COLUMN "resolvido_por" uuid;--> statement-breakpoint
+ALTER TABLE "contatos_recebidos" ADD COLUMN "resolvido_em" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "contatos_recebidos" ADD CONSTRAINT "contatos_recebidos_espaco_resolvido_por_fk" FOREIGN KEY ("espaco_id","resolvido_por") REFERENCES "public"."membros"("espaco_id","usuario_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "contatos_recebidos_espaco_recebido_idx" ON "contatos_recebidos" USING btree ("espaco_id","recebido_em","id");--> statement-breakpoint
+ALTER TABLE "contatos_recebidos" ADD CONSTRAINT "contatos_recebidos_resolvido_coerente" CHECK (("contatos_recebidos"."resolvido_por" is null and "contatos_recebidos"."resolvido_em" is null) or ("contatos_recebidos"."resolvido_por" is not null and "contatos_recebidos"."resolvido_em" is not null));

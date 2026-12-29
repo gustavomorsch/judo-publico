@@ -5,7 +5,7 @@ import type {
   SituacaoContatoRecebido,
   TipoReconhecidoContato,
 } from '../../lib/atendimento.ts'
-import { espacos, gerarId } from '../nucleo/index.ts'
+import { espacos, gerarId, membros } from '../nucleo/index.ts'
 import { pessoas } from '../pessoas/index.ts'
 
 const momento = (nome: string) => timestamp(nome, { withTimezone: true }).notNull().defaultNow()
@@ -28,6 +28,9 @@ export const contatosRecebidos = pgTable(
     respondidoAutoEm: timestamp('respondido_auto_em', { withTimezone: true }),
     respondidoHumanoEm: timestamp('respondido_humano_em', { withTimezone: true }),
     situacao: text('situacao').$type<SituacaoContatoRecebido>().notNull().default('pendente'),
+    // Resolução manual na tela /pendentes (ATD.4): não altera situacao, que continua reservada à resposta humana.
+    resolvidoPor: uuid('resolvido_por'),
+    resolvidoEm: timestamp('resolvido_em', { withTimezone: true }),
     criadoEm: momento('criado_em'),
     atualizadoEm: momento('atualizado_em'),
   },
@@ -42,6 +45,11 @@ export const contatosRecebidos = pgTable(
       name: 'contatos_recebidos_espaco_pessoa_fk',
       columns: [t.espacoId, t.pessoaId],
       foreignColumns: [pessoas.espacoId, pessoas.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'contatos_recebidos_espaco_resolvido_por_fk',
+      columns: [t.espacoId, t.resolvidoPor],
+      foreignColumns: [membros.espacoId, membros.usuarioId],
     }).onDelete('restrict'),
     index('contatos_recebidos_espaco_telefone_ultima_idx').on(
       t.espacoId,
@@ -64,6 +72,11 @@ export const contatosRecebidos = pgTable(
     index('contatos_recebidos_espaco_pessoa_idx')
       .on(t.espacoId, t.pessoaId)
       .where(sql`${t.pessoaId} is not null`),
+    index('contatos_recebidos_espaco_recebido_idx').on(
+      t.espacoId,
+      t.recebidoEm,
+      t.id,
+    ),
     check('contatos_recebidos_canal_valido', sql`${t.canal} is not null and ${t.canal} in ('whatsapp')`),
     check('contatos_recebidos_telefone_valido', sql`${t.telefone} ~ '^\\+[0-9]{8,20}$'`),
     check(
@@ -82,6 +95,10 @@ export const contatosRecebidos = pgTable(
     check(
       'contatos_recebidos_situacao_coerente',
       sql`(${t.situacao} = 'respondido' and ${t.respondidoHumanoEm} is not null and ${t.respondidoHumanoEm} >= ${t.ultimaMensagemEm}) or (${t.situacao} = 'pendente' and (${t.respondidoHumanoEm} is null or ${t.respondidoHumanoEm} < ${t.ultimaMensagemEm}))`,
+    ),
+    check(
+      'contatos_recebidos_resolvido_coerente',
+      sql`(${t.resolvidoPor} is null and ${t.resolvidoEm} is null) or (${t.resolvidoPor} is not null and ${t.resolvidoEm} is not null)`,
     ),
   ],
 )

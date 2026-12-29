@@ -174,6 +174,7 @@ describe('motor de encaixes da tela Hoje com transação somente leitura e savep
 
     expect(ENCAIXES_PRODUCAO.map((encaixe) => encaixe.id)).toEqual([
       'nucleo.implantacao',
+      'pendentes.resumo',
       'nucleo.instalar_app',
       'automacoes.aprovacoes',
       'agenda.grupos_alocados',
@@ -196,6 +197,11 @@ describe('motor de encaixes da tela Hoje com transação somente leitura e savep
           id: 'nucleo.implantacao',
           titulo: 'Implantação: 4 de 5',
           acao: { destino: '/implantacao' },
+        },
+        {
+          id: 'pendentes.resumo',
+          titulo: '3 pendentes',
+          acao: { destino: '/pendentes' },
         },
         {
           id: 'presenca.pendentes',
@@ -296,7 +302,7 @@ describe('motor de encaixes da tela Hoje com transação somente leitura e savep
         encaixes: ENCAIXES_PRODUCAO,
       }),
     )
-    expect(respostaRahz.cartoes.map((c) => c.id)).toEqual(['presenca.pendentes', 'retencao.risco_afastamento', 'presenca.sem_registro'])
+    expect(respostaRahz.cartoes.map((c) => c.id)).toEqual(['pendentes.resumo', 'presenca.pendentes', 'retencao.risco_afastamento', 'presenca.sem_registro'])
   })
 
   it('papeisExcluidos é opcional e não altera encaixes existentes sem o campo', async () => {
@@ -595,6 +601,7 @@ describe('rotas HTTP /api/hoje e /api/demo/hoje (NUC.6)', () => {
       espacoNome: 'Judô Exemplo',
       cartoes: [
         { id: 'nucleo.implantacao', titulo: 'Implantação: 5 de 7' },
+        { id: 'pendentes.resumo', titulo: '3 pendentes' },
         { id: 'presenca.pendentes', titulo: 'Chamada pendente' },
         { id: 'retencao.risco_afastamento', titulo: 'Sinais de afastamento (1)' },
         { id: 'documentos.aceites_pendentes', titulo: 'Consentimentos pendentes' },

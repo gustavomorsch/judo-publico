@@ -13,6 +13,7 @@ export {
   garantirInteressadoWhatsappNoBanco,
   ligarOportunidadeAoCadastroNaTransacao,
   listarInteressados,
+  listarTelefonesNaoInteressadosAtivosNoBanco,
   marcarExperimental,
   marcarInteressadoRespondidoWhatsappNoBanco,
   marcarNaoInteressado,
