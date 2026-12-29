@@ -777,7 +777,7 @@ describe('checklist de implantação (NUC.7)', () => {
         agora: AGORA_FIXO,
         encaixes: ENCAIXES_PRODUCAO,
       })
-      expect(resposta.cartoes.map((c) => c.id)).toEqual(['nucleo.implantacao'])
+      expect(resposta.cartoes.map((c) => c.id)).toEqual(['nucleo.implantacao', 'pendentes.resumo'])
     })
     expect(consultasHojeRahz).toBe(3) // Inclui as leituras de compromissos do dia e de interessados a perguntar (VND.1).
 
@@ -849,6 +849,7 @@ describe('checklist de implantação (NUC.7)', () => {
     expect(await hojeDonoAPendente.json()).toMatchObject({
       cartoes: [
         { id: 'nucleo.implantacao', titulo: 'Implantação: 5 de 7' },
+        { id: 'pendentes.resumo', titulo: '3 pendentes' },
         { id: 'presenca.pendentes', titulo: 'Chamada pendente' },
         { id: 'retencao.risco_afastamento', titulo: 'Sinais de afastamento (1)' },
         { id: 'documentos.aceites_pendentes', titulo: 'Consentimentos pendentes' },
@@ -881,6 +882,7 @@ describe('checklist de implantação (NUC.7)', () => {
     )
     expect(await hojeDonoA.json()).toMatchObject({
       cartoes: [
+        { id: 'pendentes.resumo', titulo: '3 pendentes' },
         { id: 'presenca.pendentes', titulo: 'Chamada pendente' },
         { id: 'retencao.risco_afastamento', titulo: 'Sinais de afastamento (1)' },
         { id: 'presenca.sem_registro', titulo: 'Aulas sem chamada' },

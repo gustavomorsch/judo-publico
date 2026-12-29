@@ -17,6 +17,7 @@ import { ENCAIXES_PRESENCA } from '../blocos/presenca/index.ts'
 import { ENCAIXES_RETENCAO } from '../blocos/retencao/index.ts'
 import { ENCAIXES_VENDAS } from '../blocos/vendas/index.ts'
 import { criarEncaixeImplantacao } from '../implantacao/index.ts'
+import { criarEncaixeHojePendentes } from '../pendentes/index.ts'
 import {
   MENSAGEM_ERRO_ENCAIXE,
   ordenarCartoes,
@@ -41,6 +42,7 @@ export { DESCRITORES_EVENTOS_PRODUCAO, FRASE_EVENTO_GENERICA, montarFicha } from
 // Registro de produção: apenas encaixes declarados pelos blocos (nunca inclui encaixes de teste).
 export const ENCAIXES_PRODUCAO: readonly Encaixe[] = [
   criarEncaixeImplantacao(),
+  criarEncaixeHojePendentes(),
   ...ENCAIXES_NUCLEO,
   ...ENCAIXES_AUTOMACOES,
   ...ENCAIXES_AGENDA,

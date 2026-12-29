@@ -9,7 +9,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0164_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0166_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
   expect(atual.tables['public.preferencias_envio']).toBeDefined()
   expect(atual.tables['public.preferencias_envio']?.uniqueConstraints.preferencias_envio_espaco_id_id_unique).toBeDefined()
@@ -24,10 +24,17 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.contatos_recebidos']?.uniqueConstraints.contatos_recebidos_espaco_id_id_unique).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.foreignKeys.contatos_recebidos_espaco_id_espacos_id_fk).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.foreignKeys.contatos_recebidos_espaco_pessoa_fk).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.foreignKeys.contatos_recebidos_espaco_resolvido_por_fk).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.columns.resolvido_por).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.columns.resolvido_em).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.columns.resolvido_ate).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.columns.primeira_resposta_humana_em).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.columns.pendente_desde).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.indexes.contatos_recebidos_espaco_telefone_ultima_idx).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.indexes.contatos_recebidos_espaco_ultima_idx).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.indexes.contatos_recebidos_espaco_situacao_idx).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.indexes.contatos_recebidos_espaco_pessoa_idx).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.indexes.contatos_recebidos_espaco_recebido_idx).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_canal_valido).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_telefone_valido).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_tipo_valido).toBeDefined()
@@ -35,6 +42,9 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_mensagens_ordem).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_situacao_valida).toBeDefined()
   expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_situacao_coerente).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_resolvido_coerente).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_primeira_resposta_coerente).toBeDefined()
+  expect(atual.tables['public.contatos_recebidos']?.checkConstraints.contatos_recebidos_pendente_desde_coerente).toBeDefined()
   expect(atual.tables['public.espacos']?.columns.apelido).toBeDefined()
   expect(atual.tables['public.espacos']?.columns.url_avaliacao_google).toBeDefined()
   expect(atual.tables['public.espacos']?.uniqueConstraints.espacos_apelido_unique).toBeDefined()
@@ -410,4 +420,18 @@ it('mantém 0163/0164 do COM.7 estritamente posteriores à 0162 no relógio usad
   expect(m164?.tag).toBe('0164_rls_preferencias_envio_com7')
   expect(m163!.when).toBeGreaterThan(m162!.when)
   expect(m164!.when).toBeGreaterThan(m163!.when)
+})
+
+it('mantém 0165/0166 do ATD.4 estritamente posteriores à 0164 no relógio usado pelo migrador', () => {
+  const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
+    entries: Array<{ idx: number; when: number; tag: string }>
+  }
+  const m164 = journal.entries.find((entrada) => entrada.idx === 164)
+  const m165 = journal.entries.find((entrada) => entrada.idx === 165)
+  const m166 = journal.entries.find((entrada) => entrada.idx === 166)
+  expect(m164?.tag).toBe('0164_rls_preferencias_envio_com7')
+  expect(m165?.tag).toBe('0165_contatos_resolvido_atd4')
+  expect(m166?.tag).toBe('0166_rls_pendentes_atd4')
+  expect(m165!.when).toBeGreaterThan(m164!.when)
+  expect(m166!.when).toBeGreaterThan(m165!.when)
 })

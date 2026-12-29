@@ -195,7 +195,7 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
     expect(corpo.fim).toBe('2026-12-31')
     expect(corpo.dataReferencia).toBe('2026-12-15')
     expect(corpo.fuso).toBe('America/Sao_Paulo')
-    expect(corpo.indicadores).toHaveLength(11)
+    expect(corpo.indicadores).toHaveLength(12)
 
     expect(
       corpo.indicadores.map((item) => ({
@@ -268,6 +268,12 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
       {
         id: 'niveis.sugestoes_aceitas',
         nome: 'Sugestões aceitas para exame de faixa',
+        unidade: 'percentual',
+        sentidoBom: 'subir',
+      },
+      {
+        id: 'atendimento.respostas_em_24h',
+        nome: 'Contatos com resposta humana em até 24 horas',
         unidade: 'percentual',
         sentidoBom: 'subir',
       },
@@ -575,6 +581,7 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
       'presenca.frequencia_media',
       'retencao.em_risco',
       'niveis.sugestoes_aceitas',
+      'atendimento.respostas_em_24h',
     ])
     expect(ids.some((id) => id.startsWith('dinheiro.'))).toBe(false)
     expect(ids).not.toContain('gestao.clientes_ativos_em_dia')
@@ -634,7 +641,7 @@ describe('GES.1: catálogo de indicadores e bloco gestão', () => {
     expect(resposta.status).toBe(200)
     const corpo = (await resposta.json()) as RespostaIndicadoresDto
 
-    expect(corpo.indicadores).toHaveLength(12)
+    expect(corpo.indicadores).toHaveLength(13)
     const exemplo = corpo.indicadores.find((i) => i.id === 'exemplo.total_locais')
     expect(exemplo).toEqual({
       id: 'exemplo.total_locais',

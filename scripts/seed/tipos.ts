@@ -234,6 +234,8 @@ export const DEMO_IDS = {
   contatoRecebidoResponsavelB: '019a0000-0000-7000-8000-000000002905',
   contatoRecebidoDesconhecidoB: '019a0000-0000-7000-8000-000000002906',
   contatoRecebidoCadastroA: '019a0000-0000-7000-8000-000000002907',
+  contatoRecebidoPendenteHorasA: '019a0000-0000-7000-8000-000000002908',
+  contatoRecebidoResolvidoA: '019a0000-0000-7000-8000-000000002909',
   oportunidadeA1: '019a0000-0000-7000-8000-000000003001',
   oportunidadeA2: '019a0000-0000-7000-8000-000000003002',
   oportunidadeB1: '019a0000-0000-7000-8000-000000003003',

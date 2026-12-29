@@ -206,6 +206,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'versoes',
   'situacao',
   'pendentes',
+  'resolver',
   'links-aceite',
   'equipe', 'alocacoes',
   'dinheiro', 'ofertas', 'precos', 'descontos', 'assinaturas', 'sincronizar', 'a-cobrar', 'vinculo',

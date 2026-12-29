@@ -460,6 +460,64 @@ export async function marcarInteressadoRespondidoWhatsappNoBanco(
   return res.rows.map((linha) => linha.oportunidade_id)
 }
 
+// Porta para o bloco atendimento (ATD.4): devolve os telefones canônicos que estão marcados como
+// "Não é interessado" (ATD.8) no espaço ativo (sem interessado aberto e com o registro mais recente marcado),
+// cobrindo equivalência com e sem o nono dígito nos dois sentidos.
+export async function listarTelefonesNaoInteressadosAtivosNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  telefonesCanonicos: readonly string[],
+): Promise<Set<string>> {
+  const unicos = [
+    ...new Set(
+      telefonesCanonicos
+        .map((tel) => telefoneWhatsappCanonico(tel))
+        .filter((tel) => /^\+[0-9]{8,20}$/.test(tel)),
+    ),
+  ]
+  if (unicos.length === 0) return new Set()
+
+  const expandidosSet = new Set<string>()
+  for (const tel of unicos) {
+    expandidosSet.add(tel)
+    expandidosSet.add(tel.replace(/^\+55(\d{2})9([6-9]\d{7})$/, '+55$1$2'))
+  }
+  const listaPg = `{${[...expandidosSet].join(',')}}`
+
+  const res = await tx.execute<{
+    telefone: string
+    etapa: EtapaOportunidade
+    nao_interessado_em: string | null
+  }>(sql`
+    select o.telefone, o.etapa, o.nao_interessado_em::text as nao_interessado_em
+    from public.oportunidades o
+    where o.espaco_id = ${espacoId}::uuid
+      and o.telefone = any(${listaPg}::text[])
+    order by o.criado_em desc, o.id desc
+  `)
+
+  const abertos = new Set<string>()
+  const maisRecentePorTelefone = new Map<string, { naoInteressado: boolean }>()
+
+  for (const linha of res.rows) {
+    const canonico = telefoneWhatsappCanonico(linha.telefone)
+    if (linha.etapa !== 'matriculado' && linha.etapa !== 'perdido') {
+      abertos.add(canonico)
+    }
+    if (!maisRecentePorTelefone.has(canonico)) {
+      maisRecentePorTelefone.set(canonico, { naoInteressado: linha.nao_interessado_em !== null })
+    }
+  }
+
+  const bloqueados = new Set<string>()
+  for (const [canonico, recente] of maisRecentePorTelefone.entries()) {
+    if (recente.naoInteressado && !abertos.has(canonico)) {
+      bloqueados.add(canonico)
+    }
+  }
+  return bloqueados
+}
+
 // Serviço público do bloco: cria o interessado com a origem informada (a tela usa hoje; a ATD.2 usará para o WhatsApp).
 export async function criarInteressado(
   executar: ExecutorTransacaoVendas,

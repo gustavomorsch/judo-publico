@@ -57,6 +57,7 @@ type RotaBloco = {
     | 'campanha-avaliacoes'
     | 'eventos'
     | 'interessados'
+    | 'pendentes'
   demo?: boolean
   disponibilidade?: 'papeis'
 } & (
@@ -68,6 +69,7 @@ type RotaBloco = {
 export const REGISTRO_BLOCOS = {
   nucleo: { rotas: [
     { caminho: '/implantacao', label: 'Implantação', papelMinimo: 'dono', tela: 'implantacao' },
+    { caminho: '/pendentes', label: 'Pendentes', papelMinimo: 'dono', tela: 'pendentes' },
     { caminho: '/metas', label: 'Metas', papelMinimo: 'dono', tela: 'metas' },
     { caminho: '/eventos', termoLabel: 'evento', termoPlural: true, papelMinimo: 'equipe', tela: 'eventos' },
     { caminho: '/avaliacoes/campanha', label: 'Campanha de avaliações', papelMinimo: 'dono', tela: 'campanha-avaliacoes' },

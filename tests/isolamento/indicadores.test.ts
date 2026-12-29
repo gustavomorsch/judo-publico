@@ -263,6 +263,7 @@ describe('isolamento entre espaços no catálogo de indicadores (GES.1)', () => 
       'dinheiro.pagos_ate_vencimento': 100,
       'retencao.em_risco': 0,
       'niveis.sugestoes_aceitas': null,
+      'atendimento.respostas_em_24h': null,
     })
 
     // 3) Membro dos dois espaços vê exatamente A quando A está ativo e exatamente B quando B está ativo.
