@@ -1,3 +1,6 @@
+import { obterResponsavelDemoNoBanco } from '../blocos/pessoas/index.ts'
+import { atualizarPreferenciaDoLink, consultarPaginaResponsavelDoLink } from '../blocos/comunicacao/index.ts'
+import { TIPOS_PREFERENCIA_ENVIO } from '../lib/preferencias-envio.ts'
 import { criarRotasDadosTitular } from './rotas-dados-titular.ts'
 import { sql } from 'drizzle-orm'
 import { zValidator } from '@hono/zod-validator'
@@ -251,7 +254,7 @@ const esquemaDisparoManualAgendador = z.object({
 const esquemaGerarLinkDemo = z.object({
   pessoaId: z.string().trim().uuid('Identificador de pessoa inválido.').optional(),
   // DOC.2: na demonstração, o link de aceite de termos de um responsável (o envio real vem no DOC.3).
-  finalidade: z.enum(['teste', 'aceite']).optional(),
+  finalidade: z.enum(['teste', 'aceite', 'pagina_responsavel']).optional(),
   prazoDias: z.number().int().min(1).max(PRAZO_MAXIMO_LINK_DIAS).optional(),
 })
 
@@ -1607,7 +1610,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
 
   // Papel mínimo: público (protegido por LIMITE_LINK_PUBLICO antes do hash e do banco).
   // Token vai somente no corpo JSON; nunca em URL, log ou resposta.
-  app.post('/api/publico/link', limitarLinkPublico, async (c) => {
+  app.post('/api/publico/link', limitarLinkPublico, bodyLimit({ maxSize: 1024 }), async (c) => {
     c.header('Cache-Control', 'no-store')
     c.header('Referrer-Policy', 'no-referrer')
 
@@ -1624,6 +1627,9 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       const resolvido = await executarTransacaoPublicaSemLink(c.env, async (tx) => {
         const link = await resolverLinkNaTransacaoPublica(tx, tokenHash)
         if (!link) return null
+        if (link.finalidade === 'pagina_responsavel') {
+          return { link, paginaResponsavel: await consultarPaginaResponsavelDoLink(tx, agora()) }
+        }
         if (link.finalidade === 'aceite') {
           return {
             link,
@@ -1657,7 +1663,8 @@ export function criarApp(dependencias: DependenciasApp = {}) {
         (resolvido.link.finalidade === 'teste' && !permitirTeste) ||
         resolvido.aceite === null ||
         resolvido.pesquisaSaida === null ||
-        resolvido.avaliacao === null
+        resolvido.avaliacao === null ||
+        resolvido.paginaResponsavel === null
       ) {
         return c.json(
           { error: { code: 'LINK_INVALIDO', message: MENSAGEM_LINK_INVALIDO } },
@@ -1668,6 +1675,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       return c.json(
         {
           valido: true,
+          ...(resolvido.paginaResponsavel ? { paginaResponsavel: resolvido.paginaResponsavel } : {}),
           finalidade: resolvido.link.finalidade,
           ...(resolvido.aceite ? { aceite: resolvido.aceite } : {}),
           ...(resolvido.pesquisaSaida ? { pesquisaSaida: resolvido.pesquisaSaida } : {}),
@@ -1682,6 +1690,30 @@ export function criarApp(dependencias: DependenciasApp = {}) {
         { error: { code: 'SERVICO_INDISPONIVEL', message: 'Acesso por link indisponível no momento.' } },
         503,
       )
+    }
+  })
+
+  // COM.10: canal e titular vêm do servidor, nunca do corpo. Limite antes do banco.
+  app.post('/api/publico/responsavel/preferencias', limitarLinkPublico, bodyLimit({ maxSize: 1024 }), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    c.header('Referrer-Policy', 'no-referrer')
+    const bruto: unknown = await c.req.json().catch(() => null)
+    const entrada = z.object({ token: z.string().max(256), tipo: z.enum(TIPOS_PREFERENCIA_ENVIO), recebe: z.boolean() }).strict().safeParse(bruto)
+    if (!entrada.success) {
+      return c.json({ error: { code: 'LINK_INVALIDO', message: MENSAGEM_LINK_INVALIDO } }, 404)
+    }
+    try {
+      const hash = await calcularHashTokenLink(entrada.data.token.trim() || 'token-ausente-invalido')
+      const preferencia = await executarTransacaoPublicaSemLink(c.env, async (tx) => {
+        const link = await resolverLinkNaTransacaoPublica(tx, hash)
+        if (!link || link.finalidade !== 'pagina_responsavel') return null
+        return atualizarPreferenciaDoLink(tx, entrada.data.tipo, entrada.data.recebe)
+      })
+      if (!preferencia) return c.json({ error: { code: 'LINK_INVALIDO', message: MENSAGEM_LINK_INVALIDO } }, 404)
+      return c.json({ preferencia }, 200)
+    } catch (erro) {
+      console.error(JSON.stringify({ rota: '/api/publico/responsavel/preferencias', codigo: extrairCodigoErroSeguro(erro) }))
+      return c.json({ error: { code: 'SERVICO_INDISPONIVEL', message: 'Não foi possível salvar a preferência. Tente de novo.' } }, 503)
     }
   })
 
@@ -2105,13 +2137,15 @@ export function criarApp(dependencias: DependenciasApp = {}) {
       executarTransacao(c.env, ctx, fn)
 
     try {
-      const [links, pessoasLista] = await Promise.all([
+      const [links, pessoasLista, responsavelDemo] = await Promise.all([
         listarLinksRecentes(executar, contexto, 20),
         listarPessoas(executar, contexto, 1),
+        executar(contexto, (tx) => obterResponsavelDemoNoBanco(tx, contexto.espacoId)),
       ])
       const pessoa = pessoasLista[0]
       return c.json(
         {
+          responsavelDemo,
           pessoaDemo: pessoa ? { id: pessoa.id, nome: pessoa.nome } : null,
           links,
         },
@@ -2152,7 +2186,10 @@ export function criarApp(dependencias: DependenciasApp = {}) {
 
     try {
       let pessoaId = validado.data.pessoaId
-      if (!pessoaId) {
+      if (!pessoaId && validado.data.finalidade === 'pagina_responsavel') {
+        pessoaId = (await executar(contexto, (tx) => obterResponsavelDemoNoBanco(tx, contexto.espacoId)))?.id
+      }
+      if (!pessoaId && validado.data.finalidade !== 'pagina_responsavel') {
         const pessoasLista = await listarPessoas(executar, contexto, 1)
         pessoaId = pessoasLista[0]?.id
       }

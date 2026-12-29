@@ -1170,6 +1170,20 @@
       "when": 1798548043018,
       "tag": "0166_rls_pendentes_atd4",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1798563041970,
+      "tag": "0167_pagina_responsavel_com10",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1798563043717,
+      "tag": "0168_publico_pagina_responsavel_com10",
+      "breakpoints": true
     }
   ]
 }

@@ -33,16 +33,16 @@ export const seedRetencao: SeedBloco = {
     await db
       .insert(compromissos)
       .values(
-        AULAS.map((aula) => ({
-          id: idDemo(24, aula.indice),
+        AULAS.flatMap((aula) => [
+          { id: idDemo(24, aula.indice), grupoId: DEMO_IDS.grupoPaginaResponsavelManha, localId: DEMO_IDS.localColegioX, horaInicio: '10:00' },
+          { id: idDemo(27, aula.indice), grupoId: DEMO_IDS.grupoPaginaResponsavelTarde, localId: DEMO_IDS.localA, horaInicio: '16:00' },
+        ].map((grupo) => ({
+          ...grupo,
           espacoId: DEMO_IDS.espacoA,
-          grupoId: DEMO_IDS.grupoHojeSemEquipe,
-          localId: DEMO_IDS.localA,
           dia: somarDiasIso(hoje, -aula.diasAtras),
-          horaInicio: '10:00',
           duracaoMin: 60,
           tipo: 'extra' as const,
-        })),
+        }))),
       )
       .onConflictDoNothing()
 
@@ -50,12 +50,11 @@ export const seedRetencao: SeedBloco = {
       .insert(presencas)
       .values(
         AULAS.flatMap((aula) => [
-          { id: idDemo(25, aula.indice), pessoaId: DEMO_IDS.anaA, situacao: aula.anaFaltou ? ('falta' as const) : ('presente' as const) },
-          { id: idDemo(26, aula.indice), pessoaId: DEMO_IDS.bentoA, situacao: 'presente' as const },
+          { id: idDemo(25, aula.indice), compromissoId: idDemo(24, aula.indice), pessoaId: DEMO_IDS.anaA, situacao: aula.anaFaltou ? ('falta' as const) : ('presente' as const) },
+          { id: idDemo(26, aula.indice), compromissoId: idDemo(27, aula.indice), pessoaId: DEMO_IDS.bentoA, situacao: 'presente' as const },
         ].map((marca) => ({
           ...marca,
           espacoId: DEMO_IDS.espacoA,
-          compromissoId: idDemo(24, aula.indice),
           nomeVisitante: null,
           marcadoEm: momentoSeed,
         }))),

@@ -223,6 +223,8 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
     expect(gruposA.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
       { id: DEMO_IDS.grupoA, espacoId: DEMO_IDS.espacoA },
       { id: DEMO_IDS.grupoHojeSemEquipe, espacoId: DEMO_IDS.espacoA },
+      { id: DEMO_IDS.grupoPaginaResponsavelTarde, espacoId: DEMO_IDS.espacoA },
+      { id: DEMO_IDS.grupoPaginaResponsavelManha, espacoId: DEMO_IDS.espacoA },
     ])
     const gruposSemContexto = await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
       tx.select({ id: grupos.id }).from(grupos),

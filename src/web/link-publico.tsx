@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import type { ConteudoAceiteLinkDto } from '@/lib/documentos'
@@ -9,6 +9,8 @@ import { TelaAceiteLink } from './aceite-link'
 import { TelaAvaliacaoPublica } from './avaliacao-publica'
 import { TelaPesquisaSaidaLink } from './pesquisa-saida-link'
 
+const TelaPaginaResponsavel = lazy(() => import('./pagina-responsavel'))
+
 type EstadoLink =
   | { tipo: 'carregando' }
   | { tipo: 'invalido' }
@@ -17,6 +19,7 @@ type EstadoLink =
   | {
       tipo: 'valido'
       finalidade: FinalidadeLink
+      paginaResponsavel?: RespostaResolucaoLink['paginaResponsavel']
       aceite?: ConteudoAceiteLinkDto
       pesquisaSaida?: ConteudoPesquisaSaidaLinkDto
       avaliacao?: ConteudoAvaliacaoPublicaDto
@@ -70,6 +73,7 @@ export function TelaLinkPublico({ tokenInicial }: { tokenInicial?: string }) {
         setEstado({
           tipo: 'valido',
           finalidade: dados.finalidade,
+          paginaResponsavel: dados.paginaResponsavel,
           aceite: dados.aceite,
           pesquisaSaida: dados.pesquisaSaida,
           avaliacao: dados.avaliacao,
@@ -155,6 +159,12 @@ export function TelaLinkPublico({ tokenInicial }: { tokenInicial?: string }) {
         </CardContent>
       </Card>
     )
+  }
+
+  if (estado.finalidade === 'pagina_responsavel' && estado.paginaResponsavel) {
+    return <Suspense fallback={<p role="status">Carregando acompanhamento...</p>}>
+      <TelaPaginaResponsavel token={tokenAceite} conteudo={estado.paginaResponsavel} aoLinkInvalido={() => setEstado({ tipo: 'invalido' })} />
+    </Suspense>
   }
 
   if (estado.finalidade === 'aceite' && estado.aceite) {

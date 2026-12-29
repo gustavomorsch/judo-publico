@@ -1,0 +1,5 @@
+ALTER TABLE "links_acesso" DROP CONSTRAINT "links_acesso_finalidade_valida";--> statement-breakpoint
+ALTER TABLE "links_acesso" DROP CONSTRAINT "links_acesso_expira_em_valido";--> statement-breakpoint
+ALTER TABLE "links_acesso" ALTER COLUMN "expira_em" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "links_acesso" ADD CONSTRAINT "links_acesso_finalidade_valida" CHECK ("links_acesso"."finalidade" in ('teste', 'documento', 'confirmacao', 'reposicao', 'aceite', 'pesquisa_saida', 'avaliacao', 'pagina_responsavel'));--> statement-breakpoint
+ALTER TABLE "links_acesso" ADD CONSTRAINT "links_acesso_expira_em_valido" CHECK (("links_acesso"."finalidade" = 'pagina_responsavel' and "links_acesso"."expira_em" is null) or ("links_acesso"."finalidade" <> 'pagina_responsavel' and "links_acesso"."expira_em" is not null and "links_acesso"."expira_em" > "links_acesso"."criado_em" and "links_acesso"."expira_em" <= "links_acesso"."criado_em" + case when "links_acesso"."finalidade" in ('aceite', 'pesquisa_saida', 'avaliacao') then interval '30 days' else interval '90 days' end));

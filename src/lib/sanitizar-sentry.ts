@@ -245,6 +245,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'demo',
   'l',
   'publico',
+  'responsavel',
   'aceite',
   'link',
   'links',

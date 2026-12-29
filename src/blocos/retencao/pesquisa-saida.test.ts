@@ -201,7 +201,7 @@ describe('pesquisa de saída (RET.3)', () => {
       )
     expect(linkCriado).toBeDefined()
     expect(linkCriado!.pessoaId).toBe(DEMO_IDS.carlaA)
-    const prazoMs = linkCriado!.expiraEm.getTime() - linkCriado!.criadoEm.getTime()
+    const prazoMs = linkCriado!.expiraEm!.getTime() - linkCriado!.criadoEm.getTime()
     expect(prazoMs).toBeGreaterThan(30 * DIA_MS - 60_000)
     expect(prazoMs).toBeLessThanOrEqual(30 * DIA_MS)
 

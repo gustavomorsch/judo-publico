@@ -49,6 +49,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'POST /api/publico/avaliacao/geral': { publica: true, motivo: 'Registra avaliação sem pessoa pelo link geral /e/<apelido>/avaliar (REP.1), sob limite por IP antes do banco.' },
   'POST /api/publico/avaliacao/clique-google': { publica: true, motivo: 'Registra clique no botão do Google exclusivamente pelo token efêmero de quem respondeu (REP.1), sob limite por IP antes do banco.' },
   'POST /api/publico/link': { publica: true, motivo: 'Resolve link pessoal sem senha por token no corpo, com limite de 30 tentativas/min por IP antes do banco e resposta indistinguível.' },
+  'POST /api/publico/responsavel/preferencias': { publica: true, motivo: 'COM.10: preferência do titular do link, com limite por IP antes do banco.' },
   'GET /webhooks/:origem': { publica: true, motivo: 'Verificação do endereço pela Meta com token próprio e limite por origem (COM.3).' },
   'POST /webhooks/:origem': { publica: true, motivo: 'Autenticado por HMAC sobre corpo bruto e limite próprio por origem.' },
   'GET /api/auth/sessao': { autenticadaSemEspaco: true, motivo: 'Sessão validada antes de selecionar espaço.' },

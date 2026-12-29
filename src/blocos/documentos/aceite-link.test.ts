@@ -18,8 +18,8 @@ import { gerarId, gerarLink } from '../nucleo/index.ts'
 import { publicarVersao } from './servico.ts'
 
 const DONO_A: ContextoSessao = { usuarioId: DEMO_IDS.donoA, espacoId: DEMO_IDS.espacoA, papel: 'dono' }
-const PUBLICO_CLARA = { espacoId: DEMO_IDS.espacoA, pessoaId: DEMO_IDS.maeA }
-const PUBLICO_SEM_DEPENDENTES = { espacoId: DEMO_IDS.espacoA, pessoaId: DEMO_IDS.pessoaA1 }
+const PUBLICO_CLARA = { espacoId: DEMO_IDS.espacoA, pessoaId: DEMO_IDS.maeA, finalidade: 'aceite' as const }
+const PUBLICO_SEM_DEPENDENTES = { espacoId: DEMO_IDS.espacoA, pessoaId: DEMO_IDS.pessoaA1, finalidade: 'aceite' as const }
 const DIA_MS = 24 * 60 * 60 * 1000
 
 function criarExecutor(banco: BancoTeste) {

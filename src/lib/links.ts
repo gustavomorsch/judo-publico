@@ -1,8 +1,9 @@
+import type { ConteudoPaginaResponsavelDto } from './pagina-responsavel.ts'
 import type { ConteudoAceiteLinkDto } from './documentos.ts'
 import type { ConteudoPesquisaSaidaLinkDto } from './pesquisa-saida.ts'
 import type { ConteudoAvaliacaoPublicaDto } from './reputacao.ts'
 
-export const FINALIDADES_LINK = ['teste', 'documento', 'confirmacao', 'reposicao', 'aceite', 'pesquisa_saida', 'avaliacao'] as const
+export const FINALIDADES_LINK = ['teste', 'documento', 'confirmacao', 'reposicao', 'aceite', 'pesquisa_saida', 'avaliacao', 'pagina_responsavel'] as const
 
 export type FinalidadeLink = (typeof FINALIDADES_LINK)[number]
 
@@ -20,7 +21,7 @@ export const MENSAGEM_LINK_INVALIDO = 'Link inválido ou expirado.'
 export interface ResumoLinkDemo {
   id: string
   finalidade: FinalidadeLink
-  expiraEm: string
+  expiraEm: string | null
   revogadoEm: string | null
   ultimoUsoEm: string | null
   criadoEm: string
@@ -28,6 +29,7 @@ export interface ResumoLinkDemo {
 
 export interface RespostaResolucaoLink {
   valido: true
+  paginaResponsavel?: ConteudoPaginaResponsavelDto
   finalidade: FinalidadeLink
   // Só na finalidade aceite: a escola, as crianças e os termos pendentes de cada uma.
   aceite?: ConteudoAceiteLinkDto

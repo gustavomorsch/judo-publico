@@ -118,8 +118,10 @@ describe('ocupação das turmas na lista de grupos (AGD.3)', () => {
 
     const contador = { execute: 0 }
     const lista = await listarGrupos(criarExecutorContando(banco, contador), DONO_A, { agora: AGORA })
-    expect(lista).toHaveLength(7)
-    expect(lista.find(g => g.id === DEMO_IDS.grupoHojeSemEquipe)?.ativos).toBe(2)
+    expect(lista).toHaveLength(9)
+    expect(lista.find(g => g.id === DEMO_IDS.grupoHojeSemEquipe)?.ativos).toBe(0)
+    expect(lista.find(g => g.id === DEMO_IDS.grupoPaginaResponsavelManha)?.ativos).toBe(1)
+    expect(lista.find(g => g.id === DEMO_IDS.grupoPaginaResponsavelTarde)?.ativos).toBe(1)
     expect(contador.execute).toBe(1)
     expect(lista.filter((g) => g.nome.startsWith('Turma extra')).every((g) => g.ativos === 0)).toBe(true)
   })

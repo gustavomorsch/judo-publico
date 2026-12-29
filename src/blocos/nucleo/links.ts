@@ -31,7 +31,7 @@ export interface LinkGerado {
   token: string
   url: string
   finalidade: FinalidadeLink
-  expiraEm: Date
+  expiraEm: Date | null
   criadoEm: Date
 }
 
@@ -43,7 +43,7 @@ export interface LinkRevogado {
 export interface LinkListado {
   id: string
   finalidade: FinalidadeLink
-  expiraEm: Date
+  expiraEm: Date | null
   revogadoEm: Date | null
   ultimoUsoEm: Date | null
   criadoEm: Date
@@ -72,7 +72,7 @@ const esquemaGerarLink = z.object({
       }
       return limpo
     }),
-  expiraEm: z.date().optional(),
+  expiraEm: z.date().nullable().optional(),
   prazoDias: z.number().int().min(1).max(PRAZO_MAXIMO_LINK_DIAS).optional(),
 })
 
@@ -110,6 +110,18 @@ export async function calcularHashTokenLink(token: string): Promise<string> {
   return Array.from(new Uint8Array(digesto), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+export function gerarLink(
+  executar: ExecutorTransacaoLinks,
+  contexto: ContextoSessao,
+  entrada: EntradaGerarLink & { finalidade: Exclude<FinalidadeLink, 'pagina_responsavel'> },
+  opcoes?: { permitirTeste?: boolean; agora?: Date },
+): Promise<ResultadoServicoLinks<Omit<LinkGerado, 'expiraEm'> & { expiraEm: Date }>>
+export function gerarLink(
+  executar: ExecutorTransacaoLinks,
+  contexto: ContextoSessao,
+  entrada: EntradaGerarLink,
+  opcoes?: { permitirTeste?: boolean; agora?: Date },
+): Promise<ResultadoServicoLinks<LinkGerado>>
 export async function gerarLink(
   executar: ExecutorTransacaoLinks,
   contexto: ContextoSessao,
@@ -137,6 +149,11 @@ export async function gerarLink(
     }
   }
 
+  const semPrazo = validado.data.finalidade === 'pagina_responsavel'
+  if ((semPrazo && (validado.data.expiraEm != null || validado.data.prazoDias !== undefined)) ||
+      (!semPrazo && validado.data.expiraEm === null)) {
+    return { ok: false, status: 400, code: 'VALIDATION_FAILED', message: 'Prazo incompatível com a finalidade do link.' }
+  }
   const agora = opcoes.agora ?? new Date()
   // Links de aceite (DOC.2), pesquisa de saída (RET.3) e avaliação (REP.1) valem até 30 dias; os demais, até 90.
   const prazoFinalidadeCurta =
@@ -160,11 +177,11 @@ export async function gerarLink(
   }
   // Folga de 5 segundos abaixo do teto para acomodar a pequena diferença até clock_timestamp() no banco.
   const maximoMs = agora.getTime() + prazoMaximoDias * MS_POR_DIA - 5_000
-  const expiraEm =
+  const expiraEm = semPrazo ? null :
     validado.data.expiraEm ??
     new Date(Math.min(agora.getTime() + prazoDias * MS_POR_DIA, maximoMs))
 
-  if (Number.isNaN(expiraEm.getTime()) || expiraEm.getTime() <= agora.getTime()) {
+  if (expiraEm && (Number.isNaN(expiraEm.getTime()) || expiraEm.getTime() <= agora.getTime())) {
     return {
       ok: false,
       status: 400,
@@ -174,7 +191,7 @@ export async function gerarLink(
     }
   }
 
-  if (expiraEm.getTime() > agora.getTime() + prazoMaximoDias * MS_POR_DIA) {
+  if (expiraEm && expiraEm.getTime() > agora.getTime() + prazoMaximoDias * MS_POR_DIA) {
     return {
       ok: false,
       status: 400,

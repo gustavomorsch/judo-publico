@@ -633,7 +633,7 @@ describe('frequência (PRE.7)', () => {
     expect(gruposDono.ok).toBe(true)
     if (gruposDono.ok) {
       expect(gruposDono.dados.grupos.map((g) => g.grupoId).sort()).toEqual(
-        [DEMO_IDS.grupoA, DEMO_IDS.grupoHojeSemEquipe, grupoA2].sort(),
+        [DEMO_IDS.grupoA, DEMO_IDS.grupoHojeSemEquipe, DEMO_IDS.grupoPaginaResponsavelManha, DEMO_IDS.grupoPaginaResponsavelTarde, grupoA2].sort(),
       )
     }
     expect((await frequencia(executar, DONO_A, alunaOutroGrupo, undefined, { agora })).ok).toBe(true)

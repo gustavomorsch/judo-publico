@@ -16,7 +16,13 @@ import type { BancoTeste } from '../banco/preparar.ts'
 export const AGORA_SEED_RET = new Date('2026-05-04T15:00:00.000Z')
 export const AGORA_RET = new Date('2026-11-28T15:00:00.000Z')
 
-export const semearRetencao = (banco: BancoTeste) => semearEspacosDemo(banco.db, { agora: AGORA_SEED_RET })
+export async function semearRetencao(banco: BancoTeste) {
+  await semearEspacosDemo(banco.db, { agora: AGORA_SEED_RET })
+  // Este cenário próprio lança as duas crianças no mesmo grupo e aloca o titular nele.
+  // A demonstração COM.10 usa grupos distintos; a prova do RET.2 mantém sua configuração explícita.
+  await banco.db.execute(sql`update public.vinculos set grupo_id = ${DEMO_IDS.grupoHojeSemEquipe}::uuid, local_id = ${DEMO_IDS.localA}::uuid
+    where espaco_id = ${DEMO_IDS.espacoA}::uuid and id in (${DEMO_IDS.vinculoA3}::uuid, ${DEMO_IDS.vinculoA4}::uuid)`)
+}
 
 export async function lancarAulas(
   banco: BancoTeste,
@@ -66,15 +72,15 @@ export async function lancarQuedaDaAna(banco: BancoTeste) {
 export const adiarCobrancas = (banco: BancoTeste) =>
   banco.db.execute(sql`update public.cobrancas set vencimento = '2027-06-30' where situacao in ('aberta', 'parcial')`)
 
-export const tornarTitular = (banco: BancoTeste, grupoId: string = DEMO_IDS.grupoHojeSemEquipe, papel: 'titular' | 'auxiliar' = 'titular') =>
-  banco.db.insert(alocacoes).values({
-    id: gerarId(),
-    espacoId: DEMO_IDS.espacoA,
-    pessoaId: DEMO_IDS.pessoaEquipeA,
-    grupoId,
-    papel,
-    inicioEm: '2026-01-11',
+export async function tornarTitular(banco: BancoTeste, grupoId?: string, papel: 'titular' | 'auxiliar' = 'titular') {
+  const destino = grupoId ?? (await banco.db.execute<{ grupo_id: string }>(sql`
+    select grupo_id from public.vinculos where espaco_id = ${DEMO_IDS.espacoA}::uuid and id = ${DEMO_IDS.vinculoA3}::uuid
+  `)).rows[0]!.grupo_id
+  return banco.db.insert(alocacoes).values({
+    id: gerarId(), espacoId: DEMO_IDS.espacoA, pessoaId: DEMO_IDS.pessoaEquipeA,
+    grupoId: destino, papel, inicioEm: '2026-01-11',
   })
+}
 
 export const calcularRiscos = (banco: BancoTeste, agora = AGORA_RET, espacoId: string = DEMO_IDS.espacoA) =>
   comTransacaoSistemaNoBanco(banco.db, espacoId, (tx) =>

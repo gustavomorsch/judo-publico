@@ -332,6 +332,16 @@ describe('sanitizarEventoSentry (FUN.11)', () => {
     ).toBeNull()
   })
 
+  it('COM.10: mantém só o caminho da preferência e remove token e dados pessoais do erro', () => {
+    const token = crypto.randomUUID()
+    const caminho = '/api/publico/responsavel/preferencias'
+    expect(normalizarCaminhoRota(caminho)).toBe(caminho)
+    const evento = sanitizarEventoSentry({ request: { method: 'POST', url: `https://escola.example${caminho}`, data: { token, tipo: 'aniversario', recebe: false } }, extra: { token } })
+    expect(evento?.request).toEqual({ method: 'POST', url: caminho })
+    expect(JSON.stringify(evento)).not.toContain(token)
+    expect(JSON.stringify(evento)).not.toContain('aniversario')
+  })
+
   it('NUC.10: nunca envia token de /l/:token, hash nem corpo de POST /api/publico/link', () => {
     const tokenSecreto = 'tk' + 'x'.repeat(41)
     const hashSecreto = createHash('sha256').update(tokenSecreto).digest('hex')

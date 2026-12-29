@@ -435,7 +435,7 @@ export const criarTabelaLinksAcesso = (pessoa?: { espacoId: AnyPgColumn; id: Any
     finalidade: text('finalidade').$type<FinalidadeLink>().notNull(),
     alvoId: uuid('alvo_id'),
     tokenHash: text('token_hash').notNull(),
-    expiraEm: timestamp('expira_em', { withTimezone: true }).notNull(),
+    expiraEm: timestamp('expira_em', { withTimezone: true }),
     revogadoEm: timestamp('revogado_em', { withTimezone: true }),
     ultimoUsoEm: timestamp('ultimo_uso_em', { withTimezone: true }),
     criadoPor: uuid('criado_por'),
@@ -454,12 +454,12 @@ export const criarTabelaLinksAcesso = (pessoa?: { espacoId: AnyPgColumn; id: Any
       columns: [t.espacoId, t.pessoaId],
       foreignColumns: [pessoa.espacoId, pessoa.id],
     }).onDelete('restrict')] : []),
-    check('links_acesso_finalidade_valida', sql`${t.finalidade} in ('teste', 'documento', 'confirmacao', 'reposicao', 'aceite', 'pesquisa_saida', 'avaliacao')`),
+    check('links_acesso_finalidade_valida', sql`${t.finalidade} in ('teste', 'documento', 'confirmacao', 'reposicao', 'aceite', 'pesquisa_saida', 'avaliacao', 'pagina_responsavel')`),
     check('links_acesso_token_hash_valido', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
     check(
       'links_acesso_expira_em_valido',
-      // Links de aceite (DOC.2), pesquisa de saída (RET.3) e avaliação (REP.1) valem até 30 dias; os demais, até 90.
-      sql`${t.expiraEm} > ${t.criadoEm} and ${t.expiraEm} <= ${t.criadoEm} + case when ${t.finalidade} in ('aceite', 'pesquisa_saida', 'avaliacao') then interval '30 days' else interval '90 days' end`,
+      // Página do contato relacionado sem prazo; aceite, pesquisa e avaliação até 30 dias; os demais até 90.
+      sql`(${t.finalidade} = 'pagina_responsavel' and ${t.expiraEm} is null) or (${t.finalidade} <> 'pagina_responsavel' and ${t.expiraEm} is not null and ${t.expiraEm} > ${t.criadoEm} and ${t.expiraEm} <= ${t.criadoEm} + case when ${t.finalidade} in ('aceite', 'pesquisa_saida', 'avaliacao') then interval '30 days' else interval '90 days' end)`,
     ),
     index('links_acesso_espaco_pessoa_idx').on(t.espacoId, t.pessoaId, t.criadoEm.desc(), t.id.desc()),
     index('links_acesso_espaco_ativos_idx')

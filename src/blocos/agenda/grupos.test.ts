@@ -418,7 +418,7 @@ describe('bloco agenda: turmas / grupos (AGD.2)', () => {
       { agora: antesDaMeiaNoiteSp },
     )
     expect(totalConsultasLocais).toBe(1)
-    expect(locaisAntes.find((l) => l.id === DEMO_IDS.localColegioX)?.gruposAtivos).toBe(1)
+    expect(locaisAntes.find((l) => l.id === DEMO_IDS.localColegioX)?.gruposAtivos).toBe(2)
 
     // Ainda editável antes da virada do dia em SP.
     const edicaoAindaAtiva = await atualizarGrupo(
@@ -430,7 +430,7 @@ describe('bloco agenda: turmas / grupos (AGD.2)', () => {
     )
     expect(edicaoAindaAtiva.ok).toBe(true)
 
-    // Às 03:30Z (00:30 em SP, dia 28): fim_em <= hoje_espaco -> some das ativas, zera contagem e recusa edição!
+    // Às 03:30Z (00:30 em SP, dia 28): fim_em <= hoje_espaco -> some das ativas, reduz contagem e recusa edição!
     const ativasDepois = await listarGrupos(executar, DONO_A, { agora: depoisDaMeiaNoiteSp })
     expect(ativasDepois.map((g) => g.id)).not.toContain(DEMO_IDS.grupoA)
 
@@ -441,7 +441,7 @@ describe('bloco agenda: turmas / grupos (AGD.2)', () => {
     expect(todasComEncerradas.find((g) => g.id === DEMO_IDS.grupoA)?.ativa).toBe(false)
 
     const locaisDepois = await listarLocais(executar, DONO_A, { agora: depoisDaMeiaNoiteSp })
-    expect(locaisDepois.find((l) => l.id === DEMO_IDS.localColegioX)?.gruposAtivos).toBe(0)
+    expect(locaisDepois.find((l) => l.id === DEMO_IDS.localColegioX)?.gruposAtivos).toBe(1)
 
     const edicaoBloqueada = await atualizarGrupo(
       executar,

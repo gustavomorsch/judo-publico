@@ -94,7 +94,7 @@ describe('isolamento de frequência com os quatro usuários e restrição de alo
     expect(donoAGrupos.ok).toBe(true)
     if (donoAGrupos.ok) {
       expect(donoAGrupos.dados.grupos.map((g) => g.grupoId).sort()).toEqual(
-        [DEMO_IDS.grupoA, DEMO_IDS.grupoHojeSemEquipe, grupoRestritoA].sort(),
+        [DEMO_IDS.grupoA, DEMO_IDS.grupoHojeSemEquipe, DEMO_IDS.grupoPaginaResponsavelManha, DEMO_IDS.grupoPaginaResponsavelTarde, grupoRestritoA].sort(),
       )
     }
     expect((await frequencia(executar, DONO_A, pessoaRestritaA, undefined, opcoes)).ok).toBe(true)
