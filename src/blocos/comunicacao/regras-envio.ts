@@ -17,11 +17,32 @@ export interface OpcoesPodeEnviar {
   confirmarSaida?: boolean
   // Exceção interna estreita para a confirmação do pedido de saída no WhatsApp (COM.7).
   confirmacaoSaida?: boolean
+  // Dispensa o silêncio apenas na tentativa imediata logo após o webhook; no agendador o silêncio volta a valer.
+  dispensarSilencioConfirmacao?: boolean
 }
 
 // Deve compartilhar a transação com a reserva do envio. A trava permanece até o commit, inclusive se outro bloco envia.
 export async function travarEnvioPessoa(tx: TransacaoNodePg, espacoId: string, pessoaId: string) {
   await tx.execute(sql`select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(${`mensagens:${espacoId}:${pessoaId}`}, 0))`)
+}
+
+async function calcularFimSilencioNoBanco(
+  tx: TransacaoNodePg,
+  agora: Date,
+  config: { fuso: string; silencioInicio: number; silencioFim: number },
+): Promise<string | null> {
+  const tempo = await tx.execute<{ para: string | null }>(sql`
+    with local as (select ${agora.toISOString()}::timestamptz at time zone ${config.fuso} as hora),
+    minuto as (select hora, extract(hour from hora)::int * 60 + extract(minute from hora)::int as m from local)
+    select case when
+      (${config.silencioInicio}::int > ${config.silencioFim}::int and (m >= ${config.silencioInicio}::int or m < ${config.silencioFim}::int))
+      or (${config.silencioInicio}::int < ${config.silencioFim}::int and m >= ${config.silencioInicio}::int and m < ${config.silencioFim}::int)
+    then ((hora::date + case when ${config.silencioInicio}::int > ${config.silencioFim}::int and m >= ${config.silencioInicio}::int
+      then 1 else 0 end + ${config.silencioFim}::int * interval '1 minute') at time zone ${config.fuso})::text
+    else null end as para from minuto
+  `)
+  const para = tempo.rows[0]?.para
+  return para ? new Date(para).toISOString() : null
 }
 
 export async function podeEnviar(
@@ -38,8 +59,14 @@ export async function podeEnviar(
   }
   const config = await lerRegrasMensagensNoBanco(tx, contexto.espacoId)
   if (!config) return { decisao: 'bloqueado', motivo: 'Espaço não encontrado.' }
-  // A confirmação do pedido de saída dispensa saída, aceite, silêncio e limite, mas ainda exige a janela de 24h na API.
+  // A confirmação do pedido de saída dispensa saída, aceite e limite semanal. O silêncio só é dispensado
+  // na tentativa imediata logo após o webhook; se sobrar para o agendador, respeita o horário de silêncio.
   if (opcoes.canal === 'api' && opcoes.confirmacaoSaida === true) {
+    if (opcoes.dispensarSilencioConfirmacao === true) {
+      return { decisao: 'pode', excedeuLimite: false }
+    }
+    const paraSilencio = await calcularFimSilencioNoBanco(tx, opcoes.agora, config)
+    if (paraSilencio) return { decisao: 'agendar', para: paraSilencio, motivo: 'Horário de silêncio.' }
     return { decisao: 'pode', excedeuLimite: false }
   }
   // Conferida antes do aceite: quem saiu recebe bloqueio na API, nunca mensagem preparada por falta de aceite.
@@ -61,10 +88,14 @@ export async function podeEnviar(
     }
     const saidaConfirmada = opcoes.confirmarSaida === true && contexto.papel === 'dono'
     if (!saidaConfirmada) {
+      const orientacao =
+        contexto.papel === 'dono'
+          ? 'Confirme se deseja enviar mesmo assim.'
+          : 'Apenas o dono pode confirmar o envio mesmo assim.'
       return {
         decisao: 'bloqueado',
         codigo: 'PESSOA_SAIU',
-        motivo: `${MENSAGEM_PESSOA_SAIU_ASSISTIDO}. Confirme se deseja enviar mesmo assim.`,
+        motivo: `${MENSAGEM_PESSOA_SAIU_ASSISTIDO}. ${orientacao}`,
       }
     }
   }
@@ -75,18 +106,8 @@ export async function podeEnviar(
   if (opcoes.canal === 'api' && !aceite?.rows[0]?.tem) {
     return { decisao: 'so_assistido', motivo: 'Sem aceite para mensagens: só assistido.' }
   }
-  const tempo = await tx.execute<{ para: string | null }>(sql`
-    with local as (select ${opcoes.agora.toISOString()}::timestamptz at time zone ${config.fuso} as hora),
-    minuto as (select hora, extract(hour from hora)::int * 60 + extract(minute from hora)::int as m from local)
-    select case when
-      (${config.silencioInicio}::int > ${config.silencioFim}::int and (m >= ${config.silencioInicio}::int or m < ${config.silencioFim}::int))
-      or (${config.silencioInicio}::int < ${config.silencioFim}::int and m >= ${config.silencioInicio}::int and m < ${config.silencioFim}::int)
-    then ((hora::date + case when ${config.silencioInicio}::int > ${config.silencioFim}::int and m >= ${config.silencioInicio}::int
-      then 1 else 0 end + ${config.silencioFim}::int * interval '1 minute') at time zone ${config.fuso})::text
-    else null end as para from minuto
-  `)
-  const para = tempo.rows[0]?.para
-  if (para) return { decisao: 'agendar', para: new Date(para).toISOString(), motivo: 'Horário de silêncio.' }
+  const para = await calcularFimSilencioNoBanco(tx, opcoes.agora, config)
+  if (para) return { decisao: 'agendar', para, motivo: 'Horário de silêncio.' }
   const contagem = await tx.execute<{ total: number }>(sql`
     select count(*)::int as total from public.mensagens
     where espaco_id = ${contexto.espacoId}::uuid and pessoa_id = ${pessoaId}::uuid

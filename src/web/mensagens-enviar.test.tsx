@@ -29,7 +29,7 @@ function criarMensagem(parcial: Partial<MensagemDto> & { id: string }): Mensagem
   }
 }
 
-function dadosComPapel(papel: 'dono' | 'equipe', demoBlocos = false): RespostaEspacoAtivo {
+function dadosComPapel(papel: 'dono' | 'equipe' | 'rahz', demoBlocos = false): RespostaEspacoAtivo {
   return {
     ...CENARIOS_BLOCOS.muitos,
     demoBlocos,
@@ -57,7 +57,7 @@ function montarApp({
   falharGet = false,
   falharEnvio = false,
 }: {
-  papel?: 'dono' | 'equipe'
+  papel?: 'dono' | 'equipe' | 'rahz'
   demoBlocos?: boolean
   mensagensIniciais?: MensagemDto[]
   falharGet?: boolean
@@ -383,5 +383,27 @@ describe('TelaMensagensEnviar (/mensagens, COM.2)', () => {
     await waitFor(() => expect(enviosChamados).toEqual([{ id: 'm-saiu', textoFinal: undefined, confirmarSaida: true }]))
     expect(janelaAprovada.location.href).toContain('https://wa.me/')
     expect(janelaAprovada.close).not.toHaveBeenCalled()
+  })
+
+  it('COM.7: para Rahz, avisa que a pessoa saiu sem exibir caixa de confirmação', async () => {
+    montarApp({
+      papel: 'rahz',
+      mensagensIniciais: [
+        criarMensagem({
+          id: 'm-saiu-rahz',
+          destinatarioNome: 'Carla Souza',
+          textoFinal: 'Oi, Carla! Mensalidade vence dia 10.',
+          pessoaSaiu: true,
+        }),
+      ],
+    })
+
+    expect(await screen.findByText('Esta pessoa pediu para não receber mensagens.')).toBeInTheDocument()
+    expect(screen.getByText('Apenas o dono pode confirmar o envio mesmo assim.')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('checkbox', {
+        name: 'Confirmo que quero enviar esta mensagem mesmo assim.',
+      }),
+    ).not.toBeInTheDocument()
   })
 })

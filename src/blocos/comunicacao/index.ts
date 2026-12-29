@@ -35,6 +35,7 @@ export {
   MENSAGEM_FORA_DA_JANELA,
   registrarSituacaoEnvioApi,
   TIPO_TAREFA_ENVIAR_API,
+  type AbrirEnvioWhatsapp,
   type EntradaEnviarPelaApi,
   type ResultadoEnviarPelaApi,
 } from './envio-api.ts'

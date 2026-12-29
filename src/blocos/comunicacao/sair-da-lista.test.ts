@@ -60,7 +60,9 @@ const CELULAR_CARLA_SEM_NONO = '552199990020'
 const TOKEN = ['token', 'ficticio', 'com7', 'meta'].join('-')
 const SEGREDO_APP = ['segredo', 'ficticio', 'com7', 'app'].join('-')
 const DIA = new Date('2026-12-23T15:00:00.000Z')
-const NOITE_22H = new Date('2026-12-24T01:00:00.000Z')
+const NOITE_22H05 = new Date('2026-12-24T01:05:00.000Z')
+const MANHA_6H = new Date('2026-12-24T09:00:00.000Z')
+const MANHA_8H = new Date('2026-12-24T11:00:00.000Z')
 
 const A = DEMO_IDS.espacoA
 const B = DEMO_IDS.espacoB
@@ -72,6 +74,7 @@ let env: Bindings
 let app: ReturnType<typeof criarApp>
 let agora: Date
 let enviadosGraph: Array<Record<string, unknown>>
+let responderGraph: (corpo: Record<string, unknown>) => Response | Promise<Response>
 let logs: string[]
 const pendentes: Promise<unknown>[] = []
 
@@ -216,6 +219,8 @@ beforeEach(async () => {
   await semearEspacosDemo(banco.db)
   agora = new Date(DIA)
   enviadosGraph = []
+  responderGraph = () =>
+    new Response(JSON.stringify({ messages: [{ id: `wamid.resp-${enviadosGraph.length}` }] }), { status: 200 })
   logs = []
   pendentes.length = 0
   env = {
@@ -242,6 +247,11 @@ beforeEach(async () => {
     executarTransacaoSistemaSemEspaco: (_env, fn) =>
       comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) => fn(comTx(tx))),
     processarTarefaAgora: (_env, alvo, opcoes) => processarTarefaAgoraNoBanco(banco.db, alvo, opcoes),
+    buscarGraph: async (_url, init) => {
+      const corpo = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+      enviadosGraph.push(corpo)
+      return responderGraph(corpo)
+    },
     agendarSegundoPlano: (promessa) => void pendentes.push(promessa),
   })
 })
@@ -282,16 +292,21 @@ describe('COM.7: Sair da lista', () => {
       .where(and(eq(contatosRecebidos.espacoId, A), eq(contatosRecebidos.pessoaId, CARLA)))
     expect(contatos.length).toBeGreaterThanOrEqual(1)
 
-    await rodarEnviosApiPendentes(DIA)
+    // Confirmação sai na hora no segundo plano do próprio webhook, sem rodar a fila à mão.
     expect(enviadosGraph).toEqual([
       expect.objectContaining({
-        destinoE164: `+${CELULAR_CARLA}`,
-        conteudo: {
-          tipo: 'texto',
-          texto: 'Pronto, você não vai mais receber mensagens automáticas da Judô Exemplo.',
+        to: `+${CELULAR_CARLA}`,
+        type: 'text',
+        text: {
+          body: 'Pronto, você não vai mais receber mensagens automáticas da Judô Exemplo.',
         },
       }),
     ])
+    const [msgConfirmacao] = await banco.db
+      .select()
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, A), eq(mensagens.confirmacaoSaida, true)))
+    expect(msgConfirmacao).toMatchObject({ situacao: 'enviada' })
 
     // Privacidade: o texto original nunca aparece em avisos_recebidos, tarefas, eventos ou logs.
     const tudoAvisos = JSON.stringify(await banco.db.select().from(avisosRecebidos))
@@ -454,7 +469,7 @@ describe('COM.7: Sair da lista', () => {
       message: expect.stringContaining(MENSAGEM_PESSOA_SAIU_ASSISTIDO),
     })
 
-    // Rahz não pode usar confirmarSaida.
+    // Rahz não pode usar confirmarSaida e recebe mensagem sem pedir confirmação à Rahz.
     const porRahz = await marcarMensagemEnviada(
       usuario,
       CENARIO_DEMO.membroAmbosAtivoA,
@@ -462,15 +477,20 @@ describe('COM.7: Sair da lista', () => {
       { confirmarSaida: true },
       { agora: () => DIA },
     )
-    expect(porRahz).toMatchObject({ ok: false, status: 409, code: 'REGRA_ENVIO' })
+    expect(porRahz).toMatchObject({
+      ok: false,
+      status: 409,
+      code: 'REGRA_ENVIO',
+      message: 'Esta pessoa pediu para não receber mensagens. Apenas o dono pode confirmar o envio mesmo assim.',
+    })
 
-    // Mesmo com confirmarSaida, o silêncio às 22h continua valendo.
+    // Mesmo com confirmarSaida, o silêncio às 22h05 continua valendo.
     const noSilencio = await marcarMensagemEnviada(
       usuario,
       DONO,
       DEMO_IDS.mensagemPreparadaA1,
       { confirmarSaida: true },
-      { agora: () => NOITE_22H },
+      { agora: () => NOITE_22H05 },
     )
     expect(noSilencio).toMatchObject({
       ok: false,
@@ -498,6 +518,11 @@ describe('COM.7: Sair da lista', () => {
     expect(ehPedidoSaidaWhatsapp('Vou sair mais cedo hoje')).toBe(false)
     expect(ehPedidoSaidaWhatsapp('Não quero parar')).toBe(false)
     expect(ehPedidoSaidaWhatsapp('(sair)')).toBe(false)
+    expect(ehPedidoSaidaWhatsapp('')).toBe(false)
+    // Entradas gigantes com muitos espaços ou pontos são recusadas antes de qualquer regex ou normalize.
+    expect(ehPedidoSaidaWhatsapp(`a${' '.repeat(60_000)}b`)).toBe(false)
+    expect(ehPedidoSaidaWhatsapp(`a${'.'.repeat(60_000)}b`)).toBe(false)
+    expect(ehPedidoSaidaWhatsapp(`${' '.repeat(65)}SAIR`)).toBe(false)
 
     const textoSentinela = 'Vou sair mais cedo hoje com a Ana - texto sentinela 998877'
     // Tenta forjar pedido_saida: true no payload da Meta e mandar texto comum.
@@ -556,7 +581,7 @@ describe('COM.7: Sair da lista', () => {
   })
 
   it('aviso repetido não duplica nem reenvia confirmação; aviso atrasado não desfaz mudança mais nova', async () => {
-    // 1) Primeiro SAIR às 15:00.
+    // 1) Primeiro SAIR às 15:00 (já enviado na hora pelo segundo plano do webhook).
     await enviarWebhookWhatsapp(
       payloadMensagemTexto({
         wamid: 'wamid.com7-rep-1',
@@ -565,7 +590,6 @@ describe('COM.7: Sair da lista', () => {
         body: 'SAIR',
       }),
     )
-    await rodarEnviosApiPendentes(DIA)
     expect(enviadosGraph).toHaveLength(1)
 
     // 2) Mesmo aviso repetido (mesmo wamid): deduplicado pelo webhook.
@@ -588,7 +612,6 @@ describe('COM.7: Sair da lista', () => {
         body: 'SAIR',
       }),
     )
-    await rodarEnviosApiPendentes(maisTarde)
     expect(enviadosGraph).toHaveLength(1)
 
     // 4) Dono religa "avisos" às 15:10.
@@ -614,7 +637,6 @@ describe('COM.7: Sair da lista', () => {
         body: 'SAIR',
       }),
     )
-    await rodarEnviosApiPendentes(agora)
     expect(enviadosGraph).toHaveLength(1)
 
     const [prefAvisos] = await banco.db
@@ -722,7 +744,7 @@ describe('COM.7: Sair da lista', () => {
         body: 'SAIR',
       }),
     )
-    await rodarEnviosApiPendentes(DIA)
+    // Confirmação saiu na hora pelo segundo plano do webhook, apenas 1 vez para as 2 pessoas.
     expect(enviadosGraph).toHaveLength(1)
     for (const pid of [p1, p2]) {
       const prefs = await banco.db
@@ -747,6 +769,7 @@ describe('COM.7: Sair da lista', () => {
     if (!pedida.ok) return
 
     // Pessoa envia SAIR antes de o executor despachar a mensagem já na fila.
+    // A confirmação já sai na hora pelo segundo plano do webhook.
     await enviarWebhookWhatsapp(
       payloadMensagemTexto({
         wamid: 'wamid.com7-na-fila',
@@ -755,8 +778,12 @@ describe('COM.7: Sair da lista', () => {
         body: 'SAIR',
       }),
     )
+    expect(enviadosGraph).toHaveLength(1)
+    expect(enviadosGraph[0]?.text).toEqual({
+      body: 'Pronto, você não vai mais receber mensagens automáticas da Judô Exemplo.',
+    })
 
-    // Executa todas as tarefas de API (a mensagem antiga + a confirmação).
+    // Agora o agendador roda a tarefa da mensagem antiga que já estava na fila.
     await rodarEnviosApiPendentes(DIA)
 
     const [antiga] = await banco.db.select().from(mensagens).where(eq(mensagens.id, pedida.dados.mensagemId))
@@ -773,13 +800,9 @@ describe('COM.7: Sair da lista', () => {
 
     // Só a confirmação saiu para a Meta; a mensagem antiga nunca saiu.
     expect(enviadosGraph).toHaveLength(1)
-    expect(enviadosGraph[0]?.conteudo).toEqual({
-      tipo: 'texto',
-      texto: 'Pronto, você não vai mais receber mensagens automáticas da Judô Exemplo.',
-    })
   })
 
-  it('confirmação sai às 22h e com o limite semanal atingido, mesmo sem aceite, mas exige janela de 24 horas', async () => {
+  it('SAIR às 22h05 pelo webhook completo chama a Meta simulada uma vez na hora, mesmo no silêncio, no limite semanal e sem aceite', async () => {
     // Limite semanal atingido (3 enviadas na mesma semana) e sem aceite de mensagens.
     for (const origemBloco of ['dinheiro', 'retencao', 'reputacao']) {
       await banco.db.insert(mensagens).values({
@@ -795,28 +818,32 @@ describe('COM.7: Sair da lista', () => {
       })
     }
 
-    agora = NOITE_22H
-    await enviarWebhookWhatsapp(
+    agora = NOITE_22H05
+    // Sem rodar fila nem agendador à mão: o próprio segundo plano do webhook envia a confirmação na hora.
+    const resp = await enviarWebhookWhatsapp(
       payloadMensagemTexto({
-        wamid: 'wamid.com7-22h',
+        wamid: 'wamid.com7-22h05',
         from: CELULAR_CARLA,
-        timestamp: NOITE_22H,
+        timestamp: NOITE_22H05,
         body: 'SAIR',
       }),
     )
-    await rodarEnviosApiPendentes(NOITE_22H)
+    expect(resp.status).toBe(200)
 
     expect(enviadosGraph).toHaveLength(1)
-    expect(enviadosGraph[0]?.conteudo).toEqual({
-      tipo: 'texto',
-      texto: 'Pronto, você não vai mais receber mensagens automáticas da Judô Exemplo.',
+    expect(enviadosGraph[0]).toMatchObject({
+      to: `+${CELULAR_CARLA}`,
+      type: 'text',
+      text: {
+        body: 'Pronto, você não vai mais receber mensagens automáticas da Judô Exemplo.',
+      },
     })
 
     // Confirmação com janela fechada (mais de 24h depois): falha com FORA_DA_JANELA.
-    const janelaExpirada = new Date(NOITE_22H.getTime() + 25 * 60 * 60 * 1000)
+    const janelaExpirada = new Date(NOITE_22H05.getTime() + 25 * 60 * 60 * 1000)
     await banco.db
       .update(janelasWhatsapp)
-      .set({ abertaAte: new Date(NOITE_22H.getTime() + 1000) })
+      .set({ abertaAte: new Date(NOITE_22H05.getTime() + 1000) })
       .where(and(eq(janelasWhatsapp.espacoId, A), eq(janelasWhatsapp.telefone, `+${CELULAR_CARLA}`)))
     const recusada = await sistema((tx) =>
       enviarPelaApiNoBanco(
@@ -829,13 +856,116 @@ describe('COM.7: Sair da lista', () => {
     expect(recusada).toMatchObject({ ok: false, status: 409, code: 'FORA_DA_JANELA' })
   })
 
-  it('conexão desligada mantém a saída gravada mesmo quando a confirmação falha', async () => {
-    await banco.db.update(conexoes).set({ situacao: 'inativa' }).where(eq(conexoes.espacoId, A))
-
-    // Chama registrarSaidaPorWhatsappNoBanco + executa a fila com conexão desligada.
+  it('confirmação que sobrou para o cron das 6h respeita o silêncio e só sai às 8h, ainda exigindo janela de 24 horas', async () => {
+    // Simula SAIR às 22h05 cuja confirmação ficou pendente para o agendador (ex.: queda antes do envio imediato).
     await banco.db
       .insert(janelasWhatsapp)
-      .values({ espacoId: A, telefone: `+${CELULAR_CARLA}`, abertaAte: new Date(DIA.getTime() + 3600_000) })
+      .values({
+        espacoId: A,
+        telefone: `+${CELULAR_CARLA}`,
+        abertaAte: new Date(NOITE_22H05.getTime() + 24 * 60 * 60 * 1000),
+      })
+      .onConflictDoUpdate({
+        target: [janelasWhatsapp.espacoId, janelasWhatsapp.telefone],
+        set: { abertaAte: new Date(NOITE_22H05.getTime() + 24 * 60 * 60 * 1000) },
+      })
+
+    const saida = await sistema((tx) =>
+      registrarSaidaPorWhatsappNoBanco({
+        tx,
+        espacoId: A,
+        avisoId: gerarId(),
+        telefone: CELULAR_CARLA,
+        enviadaEm: NOITE_22H05,
+        recebidaEm: NOITE_22H05,
+      }),
+    )
+    expect(saida.confirmacaoEnfileirada).toBe(true)
+
+    const criarExecutoresAgendador = (instante: Date) =>
+      criarExecutoresEnvioApi({
+        abrirEnvio: async () => ({
+          ok: true,
+          enviar: async (dados) => {
+            enviadosGraph.push(dados as unknown as Record<string, unknown>)
+            return { desfecho: 'aceita', resumoExterno: 'd'.repeat(64) }
+          },
+        }),
+        agora: () => instante,
+      })
+
+    // Cron das 6h00 (dentro do silêncio 21h-8h): não envia e reagenda para as 8h00 locais.
+    await executarRodadaAgendadorNoBanco(banco.db, {
+      gatilho: 'hora',
+      agora: MANHA_6H,
+      executores: criarExecutoresAgendador(MANHA_6H),
+      rotinas: [],
+    })
+    expect(enviadosGraph).toEqual([])
+    const [adiada] = await banco.db
+      .select()
+      .from(mensagens)
+      .where(eq(mensagens.id, saida.mensagemConfirmacaoId!))
+    expect(adiada).toMatchObject({
+      situacao: 'na_fila',
+      agendadaPara: MANHA_8H,
+      motivoRegra: 'Horário de silêncio.',
+    })
+
+    // Cron das 8h00 (fim do silêncio, janela ainda aberta): agora envia uma única vez.
+    await executarRodadaAgendadorNoBanco(banco.db, {
+      gatilho: 'hora',
+      agora: MANHA_8H,
+      executores: criarExecutoresAgendador(MANHA_8H),
+      rotinas: [],
+    })
+    expect(enviadosGraph).toHaveLength(1)
+    const [enviada] = await banco.db
+      .select()
+      .from(mensagens)
+      .where(eq(mensagens.id, saida.mensagemConfirmacaoId!))
+    expect(enviada).toMatchObject({ situacao: 'enviada' })
+  })
+
+  it('falha no envio imediato ou conexão desligada mantém a saída gravada', async () => {
+    // 1) Meta recusa no envio imediato disparado pelo webhook completo: saída continua gravada.
+    responderGraph = () => new Response(JSON.stringify({ error: { code: 131026, message: 'Falha simulada' } }), { status: 400 })
+    const resp = await enviarWebhookWhatsapp(
+      payloadMensagemTexto({
+        wamid: 'wamid.com7-falha-imediata',
+        from: CELULAR_CARLA,
+        timestamp: DIA,
+        body: 'SAIR',
+      }),
+    )
+    expect(resp.status).toBe(200)
+    expect(enviadosGraph).toHaveLength(1)
+
+    const [msgFalhou] = await banco.db
+      .select()
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, A), eq(mensagens.confirmacaoSaida, true)))
+    expect(msgFalhou).toMatchObject({ situacao: 'falhou', falhaCodigo: '131026' })
+
+    const prefsCarla = await banco.db
+      .select()
+      .from(preferenciasEnvio)
+      .where(and(eq(preferenciasEnvio.espacoId, A), eq(preferenciasEnvio.pessoaId, CARLA)))
+    expect(prefsCarla).toHaveLength(5)
+    expect(prefsCarla.every((p) => p.recebe === false)).toBe(true)
+
+    // 2) Conexão desligada com outra pessoa: saída gravada e confirmação falha com SEM_CONEXAO.
+    const outraPessoaId = gerarId()
+    await banco.db.insert(pessoas).values({
+      id: outraPessoaId,
+      espacoId: A,
+      nome: 'Pessoa Conexao Desligada',
+      telefone: '+5521955554433',
+    })
+    await banco.db.update(conexoes).set({ situacao: 'inativa' }).where(eq(conexoes.espacoId, A))
+    await banco.db
+      .insert(janelasWhatsapp)
+      .values({ espacoId: A, telefone: '+5521955554433', abertaAte: new Date(DIA.getTime() + 3600_000) })
       .onConflictDoUpdate({
         target: [janelasWhatsapp.espacoId, janelasWhatsapp.telefone],
         set: { abertaAte: new Date(DIA.getTime() + 3600_000) },
@@ -846,29 +976,27 @@ describe('COM.7: Sair da lista', () => {
         tx,
         espacoId: A,
         avisoId: gerarId(),
-        telefone: CELULAR_CARLA,
+        telefone: '5521955554433',
         enviadaEm: DIA,
         recebidaEm: DIA,
       }),
     )
-    expect(res.pessoasAtualizadas).toContain(CARLA)
+    expect(res.pessoasAtualizadas).toEqual([outraPessoaId])
     expect(res.confirmacaoEnfileirada).toBe(true)
 
     await rodarEnviosApiPendentes(DIA)
-    expect(enviadosGraph).toEqual([])
-
-    const [msgConf] = await banco.db
+    const [msgSemConexao] = await banco.db
       .select()
       .from(mensagens)
       .where(eq(mensagens.id, res.mensagemConfirmacaoId!))
-    expect(msgConf).toMatchObject({ situacao: 'falhou', falhaCodigo: 'SEM_CONEXAO' })
+    expect(msgSemConexao).toMatchObject({ situacao: 'falhou', falhaCodigo: 'SEM_CONEXAO' })
 
-    const prefs = await banco.db
+    const prefsOutra = await banco.db
       .select()
       .from(preferenciasEnvio)
-      .where(and(eq(preferenciasEnvio.espacoId, A), eq(preferenciasEnvio.pessoaId, CARLA)))
-    expect(prefs).toHaveLength(5)
-    expect(prefs.every((p) => p.recebe === false)).toBe(true)
+      .where(and(eq(preferenciasEnvio.espacoId, A), eq(preferenciasEnvio.pessoaId, outraPessoaId)))
+    expect(prefsOutra).toHaveLength(5)
+    expect(prefsOutra.every((p) => p.recebe === false)).toBe(true)
   })
 
   it('número sem cadastro segue fluxo normal sem gravar preferências nem quebrar', async () => {
@@ -989,13 +1117,22 @@ describe('COM.7: Sair da lista', () => {
     expect(totalBDepois).toBe(totalBAntes)
   })
 
-  it('executarRodadaAgendadorNoBanco processa a confirmação de saída enfileirada pelo webhook', async () => {
-    await enviarWebhookWhatsapp(
-      payloadMensagemTexto({
-        wamid: 'wamid.com7-rodada',
-        from: CELULAR_CARLA,
-        timestamp: DIA,
-        body: 'SAIR',
+  it('executarRodadaAgendadorNoBanco processa a confirmação de saída quando ela sobra para o cron fora do silêncio', async () => {
+    await banco.db
+      .insert(janelasWhatsapp)
+      .values({ espacoId: A, telefone: `+${CELULAR_CARLA}`, abertaAte: new Date(DIA.getTime() + 3600_000) })
+      .onConflictDoUpdate({
+        target: [janelasWhatsapp.espacoId, janelasWhatsapp.telefone],
+        set: { abertaAte: new Date(DIA.getTime() + 3600_000) },
+      })
+    await sistema((tx) =>
+      registrarSaidaPorWhatsappNoBanco({
+        tx,
+        espacoId: A,
+        avisoId: gerarId(),
+        telefone: CELULAR_CARLA,
+        enviadaEm: DIA,
+        recebidaEm: DIA,
       }),
     )
     const executores = criarExecutoresEnvioApi({

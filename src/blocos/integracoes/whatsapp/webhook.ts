@@ -64,14 +64,18 @@ const esquemaMensagemSeparada = esquemaMensagem.extend({
 })
 
 const PALAVRAS_PEDIDO_SAIDA = new Set(['sair', 'parar'])
+// Qualquer mensagem acima desse tamanho não pode ser apenas SAIR ou PARAR: recusa antes de regex/normalize (O(1)).
+const LIMITE_CARACTERES_PEDIDO_SAIDA = 64
 
 // Reconhece apenas mensagem de texto cujo conteúdo inteiro seja SAIR ou PARAR,
 // sem diferenciar maiúsculas, acentos, espaços nas pontas e pontuação no fim.
 export function ehPedidoSaidaWhatsapp(valor: unknown): boolean {
-  if (typeof valor !== 'string') return false
+  if (typeof valor !== 'string' || valor.length === 0 || valor.length > LIMITE_CARACTERES_PEDIDO_SAIDA) {
+    return false
+  }
   const limpo = valor
-    .replace(/^[\s\u200B-\u200F\uFEFF]+|[\s\u200B-\u200F\uFEFF]+$/g, '')
-    .replace(/[\s\p{P}]+$/u, '')
+    .replace(/^[\s\u200B-\u200F\uFEFF]+/u, '')
+    .replace(/[\s\u200B-\u200F\uFEFF\p{P}]+$/u, '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
@@ -290,6 +294,7 @@ export interface MensagemRecebidaWhatsapp {
   tx: TransacaoNodePg
   espacoId: string
   avisoId?: string
+  tarefaId?: string
   telefone: string
   // Nulo quando o aviso da Meta veio sem timestamp ou com valor fora de faixa.
   enviadaEm: Date | null
@@ -385,7 +390,7 @@ function interpretarTimestampMeta(timestamp: string | undefined): Date | null {
 
 // Acompanha a mensagem de teste e repassa mensagens, ecos e situações aos ouvintes.
 async function processarAvisoWhatsapp(
-  { tx, espacoId, aviso }: ContextoProcessamentoWebhook,
+  { tx, espacoId, aviso, tarefa }: ContextoProcessamentoWebhook,
   ouvintes: OuvintesAvisoWhatsapp,
 ): Promise<void> {
   const corpo = esquemaCorpoSeparado.safeParse(aviso.corpo)
@@ -431,6 +436,7 @@ async function processarAvisoWhatsapp(
       tx,
       espacoId,
       avisoId: aviso.id,
+      tarefaId: tarefa.id,
       telefone: mensagem.data.from,
       enviadaEm: interpretarTimestampMeta(mensagem.data.timestamp),
       recebidaEm: aviso.recebidoEm,

@@ -17,10 +17,13 @@ import {
 } from '../blocos/atendimento/index.ts'
 import {
   abrirJanelaWhatsapp,
+  criarExecutoresEnvioApi,
   registrarSaidaPorWhatsappNoBanco,
   registrarSituacaoEnvioApi,
+  type AbrirEnvioWhatsapp,
 } from '../blocos/comunicacao/index.ts'
 import {
+  abrirEnvioWhatsappNoBanco,
   criarOrigemWebhookPagamentoFalso,
   criarOrigemWebhookWhatsapp,
   NOME_ORIGEM_WEBHOOK_PAGAMENTO_FALSO,
@@ -121,6 +124,7 @@ export interface DependenciasRotasWebhooks {
   executarTransacaoSistema?: ExecutorTransacaoSistemaWebhook
   executarTransacaoSistemaSemEspaco?: ExecutorTransacaoSistemaSemEspacoWebhook
   processarTarefaAgora: ProcessadorTarefaWebhookAgora
+  abrirEnvioWhatsapp?: (env: Bindings | undefined) => AbrirEnvioWhatsapp
   agora?: () => Date
   agendarSegundoPlano?: (promessa: Promise<unknown>) => void
 }
@@ -169,29 +173,45 @@ export function criarOrigemWebhookTeste(
   }
 }
 
-export const ORIGENS_WEBHOOK_PADRAO: ReadonlyMap<string, DefinicaoOrigemWebhook> = new Map([
-  ['teste', criarOrigemWebhookTeste()],
-  [NOME_ORIGEM_WEBHOOK_PAGAMENTO_FALSO, criarOrigemWebhookPagamentoFalso()],
-  [
-    NOME_ORIGEM_WEBHOOK_WHATSAPP,
-    criarOrigemWebhookWhatsapp({
-      aoReceberMensagem: async (dados) => {
-        if (dados.enviadaEm !== null) {
-          await abrirJanelaWhatsapp({ ...dados, enviadaEm: dados.enviadaEm })
-        }
-        const resultado = await registrarMensagemRecebidaWhatsapp(dados)
-        if (dados.pedidoSaida === true) {
-          await registrarSaidaPorWhatsappNoBanco(dados)
-        }
-        return { reterPerfilNoAviso: resultado?.interessadoPendente === true }
-      },
-      aoReceberEco: async (dados) => {
-        await registrarEcoRespostaWhatsapp(dados)
-      },
-      aoMudarSituacao: registrarSituacaoEnvioApi,
-    }),
-  ],
-])
+export function criarOrigensWebhookPadrao(opcoes?: {
+  aoEnfileirarConfirmacaoSaida?: (
+    tarefaWebhookId: string,
+    alvo: { id: string; espacoId: string },
+  ) => void
+}): ReadonlyMap<string, DefinicaoOrigemWebhook> {
+  return new Map([
+    ['teste', criarOrigemWebhookTeste()],
+    [NOME_ORIGEM_WEBHOOK_PAGAMENTO_FALSO, criarOrigemWebhookPagamentoFalso()],
+    [
+      NOME_ORIGEM_WEBHOOK_WHATSAPP,
+      criarOrigemWebhookWhatsapp({
+        aoReceberMensagem: async (dados) => {
+          if (dados.enviadaEm !== null) {
+            await abrirJanelaWhatsapp({ ...dados, enviadaEm: dados.enviadaEm })
+          }
+          const resultado = await registrarMensagemRecebidaWhatsapp(dados)
+          if (dados.pedidoSaida === true) {
+            const saida = await registrarSaidaPorWhatsappNoBanco(dados)
+            if (saida.tarefaConfirmacaoId && dados.tarefaId) {
+              opcoes?.aoEnfileirarConfirmacaoSaida?.(dados.tarefaId, {
+                id: saida.tarefaConfirmacaoId,
+                espacoId: dados.espacoId,
+              })
+            }
+          }
+          return { reterPerfilNoAviso: resultado?.interessadoPendente === true }
+        },
+        aoReceberEco: async (dados) => {
+          await registrarEcoRespostaWhatsapp(dados)
+        },
+        aoMudarSituacao: registrarSituacaoEnvioApi,
+      }),
+    ],
+  ])
+}
+
+export const ORIGENS_WEBHOOK_PADRAO: ReadonlyMap<string, DefinicaoOrigemWebhook> =
+  criarOrigensWebhookPadrao()
 
 export function criarExecutoresWebhooks(
   origens: ReadonlyMap<string, DefinicaoOrigemWebhook> = ORIGENS_WEBHOOK_PADRAO,
@@ -393,10 +413,21 @@ async function gravarAvisosDoEspaco(
 }
 
 export function criarRotasWebhooks(dependencias: DependenciasRotasWebhooks) {
-  const origens = dependencias.origens ?? ORIGENS_WEBHOOK_PADRAO
+  const confirmacoesPorTarefa = new Map<string, { id: string; espacoId: string }>()
+  const origens =
+    dependencias.origens ??
+    criarOrigensWebhookPadrao({
+      aoEnfileirarConfirmacaoSaida: (tarefaWebhookId, alvo) => {
+        confirmacoesPorTarefa.set(tarefaWebhookId, alvo)
+      },
+    })
   const executores = criarExecutoresWebhooks(origens)
   const executarTransacaoSistema = dependencias.executarTransacaoSistema ?? comTransacaoSistema
   const executarSemEspaco = dependencias.executarTransacaoSistemaSemEspaco ?? comTransacaoSistemaSemEspaco
+  const abrirEnvioWhatsapp =
+    dependencias.abrirEnvioWhatsapp ??
+    ((env) => (tx, espacoId) =>
+      abrirEnvioWhatsappNoBanco(tx, espacoId, { chaveCifra: env?.CONEXOES_CHAVE_CIFRA }))
   const agora = dependencias.agora ?? (() => new Date())
   const rotas = new Hono<{ Bindings: Bindings }>()
 
@@ -459,9 +490,36 @@ export function criarRotasWebhooks(dependencias: DependenciasRotasWebhooks) {
     if (criadas.length > 0) {
       const processarEmOrdem = async () => {
         for (const alvo of criadas.slice(0, LIMITE_PROCESSAMENTO_IMEDIATO)) {
-          await dependencias
-            .processarTarefaAgora(c.env, alvo, { agora: momento, executores })
-            .catch((erro) => registrarLogWebhook(origem, extrairCodigoErroBanco(erro)))
+          try {
+            const resultado = await dependencias
+              .processarTarefaAgora(c.env, alvo, { agora: momento, executores })
+              .catch((erro) => {
+                registrarLogWebhook(origem, extrairCodigoErroBanco(erro))
+                return null
+              })
+            const confirmacao = confirmacoesPorTarefa.get(alvo.id)
+            const webhookConcluido =
+              resultado !== null &&
+              typeof resultado === 'object' &&
+              'situacao' in resultado &&
+              (resultado as { situacao?: unknown }).situacao === 'feita'
+            if (confirmacao && webhookConcluido) {
+              // Tentativa imediata da confirmação do SAIR logo após o commit do webhook (dispensa silêncio só aqui).
+              const executoresConfirmacao = criarExecutoresEnvioApi({
+                abrirEnvio: abrirEnvioWhatsapp(c.env),
+                agora,
+                dispensarSilencioConfirmacao: true,
+              })
+              await dependencias
+                .processarTarefaAgora(c.env, confirmacao, {
+                  agora: agora(),
+                  executores: executoresConfirmacao,
+                })
+                .catch((erro) => registrarLogWebhook(origem, extrairCodigoErroBanco(erro)))
+            }
+          } finally {
+            confirmacoesPorTarefa.delete(alvo.id)
+          }
         }
       }
       agendarEmWaitUntil(c, processarEmOrdem(), dependencias.agendarSegundoPlano)

@@ -795,7 +795,11 @@ export default function TelaMensagensEnviar({
                           Confirmo que quero enviar esta mensagem mesmo assim.
                         </span>
                       </label>
-                    ) : null}
+                    ) : (
+                      <p className="text-xs text-muted-foreground wrap-anywhere">
+                        Apenas o dono pode confirmar o envio mesmo assim.
+                      </p>
+                    )}
                   </div>
                 ) : null}
 

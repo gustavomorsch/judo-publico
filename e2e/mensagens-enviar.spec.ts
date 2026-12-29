@@ -128,7 +128,6 @@ async function subirServidorEnvioAssistidoE2e(agora = new Date('2026-12-23T15:00
   const baseUrl = `http://127.0.0.1:${endereco.port}`
 
   return {
-    banco,
     baseUrl,
     codigosEnviados,
     aguardarEmails: () => Promise.allSettled(tarefas),

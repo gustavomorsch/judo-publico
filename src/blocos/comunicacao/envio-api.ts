@@ -141,6 +141,8 @@ export async function enviarPelaApiNoBanco(
     ...opcoes,
     canal: 'api',
     confirmacaoSaida: ehConfirmacaoSaida,
+    // No pedido do webhook, a tarefa nasce pronta para a tentativa imediata; se sobrar para o agendador, o silêncio vale lá.
+    dispensarSilencioConfirmacao: ehConfirmacaoSaida,
   })
   if (regra.decisao === 'bloqueado') return { ok: false, status: 409, code: 'REGRA_ENVIO', message: regra.motivo }
 
@@ -226,7 +228,12 @@ const esquemaDadosTarefa = z.object({ mensagemId: z.uuid() })
  * transação. Se não dá para saber se a mensagem saiu (tempo esgotado, erro interno da Meta ou queda do servidor no
  * meio), ela fica como sem_confirmacao e ninguém reenvia sozinho: um aviso da Meta ainda pode confirmá-la.
  */
-export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp; agora?: () => Date }): Readonly<Record<string, ExecutorTarefa>> {
+export function criarExecutoresEnvioApi(opcoes: {
+  abrirEnvio: AbrirEnvioWhatsapp
+  agora?: () => Date
+  // Somente na tentativa imediata pós-webhook: no agendador fica falso e a confirmação respeita o silêncio.
+  dispensarSilencioConfirmacao?: boolean
+}): Readonly<Record<string, ExecutorTarefa>> {
   return {
     [TIPO_TAREFA_ENVIAR_API]: async ({ tx, tarefa, agora: instante }) => {
       const dados = esquemaDadosTarefa.safeParse(tarefa.dados)
@@ -272,7 +279,8 @@ export function criarExecutoresEnvioApi(opcoes: { abrirEnvio: AbrirEnvioWhatsapp
       // A aprovação e a exceção de confirmação de saída só foram persistidas pelo servidor.
       const regra = await podeEnviar(tx, { espacoId, papel: mensagem.urgenteAprovada ? 'dono' : undefined },
         mensagem.pessoaId, mensagem.modeloChave, { agora, canal: 'api', urgente: mensagem.urgenteAprovada,
-          aprovadoPeloDono: mensagem.urgenteAprovada, confirmacaoSaida: mensagem.confirmacaoSaida })
+          aprovadoPeloDono: mensagem.urgenteAprovada, confirmacaoSaida: mensagem.confirmacaoSaida,
+          dispensarSilencioConfirmacao: opcoes.dispensarSilencioConfirmacao === true })
       if (regra.decisao === 'agendar') {
         await tx.update(mensagens).set({ agendadaPara: new Date(regra.para), motivoRegra: regra.motivo }).where(naFila)
         await enfileirarTarefaNoBanco(tx, espacoId, { tipo: TIPO_TAREFA_ENVIAR_API,
