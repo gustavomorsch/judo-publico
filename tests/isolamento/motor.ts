@@ -18,7 +18,7 @@ import type { BancoTeste } from '../banco/preparar'
 
 const IDENTIFICADOR_SQL = /^[a-z_][a-z0-9_]*$/
 // Tabelas cuja política RLS de SELECT é restrita a dono e rahz (equipe deve receber 0 linhas).
-const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'contatos_recebidos', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'avaliacoes', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'janelas_whatsapp', 'leituras_saude', 'listas_elegibilidade', 'listas_elegibilidade_itens', 'mensagens', 'metas', 'modelos_mensagem', 'ofertas', 'oportunidades', 'pausas', 'pedidos_avaliacao', 'pedidos_titular', 'precos_oferta', 'preferencias_envio', 'recebimentos', 'regras_periodo', 'respostas_saida', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes'])
+const TABELAS_LEITURA_RESTRITA_DONO = new Set(['conexoes', 'contas_pagar', 'contatos_recebidos', 'pagamentos', 'categorias', 'lancamentos', 'acessos_suporte', 'acordos', 'alocacoes', 'assinaturas', 'avaliacoes', 'cobranca_itens', 'cobrancas', 'contratos_equipe', 'descontos', 'importacoes', 'janelas_whatsapp', 'leituras_saude', 'listas_elegibilidade', 'listas_elegibilidade_itens', 'mensagens', 'metas', 'modelos_mensagem', 'ofertas', 'oportunidades', 'pausas', 'pedidos_avaliacao', 'pedidos_titular', 'precos_oferta', 'preferencias_envio', 'recebimentos', 'regras_periodo', 'respostas_saida', 'riscos', 'riscos_financeiros', 'receitas', 'execucoes', 'toques_acao'])
 
 export interface TabelaIsolada {
   tabela: string

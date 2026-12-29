@@ -1,17 +1,19 @@
-import { metas } from '../../src/blocos/gestao/index.ts'
+import { metas, toquesAcao } from '../../src/blocos/gestao/index.ts'
 import { obterDiaIsoNoFuso, somarDiasIso, subtrairDiasIso } from '../../src/lib/dinheiro.ts'
 import { DEMO_IDS, type SeedBloco } from './tipos.ts'
 
-// Metas de demonstração nos dois espaços (GES.4):
-// No espaço A: 1 meta abaixo do ritmo (pessoas.clientes_ativos, sentido subir)
-// e 1 meta no ritmo (dinheiro.em_atraso, sentido descer).
-// No espaço B: 1 meta ativa para validação do isolamento entre espaços.
+// Metas e toques de ação de demonstração nos dois espaços (GES.4 e GES.5):
+// No espaço A: meta abaixo do ritmo (pessoas.clientes_ativos), meta no ritmo (dinheiro.em_atraso),
+// meta de atendimento (atendimento.respostas_em_24h) e dois toques de ação do dono.
+// No espaço B: meta ativa e toque de ação para validação do isolamento entre espaços.
 export const seedGestao: SeedBloco = {
   nome: 'gestao',
   async semear(tx, { agora }) {
     const hoje = obterDiaIsoNoFuso(agora, 'America/Sao_Paulo')
     const inicio = subtrairDiasIso(hoje, 30)
     const fim = somarDiasIso(hoje, 90)
+    const toqueHa2Dias = new Date(agora.getTime() - 2 * 24 * 60 * 60 * 1000)
+    const toqueOntem = new Date(agora.getTime() - 24 * 60 * 60 * 1000)
 
     await tx
       .insert(metas)
@@ -39,6 +41,17 @@ export const seedGestao: SeedBloco = {
           criadoPor: DEMO_IDS.donoA,
         },
         {
+          id: DEMO_IDS.metaRespostas24hA,
+          espacoId: DEMO_IDS.espacoA,
+          indicadorId: 'atendimento.respostas_em_24h',
+          inicio,
+          fim,
+          valorInicial: 75,
+          valorAlvo: 90,
+          ativa: true,
+          criadoPor: DEMO_IDS.donoA,
+        },
+        {
           id: DEMO_IDS.metaB,
           espacoId: DEMO_IDS.espacoB,
           indicadorId: 'pessoas.clientes_ativos',
@@ -48,6 +61,33 @@ export const seedGestao: SeedBloco = {
           valorAlvo: 10,
           ativa: true,
           criadoPor: DEMO_IDS.donoB,
+        },
+      ])
+      .onConflictDoNothing()
+
+    await tx
+      .insert(toquesAcao)
+      .values([
+        {
+          id: DEMO_IDS.toqueAcaoAtrasoA,
+          espacoId: DEMO_IDS.espacoA,
+          indicadorId: 'dinheiro.em_atraso',
+          membroId: DEMO_IDS.donoA,
+          tocadoEm: toqueHa2Dias,
+        },
+        {
+          id: DEMO_IDS.toqueAcaoFrequenciaA,
+          espacoId: DEMO_IDS.espacoA,
+          indicadorId: 'presenca.frequencia_media',
+          membroId: DEMO_IDS.donoA,
+          tocadoEm: toqueOntem,
+        },
+        {
+          id: DEMO_IDS.toqueAcaoAtrasoB,
+          espacoId: DEMO_IDS.espacoB,
+          indicadorId: 'dinheiro.em_atraso',
+          membroId: DEMO_IDS.donoB,
+          tocadoEm: toqueOntem,
         },
       ])
       .onConflictDoNothing()

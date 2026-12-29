@@ -144,6 +144,7 @@ describe('isolamento e privilégios mínimos de app_sistema (FUN.8)', () => {
       'segmentos',
       'termo_versoes',
       'termos',
+      'toques_acao',
       'vinculos',
     ])
     for (const linha of permissoesOutrasPublic.rows) {

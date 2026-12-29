@@ -73,6 +73,7 @@ const TABELAS_SEMEADAS = [
   'public.excecoes_local',
   'public.feriados_ignorados',
   'public.metas',
+  'public.toques_acao',
   'public.pedidos_avaliacao',
   'public.avaliacoes',
   'public.eventos_espaco',

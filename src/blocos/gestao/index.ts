@@ -1,4 +1,11 @@
-export { metas, type Meta, type NovaMeta } from './esquema.ts'
+export {
+  metas,
+  toquesAcao,
+  type Meta,
+  type NovaMeta,
+  type NovoToqueAcao,
+  type ToqueAcao,
+} from './esquema.ts'
 export { INDICADORES_GESTAO } from './indicadores.ts'
 export {
   atualizarMeta,
@@ -15,6 +22,15 @@ export {
 } from './metas.ts'
 export { obterPainelClientes } from './painel-clientes.ts'
 export {
+  LIMITE_LISTA_TOQUES_DEMO,
+  listarToquesAcaoDemo,
+  obterCartoesIndicadores,
+  registrarToqueAcao,
+  type OpcoesObterCartoesIndicadores,
+  type OpcoesRegistrarToqueAcao,
+} from './cartoes-indicador.ts'
+export {
+  criarRotasDemoPainel,
   criarRotasGestao,
   criarRotasMetas,
   criarRotasPainel,
@@ -31,10 +47,14 @@ export {
 } from './servico.ts'
 export {
   esquemaAtualizarMeta,
+  esquemaConsultaCartoesIndicadorQuery,
   esquemaConsultaIndicadoresQuery,
   esquemaCriarMeta,
   esquemaParametroIdMeta,
+  esquemaRegistrarToqueAcao,
   type DadosAtualizarMeta,
+  type DadosConsultaCartoesIndicadorQuery,
   type DadosConsultaIndicadoresQuery,
   type DadosCriarMeta,
+  type DadosRegistrarToqueAcao,
 } from './validacao.ts'

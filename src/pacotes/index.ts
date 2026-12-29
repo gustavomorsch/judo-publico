@@ -6,6 +6,7 @@ import {
   TIPOS_ORGANIZACAO,
   TIPOS_RELACAO,
   type CampoExtraDefinicao,
+  type CartaoIndicadorPacote,
   type ConfiguracaoRetencaoPacote,
   type MotivoDesconto,
   type MotivoSaidaVinculo,
@@ -93,4 +94,11 @@ export function obterConfiguracaoRetencaoPacote(
   pacote?: Pick<Pacote, 'configuracao'>,
 ): ConfiguracaoRetencaoPacote | undefined {
   return pacote?.configuracao.retencao
+}
+
+export function obterCartoesIndicadorPacote(
+  pacote?: Pick<Pacote, 'cartoesIndicador'>,
+): readonly CartaoIndicadorPacote[] {
+  const cartoes = pacote?.cartoesIndicador
+  return cartoes && cartoes.length > 0 ? cartoes : []
 }

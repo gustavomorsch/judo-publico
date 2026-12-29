@@ -22,6 +22,7 @@ import {
 } from '@/lib/painel-clientes'
 import { ROTULOS_MOTIVO_SAIDA } from '@/lib/vinculos'
 import type { MotivoSaidaVinculo } from '@/pacotes/tipos'
+import { SecaoCartoesIndicador } from './cartoes-indicador'
 import type { EspacoUsuario } from './espacos-api'
 import { useTermos } from './use-termos'
 
@@ -266,6 +267,7 @@ export default function TelaPainelClientes({ espaco }: { espaco: EspacoUsuario }
             </Link>
           </CardContent>
         </Card>
+        <SecaoCartoesIndicador espaco={espaco} painel="clientes" />
       </div>
     )
   }
@@ -395,6 +397,8 @@ export default function TelaPainelClientes({ espaco }: { espaco: EspacoUsuario }
       </section>
 
       {selecao && lista ? <ListaPessoas key={JSON.stringify(selecao)} {...lista} aoFechar={fechar} /> : null}
+
+      <SecaoCartoesIndicador espaco={espaco} painel="clientes" />
 
       {dados.metas.length > 0 ? (
         <section aria-labelledby="titulo-metas-painel-clientes" className="flex min-w-0 flex-col gap-3">

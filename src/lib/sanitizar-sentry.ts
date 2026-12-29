@@ -239,6 +239,8 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'hoje',
   'indicadores',
   'painel',
+  'cartoes',
+  'toques',
   'financeiro',
   'metas',
   'entrar',

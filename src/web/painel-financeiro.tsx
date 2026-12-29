@@ -19,6 +19,7 @@ import {
   type RespostaPainelFinanceiroDto,
   type SituacaoCaixaPainel,
 } from '@/lib/painel-financeiro'
+import { SecaoCartoesIndicador } from './cartoes-indicador'
 import type { EspacoUsuario } from './espacos-api'
 import { useTermos } from './use-termos'
 
@@ -147,6 +148,7 @@ export default function TelaPainelFinanceiro({ espaco }: { espaco: EspacoUsuario
 
   const dados = consulta.data
   const { atual, anterior, periodo, mesAnterior, despesasPorCategoria } = dados
+  const ehMesAtual = periodo === dados.hoje.slice(0, 7)
   const situacaoAtual = classificarSituacaoCaixa(atual.resultadoCentavos)
   const situacaoFechamento = classificarSituacaoCaixa(atual.previstoFimMes.fechamentoPrevistoCentavos)
   const vazio = painelFinanceiroEstaVazio(dados)
@@ -224,6 +226,8 @@ export default function TelaPainelFinanceiro({ espaco }: { espaco: EspacoUsuario
           </div>
         </div>
       </header>
+
+      {ehMesAtual ? <SecaoCartoesIndicador espaco={espaco} painel="financeiro" /> : null}
 
       {vazio ? (
         <Card className="min-w-0">

@@ -45,7 +45,7 @@ import {
 import { receitaTeste } from '../receitas/teste.ts'
 import { criarRotasComunicacao, criarRotasDemoEnvioApi, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
-import { criarRotasGestao, criarRotasMetas, criarRotasPainel } from '../blocos/gestao/index.ts'
+import { criarRotasDemoPainel, criarRotasGestao, criarRotasMetas, criarRotasPainel } from '../blocos/gestao/index.ts'
 import {
   abrirEnvioWhatsappNoBanco,
   criarRotasConexoesRahz,
@@ -434,6 +434,14 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   }))
 
   app.use('/api/demo/eventos', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
+    if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
+      c.header('Cache-Control', 'no-store')
+      return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
+    }
+    return next()
+  }))
+
+  app.use('/api/demo/painel/*', declararMiddleware<{ Bindings: Bindings; Variables: VariaveisApp }>(async (c, next) => {
     if (!ehAmbienteDesenvolvimentoOuTeste(c.env?.AMBIENTE)) {
       c.header('Cache-Control', 'no-store')
       return c.json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } }, 404)
@@ -2378,10 +2386,15 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   app.route(
     '/api/painel',
     criarRotasPainel({
+      executarTransacao,
       executarTransacaoLeitura,
       indicadores: dependencias.indicadores ?? INDICADORES_PRODUCAO,
       agora,
     }),
+  )
+  app.route(
+    '/api/demo/painel',
+    criarRotasDemoPainel({ executarTransacaoLeitura }),
   )
   app.route(
     '/api/metas',

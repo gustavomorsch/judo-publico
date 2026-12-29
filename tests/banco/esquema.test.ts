@@ -9,8 +9,14 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0168_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0170_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
+  expect(atual.tables['public.toques_acao']).toBeDefined()
+  expect(atual.tables['public.toques_acao']?.uniqueConstraints.toques_acao_espaco_id_id_unique).toBeDefined()
+  expect(atual.tables['public.toques_acao']?.foreignKeys.toques_acao_espaco_id_espacos_id_fk).toBeDefined()
+  expect(atual.tables['public.toques_acao']?.foreignKeys.toques_acao_espaco_membro_fk).toBeDefined()
+  expect(atual.tables['public.toques_acao']?.indexes.toques_acao_espaco_tocado_idx).toBeDefined()
+  expect(atual.tables['public.toques_acao']?.checkConstraints.toques_acao_indicador_id_valido).toBeDefined()
   expect(atual.tables['public.preferencias_envio']).toBeDefined()
   expect(atual.tables['public.preferencias_envio']?.uniqueConstraints.preferencias_envio_espaco_id_id_unique).toBeDefined()
   expect(atual.tables['public.preferencias_envio']?.uniqueConstraints.preferencias_envio_espaco_pessoa_tipo_unique).toBeDefined()
@@ -434,4 +440,18 @@ it('mantém 0165/0166 do ATD.4 estritamente posteriores à 0164 no relógio usad
   expect(m166?.tag).toBe('0166_rls_pendentes_atd4')
   expect(m165!.when).toBeGreaterThan(m164!.when)
   expect(m166!.when).toBeGreaterThan(m165!.when)
+})
+
+it('mantém 0169/0170 do GES.5 estritamente posteriores à 0168 no relógio usado pelo migrador', () => {
+  const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
+    entries: Array<{ idx: number; when: number; tag: string }>
+  }
+  const m168 = journal.entries.find((entrada) => entrada.idx === 168)
+  const m169 = journal.entries.find((entrada) => entrada.idx === 169)
+  const m170 = journal.entries.find((entrada) => entrada.idx === 170)
+  expect(m168?.tag).toBe('0168_publico_pagina_responsavel_com10')
+  expect(m169?.tag).toBe('0169_toques_acao_ges5')
+  expect(m170?.tag).toBe('0170_rls_toques_acao_ges5')
+  expect(m169!.when).toBeGreaterThan(m168!.when)
+  expect(m170!.when).toBeGreaterThan(m169!.when)
 })

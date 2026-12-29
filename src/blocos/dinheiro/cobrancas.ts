@@ -12,6 +12,7 @@ import {
   obterDiaIsoNoFuso,
   obterMesIso,
   resolverSugestaoOfertaAvulsa,
+  somarDiasIso,
   type ClienteResumoCobrancaDto,
   type CobrancaDetalhadaDto,
   type CobrancaItemDto,
@@ -2178,6 +2179,299 @@ export interface ReferenciasEmAtrasoBanco {
 export interface ContagemPagosAteVencimentoBanco {
   total: number
   pagasNoPrazo: number
+}
+
+export type MotivoIndisponivelEmAtrasoHistorico =
+  | 'cancelamento_sem_data'
+  | 'acordo_posterior'
+  | 'valor_alterado_posterior'
+  | 'pendencia_ou_devolucao'
+
+export interface EmAtrasoHistoricoNoDiaBanco {
+  dataReferencia: string
+  confiavel: boolean
+  totalEmAtrasoCentavos: number | null
+  motivoIndisponivel: MotivoIndisponivelEmAtrasoHistorico | null
+}
+
+// Reconstitui o total em atraso no fim de um dia passado (GES.5):
+// cobranças já vencidas naquele dia (vencimento no corte < dataReferencia), menos recebimentos ativos
+// (desfeito_em IS NULL) até o fim daquele dia no fuso do espaço.
+// Acordos posteriores ao corte (nova_data, desconto e parcelamento) são reconstruídos pelo primeiro acordo
+// de cada tipo em acordos.detalhes. Cancelamentos, saldo dispensado, devolução e pendência do provedor com
+// atualizado_em anterior ao corte não invalidam o mês nem os meses seguintes; apenas alterações posteriores
+// sem reconstrução confiável retornam confiavel: false ("sem histórico").
+export async function obterEmAtrasoNoFimDoDiaNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  opcoes: { dataReferencia: string; fuso: string },
+): Promise<EmAtrasoHistoricoNoDiaBanco> {
+  const { dataReferencia, fuso } = opcoes
+  const diaSeguinte = somarDiasIso(dataReferencia, 1)
+
+  const resultado = await tx.execute<{
+    tem_cancelamento_sem_data: boolean
+    tem_acordo_posterior: boolean
+    tem_valor_alterado_posterior: boolean
+    tem_pendencia_ou_devolucao: boolean
+    total_em_atraso: string
+  }>(sql`
+    with corte as (
+      select (${diaSeguinte}::timestamp at time zone ${fuso}) as limite_ts
+    ),
+    primeiro_nova_data_pos as (
+      select distinct on (a.cobranca_id)
+        a.cobranca_id,
+        case
+          when (a.detalhes ->> 'vencimentoOriginal') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          then (a.detalhes ->> 'vencimentoOriginal')::date
+          else null
+        end as vencimento_original,
+        not coalesce((a.detalhes ->> 'vencimentoOriginal') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', false) as detalhe_invalido
+      from public.acordos a
+      cross join corte
+      where a.espaco_id = ${espacoId}::uuid
+        and a.tipo = 'nova_data'
+        and a.criado_em >= corte.limite_ts
+      order by a.cobranca_id, a.criado_em asc, a.id asc
+    ),
+    primeiro_desconto_pos as (
+      select distinct on (a.cobranca_id)
+        a.cobranca_id,
+        case
+          when (a.detalhes ->> 'valorTotalAnteriorCentavos') ~ '^[0-9]+$'
+          then (a.detalhes ->> 'valorTotalAnteriorCentavos')::bigint
+          else null
+        end as valor_total_anterior_centavos,
+        not coalesce((a.detalhes ->> 'valorTotalAnteriorCentavos') ~ '^[0-9]+$', false) as detalhe_invalido
+      from public.acordos a
+      cross join corte
+      where a.espaco_id = ${espacoId}::uuid
+        and a.tipo = 'desconto'
+        and a.criado_em >= corte.limite_ts
+      order by a.cobranca_id, a.criado_em asc, a.id asc
+    ),
+    itens_desconto_pos as (
+      select distinct (a.detalhes ->> 'itemAjusteId')::uuid as item_id
+      from public.acordos a
+      cross join corte
+      where a.espaco_id = ${espacoId}::uuid
+        and a.tipo = 'desconto'
+        and a.criado_em >= corte.limite_ts
+        and (a.detalhes ->> 'itemAjusteId') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+    ),
+    parcelamentos_por_cobranca as (
+      select
+        a.cobranca_id,
+        bool_or(a.criado_em < corte.limite_ts) as tem_parcelamento_antes,
+        bool_or(a.criado_em >= corte.limite_ts) as tem_parcelamento_pos
+      from public.acordos a
+      cross join corte
+      where a.espaco_id = ${espacoId}::uuid
+        and a.tipo = 'parcelamento'
+      group by a.cobranca_id
+    ),
+    parcelas_de_parcelamento_pos as (
+      select distinct (elem ->> 'cobrancaId')::uuid as cobranca_id
+      from public.acordos a
+      cross join corte
+      cross join lateral jsonb_array_elements(
+        case
+          when jsonb_typeof(a.detalhes -> 'parcelas') = 'array' then a.detalhes -> 'parcelas'
+          else '[]'::jsonb
+        end
+      ) as elem
+      where a.espaco_id = ${espacoId}::uuid
+        and a.tipo = 'parcelamento'
+        and a.criado_em >= corte.limite_ts
+        and (elem ->> 'cobrancaId') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+    ),
+    cobrancas_ate_dia as (
+      select
+        c.id,
+        c.valor_total_centavos,
+        coalesce(pdp.valor_total_anterior_centavos, c.valor_total_centavos)::bigint as valor_total_no_corte,
+        coalesce(pnd.vencimento_original, c.vencimento) as vencimento_no_corte,
+        c.situacao,
+        c.motivo_cancelamento,
+        c.saldo_dispensado_centavos,
+        c.desfecho_devolucao,
+        c.pendencia_provedor,
+        c.pendencia_provedor_em,
+        c.criado_em,
+        c.atualizado_em,
+        coalesce(pnd.detalhe_invalido, false) as nova_data_invalida,
+        coalesce(pdp.detalhe_invalido, false) as desconto_invalido,
+        coalesce(pc.tem_parcelamento_antes, false) as tem_parcelamento_antes,
+        coalesce(pc.tem_parcelamento_pos, false) as tem_parcelamento_pos,
+        (
+          c.situacao <> 'cancelada'
+          or (
+            c.situacao = 'cancelada'
+            and c.motivo_cancelamento = 'acordo'
+            and coalesce(pc.tem_parcelamento_pos, false)
+            and not coalesce(pc.tem_parcelamento_antes, false)
+          )
+        ) as ativa_no_corte
+      from public.cobrancas c
+      left join primeiro_nova_data_pos pnd on pnd.cobranca_id = c.id
+      left join primeiro_desconto_pos pdp on pdp.cobranca_id = c.id
+      left join parcelamentos_por_cobranca pc on pc.cobranca_id = c.id
+      where c.espaco_id = ${espacoId}::uuid
+        and coalesce(pnd.vencimento_original, c.vencimento) < ${dataReferencia}::date
+        and not exists (
+          select 1
+          from parcelas_de_parcelamento_pos pp
+          where pp.cobranca_id = c.id
+        )
+    ),
+    soma_itens as (
+      select
+        ci.cobranca_id,
+        count(*)::int as qtd_itens,
+        coalesce(sum(ci.valor_centavos), 0)::bigint as soma_valor,
+        bool_or(
+          ci.criado_em >= corte.limite_ts
+          and (
+            ci.tipo = 'ajuste'
+            or ci.criado_em > c.criado_em + interval '1 second'
+          )
+          and not exists (
+            select 1
+            from itens_desconto_pos idp
+            where idp.item_id = ci.id
+          )
+        ) as item_posterior
+      from public.cobranca_itens ci
+      inner join cobrancas_ate_dia c on c.id = ci.cobranca_id
+      cross join corte
+      where ci.espaco_id = ${espacoId}::uuid
+      group by ci.cobranca_id
+    ),
+    recebidos_ate_dia as (
+      select
+        r.cobranca_id,
+        coalesce(sum(r.valor_centavos), 0)::bigint as recebido
+      from public.recebimentos r
+      inner join cobrancas_ate_dia c on c.id = r.cobranca_id
+      cross join corte
+      where r.espaco_id = ${espacoId}::uuid
+        and r.desfeito_em is null
+        and r.recebido_em < corte.limite_ts
+      group by r.cobranca_id
+    ),
+    flags as (
+      select
+        exists (
+          select 1
+          from cobrancas_ate_dia c
+          cross join corte
+          where c.situacao = 'cancelada'
+            and not (
+              c.motivo_cancelamento = 'acordo'
+              and (c.tem_parcelamento_antes or c.tem_parcelamento_pos)
+            )
+            and c.atualizado_em >= corte.limite_ts
+        ) as tem_cancelamento_sem_data,
+        (
+          exists (
+            select 1
+            from primeiro_nova_data_pos pnd
+            where pnd.detalhe_invalido
+          )
+          or exists (
+            select 1
+            from cobrancas_ate_dia c
+            where c.ativa_no_corte
+              and (c.nova_data_invalida or c.desconto_invalido)
+          )
+        ) as tem_acordo_posterior,
+        exists (
+          select 1
+          from cobrancas_ate_dia c
+          cross join corte
+          left join soma_itens si on si.cobranca_id = c.id
+          where c.ativa_no_corte
+            and (
+              (c.saldo_dispensado_centavos is not null and c.atualizado_em >= corte.limite_ts)
+              or coalesce(si.item_posterior, false)
+              or (coalesce(si.qtd_itens, 0) > 0 and si.soma_valor <> c.valor_total_centavos)
+            )
+        ) as tem_valor_alterado_posterior,
+        exists (
+          select 1
+          from cobrancas_ate_dia c
+          cross join corte
+          where c.ativa_no_corte
+            and (
+              (c.desfecho_devolucao = 'devolvida' and c.atualizado_em >= corte.limite_ts)
+              or (
+                c.pendencia_provedor is not null
+                and (
+                  c.atualizado_em >= corte.limite_ts
+                  or (c.pendencia_provedor_em is not null and c.pendencia_provedor_em >= corte.limite_ts)
+                )
+              )
+            )
+        ) as tem_pendencia_ou_devolucao
+    )
+    select
+      f.tem_cancelamento_sem_data,
+      f.tem_acordo_posterior,
+      f.tem_valor_alterado_posterior,
+      f.tem_pendencia_ou_devolucao,
+      coalesce(
+        (
+          select sum(greatest(c.valor_total_no_corte - coalesce(r.recebido, 0), 0))
+          from cobrancas_ate_dia c
+          left join recebidos_ate_dia r on r.cobranca_id = c.id
+          where c.ativa_no_corte
+        ),
+        0
+      )::text as total_em_atraso
+    from flags f
+  `)
+
+  const linha = resultado.rows[0]
+  if (linha?.tem_cancelamento_sem_data) {
+    return {
+      dataReferencia,
+      confiavel: false,
+      totalEmAtrasoCentavos: null,
+      motivoIndisponivel: 'cancelamento_sem_data',
+    }
+  }
+  if (linha?.tem_acordo_posterior) {
+    return {
+      dataReferencia,
+      confiavel: false,
+      totalEmAtrasoCentavos: null,
+      motivoIndisponivel: 'acordo_posterior',
+    }
+  }
+  if (linha?.tem_valor_alterado_posterior) {
+    return {
+      dataReferencia,
+      confiavel: false,
+      totalEmAtrasoCentavos: null,
+      motivoIndisponivel: 'valor_alterado_posterior',
+    }
+  }
+  if (linha?.tem_pendencia_ou_devolucao) {
+    return {
+      dataReferencia,
+      confiavel: false,
+      totalEmAtrasoCentavos: null,
+      motivoIndisponivel: 'pendencia_ou_devolucao',
+    }
+  }
+
+  return {
+    dataReferencia,
+    confiavel: true,
+    totalEmAtrasoCentavos: Number(linha?.total_em_atraso ?? 0),
+    motivoIndisponivel: null,
+  }
 }
 
 // Soma recebimentos ativos (desfeito_em IS NULL) no intervalo [inicio, proximoMes) no fuso do espaço (PR-07 caixa).
