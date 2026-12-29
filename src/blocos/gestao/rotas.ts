@@ -4,6 +4,11 @@ import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { Bindings } from '../../servidor/bindings.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { exigirPapel } from '../nucleo/index.ts'
+import {
+  listarToquesAcaoDemo,
+  obterCartoesIndicadores,
+  registrarToqueAcao,
+} from './cartoes-indicador.ts'
 import { atualizarMeta, criarMeta, listarMetas } from './metas.ts'
 import { obterPainelClientes } from './painel-clientes.ts'
 import { calcularIndicadores, obterPainelFinanceiro } from './servico.ts'
@@ -73,6 +78,7 @@ export function criarRotasGestao(dependencias: {
 }
 
 export function criarRotasPainel(dependencias: {
+  executarTransacao?: ExecutorTransacaoGestaoComEnv
   executarTransacaoLeitura: ExecutorTransacaoGestaoComEnv
   indicadores?: readonly Indicador[]
   agora?: () => Date
@@ -149,6 +155,137 @@ export function criarRotasPainel(dependencias: {
       )
       return c.json(
         { error: { code: 'INTERNAL', message: 'Não foi possível carregar o painel no momento.' } },
+        500,
+      )
+    }
+  })
+
+  // Papel mínimo: dono. Cartões de indicadores explicados do painel selecionado no mês atual (GES.5).
+  rotas.get('/cartoes', exigirPapel('dono'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    const painel = c.req.query('painel')
+    const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
+      dependencias.executarTransacaoLeitura(c.env, ctx, fn)
+
+    try {
+      const resultado = await obterCartoesIndicadores(executar, contexto, {
+        painel,
+        indicadores: dependencias.indicadores ?? [],
+        agora: dependencias.agora,
+      })
+      if (!resultado.ok) {
+        return c.json(
+          {
+            error: {
+              code: resultado.code,
+              message: resultado.message,
+              ...(resultado.details ? { details: resultado.details } : {}),
+            },
+          },
+          resultado.status,
+        )
+      }
+      return c.json(resultado.dados, 200)
+    } catch (erro) {
+      const codigo = extrairCodigoErroBanco(erro)
+      console.error(
+        JSON.stringify({
+          rota: '/api/painel/cartoes',
+          espacoId: contexto.espacoId,
+          usuarioId: contexto.usuarioId,
+          codigo,
+        }),
+      )
+      return c.json(
+        { error: { code: 'INTERNAL', message: 'Não foi possível carregar os cartões dos indicadores no momento.' } },
+        500,
+      )
+    }
+  })
+
+  // Papel mínimo: dono. Registra o toque do dono na próxima ação de um cartão; Rahz não grava (GES.5).
+  rotas.post('/cartoes/toques', exigirPapel('dono'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    const corpo = await c.req.json().catch(() => null)
+    if (!corpo || typeof corpo !== 'object') {
+      return c.json(
+        { error: { code: 'VALIDATION_FAILED', message: 'Corpo da requisição inválido.' } },
+        400,
+      )
+    }
+
+    const executorBase = dependencias.executarTransacao ?? dependencias.executarTransacaoLeitura
+    const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
+      executorBase(c.env, ctx, fn)
+
+    try {
+      const resultado = await registrarToqueAcao(executar, contexto, corpo, {
+        indicadores: dependencias.indicadores ?? [],
+      })
+      if (!resultado.ok) {
+        return c.json(
+          {
+            error: {
+              code: resultado.code,
+              message: resultado.message,
+              ...(resultado.details ? { details: resultado.details } : {}),
+            },
+          },
+          resultado.status,
+        )
+      }
+      return c.json(resultado.dados, resultado.dados.registrado ? 201 : 200)
+    } catch (erro) {
+      const codigo = extrairCodigoErroBanco(erro)
+      console.error(
+        JSON.stringify({
+          rota: '/api/painel/cartoes/toques',
+          espacoId: contexto.espacoId,
+          usuarioId: contexto.usuarioId,
+          codigo,
+        }),
+      )
+      return c.json(
+        { error: { code: 'INTERNAL', message: 'Não foi possível registrar o toque no momento.' } },
+        500,
+      )
+    }
+  })
+
+  return rotas
+}
+
+export function criarRotasDemoPainel(dependencias: {
+  executarTransacaoLeitura: ExecutorTransacaoGestaoComEnv
+}) {
+  const rotas = new Hono<{ Bindings: Bindings; Variables: VariaveisRotasGestao }>()
+
+  // Rota de demonstração para conferir toques gravados (bloqueada em produção, GES.5).
+  rotas.get('/toques', exigirPapel('dono'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
+      dependencias.executarTransacaoLeitura(c.env, ctx, fn)
+
+    try {
+      const resultado = await listarToquesAcaoDemo(executar, contexto)
+      if (!resultado.ok) {
+        return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
+      }
+      return c.json(resultado.dados, 200)
+    } catch (erro) {
+      console.error(
+        JSON.stringify({
+          rota: '/api/demo/painel/toques',
+          espacoId: contexto.espacoId,
+          usuarioId: contexto.usuarioId,
+          codigo: extrairCodigoErroBanco(erro),
+        }),
+      )
+      return c.json(
+        { error: { code: 'INTERNAL', message: 'Não foi possível carregar os toques no momento.' } },
         500,
       )
     }

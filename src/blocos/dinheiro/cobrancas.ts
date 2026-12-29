@@ -12,6 +12,7 @@ import {
   obterDiaIsoNoFuso,
   obterMesIso,
   resolverSugestaoOfertaAvulsa,
+  somarDiasIso,
   type ClienteResumoCobrancaDto,
   type CobrancaDetalhadaDto,
   type CobrancaItemDto,
@@ -2178,6 +2179,200 @@ export interface ReferenciasEmAtrasoBanco {
 export interface ContagemPagosAteVencimentoBanco {
   total: number
   pagasNoPrazo: number
+}
+
+export type MotivoIndisponivelEmAtrasoHistorico =
+  | 'cancelamento_sem_data'
+  | 'acordo_posterior'
+  | 'valor_alterado_posterior'
+  | 'pendencia_ou_devolucao'
+
+export interface EmAtrasoHistoricoNoDiaBanco {
+  dataReferencia: string
+  confiavel: boolean
+  totalEmAtrasoCentavos: number | null
+  motivoIndisponivel: MotivoIndisponivelEmAtrasoHistorico | null
+}
+
+// Reconstitui o total em atraso no fim de um dia passado (GES.5):
+// cobranças já vencidas naquele dia (vencimento < dataReferencia), menos o recebido até o fim daquele dia
+// no fuso do espaço (recebimentos desfeitos apenas depois daquele dia ainda contam como recebidos nele).
+// Quando há cancelamento sem data, acordo posterior ao corte, valor alterado posteriormente ou
+// pendência/devolução em cobranças do recorte, retorna confiavel: false para nunca exibir número errado.
+export async function obterEmAtrasoNoFimDoDiaNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  opcoes: { dataReferencia: string; fuso: string },
+): Promise<EmAtrasoHistoricoNoDiaBanco> {
+  const { dataReferencia, fuso } = opcoes
+  const diaSeguinte = somarDiasIso(dataReferencia, 1)
+
+  const resultado = await tx.execute<{
+    tem_cancelamento_sem_data: boolean
+    tem_acordo_posterior: boolean
+    tem_valor_alterado_posterior: boolean
+    tem_pendencia_ou_devolucao: boolean
+    total_em_atraso: string
+  }>(sql`
+    with cobrancas_ate_dia as (
+      select
+        c.id,
+        c.valor_total_centavos,
+        c.situacao,
+        c.motivo_cancelamento,
+        c.saldo_dispensado_centavos,
+        c.desfecho_devolucao,
+        c.pendencia_provedor,
+        c.criado_em
+      from public.cobrancas c
+      where c.espaco_id = ${espacoId}::uuid
+        and c.vencimento < ${dataReferencia}::date
+    ),
+    soma_itens as (
+      select
+        ci.cobranca_id,
+        count(*)::int as qtd_itens,
+        coalesce(sum(ci.valor_centavos), 0)::bigint as soma_valor,
+        bool_or(
+          ci.criado_em >= (${diaSeguinte}::timestamp at time zone ${fuso})
+          and (
+            ci.tipo = 'ajuste'
+            or ci.criado_em > c.criado_em + interval '1 second'
+          )
+        ) as item_posterior
+      from public.cobranca_itens ci
+      inner join cobrancas_ate_dia c on c.id = ci.cobranca_id
+      where ci.espaco_id = ${espacoId}::uuid
+      group by ci.cobranca_id
+    ),
+    recebidos_ate_dia as (
+      select
+        r.cobranca_id,
+        coalesce(sum(r.valor_centavos), 0)::bigint as recebido
+      from public.recebimentos r
+      inner join cobrancas_ate_dia c on c.id = r.cobranca_id
+      where r.espaco_id = ${espacoId}::uuid
+        and r.recebido_em < (${diaSeguinte}::timestamp at time zone ${fuso})
+        and (
+          r.desfeito_em is null
+          or r.desfeito_em >= (${diaSeguinte}::timestamp at time zone ${fuso})
+        )
+      group by r.cobranca_id
+    ),
+    flags as (
+      select
+        exists (
+          select 1
+          from cobrancas_ate_dia c
+          where c.situacao = 'cancelada'
+            and not (
+              c.motivo_cancelamento = 'acordo'
+              and exists (
+                select 1
+                from public.acordos a
+                where a.espaco_id = ${espacoId}::uuid
+                  and a.cobranca_id = c.id
+                  and a.tipo = 'parcelamento'
+                  and a.criado_em < (${diaSeguinte}::timestamp at time zone ${fuso})
+              )
+            )
+        ) as tem_cancelamento_sem_data,
+        exists (
+          select 1
+          from public.acordos a
+          where a.espaco_id = ${espacoId}::uuid
+            and a.criado_em >= (${diaSeguinte}::timestamp at time zone ${fuso})
+            and (
+              exists (
+                select 1
+                from cobrancas_ate_dia c
+                where c.id = a.cobranca_id
+              )
+              or (
+                a.tipo = 'nova_data'
+                and (a.detalhes ->> 'vencimentoOriginal') ~ '^\\d{4}-\\d{2}-\\d{2}$'
+                and (a.detalhes ->> 'vencimentoOriginal')::date < ${dataReferencia}::date
+              )
+            )
+        ) as tem_acordo_posterior,
+        exists (
+          select 1
+          from cobrancas_ate_dia c
+          left join soma_itens si on si.cobranca_id = c.id
+          where c.situacao <> 'cancelada'
+            and (
+              c.saldo_dispensado_centavos is not null
+              or coalesce(si.item_posterior, false)
+              or (coalesce(si.qtd_itens, 0) > 0 and si.soma_valor <> c.valor_total_centavos)
+            )
+        ) as tem_valor_alterado_posterior,
+        exists (
+          select 1
+          from cobrancas_ate_dia c
+          where c.situacao <> 'cancelada'
+            and (
+              c.desfecho_devolucao = 'devolvida'
+              or c.pendencia_provedor is not null
+            )
+        ) as tem_pendencia_ou_devolucao
+    )
+    select
+      f.tem_cancelamento_sem_data,
+      f.tem_acordo_posterior,
+      f.tem_valor_alterado_posterior,
+      f.tem_pendencia_ou_devolucao,
+      coalesce(
+        (
+          select sum(greatest(c.valor_total_centavos - coalesce(r.recebido, 0), 0))
+          from cobrancas_ate_dia c
+          left join recebidos_ate_dia r on r.cobranca_id = c.id
+          where c.situacao <> 'cancelada'
+        ),
+        0
+      )::text as total_em_atraso
+    from flags f
+  `)
+
+  const linha = resultado.rows[0]
+  if (linha?.tem_cancelamento_sem_data) {
+    return {
+      dataReferencia,
+      confiavel: false,
+      totalEmAtrasoCentavos: null,
+      motivoIndisponivel: 'cancelamento_sem_data',
+    }
+  }
+  if (linha?.tem_acordo_posterior) {
+    return {
+      dataReferencia,
+      confiavel: false,
+      totalEmAtrasoCentavos: null,
+      motivoIndisponivel: 'acordo_posterior',
+    }
+  }
+  if (linha?.tem_valor_alterado_posterior) {
+    return {
+      dataReferencia,
+      confiavel: false,
+      totalEmAtrasoCentavos: null,
+      motivoIndisponivel: 'valor_alterado_posterior',
+    }
+  }
+  if (linha?.tem_pendencia_ou_devolucao) {
+    return {
+      dataReferencia,
+      confiavel: false,
+      totalEmAtrasoCentavos: null,
+      motivoIndisponivel: 'pendencia_ou_devolucao',
+    }
+  }
+
+  return {
+    dataReferencia,
+    confiavel: true,
+    totalEmAtrasoCentavos: Number(linha?.total_em_atraso ?? 0),
+    motivoIndisponivel: null,
+  }
 }
 
 // Soma recebimentos ativos (desfeito_em IS NULL) no intervalo [inicio, proximoMes) no fuso do espaço (PR-07 caixa).

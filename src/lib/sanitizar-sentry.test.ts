@@ -561,3 +561,10 @@ it('AGD.8 normaliza rotas do calendário mascarando UUIDs e datas', () => {
   expect(normalizarCaminhoRota('/api/calendario/excecoes/019a0000-0000-7000-8000-000000001801')).toBe('/api/calendario/excecoes/:param')
   expect(normalizarCaminhoRota('/api/calendario/feriados-ignorados/2026-11-20')).toBe('/api/calendario/feriados-ignorados/:param')
 })
+
+it('GES.5 normaliza rotas de cartões explicados e toques sem vazar query nem texto livre', () => {
+  expect(normalizarCaminhoRota('/api/painel/cartoes?painel=financeiro')).toBe('/api/painel/cartoes')
+  expect(normalizarCaminhoRota('/api/painel/cartoes/toques')).toBe('/api/painel/cartoes/toques')
+  expect(normalizarCaminhoRota('/api/demo/painel/toques?limite=10')).toBe('/api/demo/painel/toques')
+  expect(normalizarCaminhoRota('/api/painel/cartoes/Indicador-Privado')).toBe('/api/painel/cartoes/:param')
+})

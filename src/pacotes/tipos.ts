@@ -1,3 +1,4 @@
+import type { FuncaoTradutorTermos } from '../lib/dicionario.ts'
 import type { ReceitaPacote } from '../lib/receitas.ts'
 import type { DefinicaoModeloMensagemPacote } from '../lib/comunicacao.ts'
 
@@ -187,6 +188,31 @@ export type ConfiguracaoBlocos = Partial<
   readonly eventos?: ConfiguracaoEventosPacote
 }
 
+export const DESTINOS_ACAO_INDICADOR = [
+  '/cobrancas',
+  '/cobrancas/atrasos',
+  '/grupos',
+  '/pendentes',
+] as const
+export type DestinoAcaoIndicador = (typeof DESTINOS_ACAO_INDICADOR)[number]
+
+export const PAINEIS_CARTOES_INDICADOR = ['financeiro', 'clientes'] as const
+export type PainelCartoesIndicador = (typeof PAINEIS_CARTOES_INDICADOR)[number]
+
+export interface ProximaAcaoCartaoIndicador {
+  readonly rotulo: (t: FuncaoTradutorTermos) => string
+  readonly destino: DestinoAcaoIndicador
+}
+
+export interface CartaoIndicadorPacote {
+  readonly indicadorId: string
+  readonly painel: PainelCartoesIndicador
+  readonly titulo?: (t: FuncaoTradutorTermos) => string
+  readonly oQueE: (t: FuncaoTradutorTermos) => string
+  readonly alavancas: readonly ((t: FuncaoTradutorTermos) => string)[]
+  readonly proximaAcao: ProximaAcaoCartaoIndicador
+}
+
 export interface Pacote<Configuracao extends ConfiguracaoBlocos = ConfiguracaoBlocos> {
   readonly id: string
   readonly versao: string
@@ -195,5 +221,6 @@ export interface Pacote<Configuracao extends ConfiguracaoBlocos = ConfiguracaoBl
   readonly dicionario: DicionarioPacote
   readonly configuracao: Configuracao
   readonly receitas?: readonly ReceitaPacote[]
+  readonly cartoesIndicador?: readonly CartaoIndicadorPacote[]
   readonly camposExtras?: CamposExtrasPacote
 }

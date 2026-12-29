@@ -37,6 +37,22 @@ describe('cobertura de autorização das rotas montadas', () => {
     }
   })
 
+  it('GES.5 exige dono e bloco nucleo para cartões explicados, toques e demo restrita', () => {
+    expect(CLASSIFICACAO_ROTAS['GET /api/painel/cartoes']).toEqual({
+      bloco: 'nucleo',
+      papelMinimo: 'dono',
+    })
+    expect(CLASSIFICACAO_ROTAS['POST /api/painel/cartoes/toques']).toEqual({
+      bloco: 'nucleo',
+      papelMinimo: 'dono',
+    })
+    expect(CLASSIFICACAO_ROTAS['GET /api/demo/painel/toques']).toEqual({
+      bloco: 'nucleo',
+      papelMinimo: 'dono',
+      ambientes: ['desenvolvimento', 'teste'],
+    })
+  })
+
   it('ATD.4 exige dono e bloco nucleo para pendentes e resolução', () => {
     expect(CLASSIFICACAO_ROTAS['GET /api/pendentes']).toEqual({
       bloco: 'nucleo',
