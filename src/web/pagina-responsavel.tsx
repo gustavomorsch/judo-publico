@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { criarTradutorDoEspaco, resolverDicionario } from '@/lib/dicionario'
 import { formatarFrequenciaNoMes, formatarVazioFrequenciaMes } from '@/lib/frequencia'
+import { ROTULOS_DIA_SEMANA } from '@/lib/grupos'
 import { FRASES_CANCELAMENTO, type ConteudoPaginaResponsavelDto } from '@/lib/pagina-responsavel'
 import { ROTULOS_TIPO_PREFERENCIA_ENVIO, type PreferenciaEnvioDto } from '@/lib/preferencias-envio'
 
@@ -88,10 +89,10 @@ export function TelaPaginaResponsavel({ token, conteudo, aoLinkInvalido }: {
         <h2 className="text-xl font-semibold">{crianca.primeiroNome}</h2>
         {crianca.grupos ? <div className="flex flex-col gap-2">
           <h3 className="font-semibold">{t('grupo', { plural: true, maiuscula: true })}</h3>
-          <p className="text-sm text-muted-foreground">Semana: {dia(conteudo.semanaInicio)} a {dia(conteudo.semanaFim)}</p>
-          {crianca.grupos.length === 0 ? <p>Sem horários nesta semana.</p> : crianca.grupos.map((grupo) => <div key={grupo.id} className="flex flex-col gap-1 text-sm">
+          <p className="text-sm text-muted-foreground">Horários habituais da semana</p>
+          {crianca.grupos.length === 0 ? <p>Sem horários habituais.</p> : crianca.grupos.map((grupo) => <div key={grupo.id} className="flex flex-col gap-1 text-sm">
             <p className="font-medium">{grupo.nome}</p><p>{grupo.local}</p>
-            {grupo.horarios.map((horario) => <p key={horario.dia}>{dia(horario.dia)}, {horario.horaInicio.slice(0, 5)} ({horario.duracaoMin} min)</p>)}
+            {grupo.horarios.map((horario) => <p key={horario.diaSemana}>{ROTULOS_DIA_SEMANA[horario.diaSemana]}, {horario.horaInicio.slice(0, 5)} ({horario.duracaoMin} min)</p>)}
           </div>)}
         </div> : null}
         {crianca.compromissos ? <div className="flex flex-col gap-2">

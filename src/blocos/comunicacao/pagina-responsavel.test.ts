@@ -13,6 +13,7 @@ import { comTransacaoNoBanco, comTransacaoPublicaSemLinkNoBanco, type ContextoSe
 import { gerarLink, revogarLink } from '../nucleo/index.ts'
 import { nivelAtual } from '../niveis/index.ts'
 import { frequencia } from '../presenca/index.ts'
+import { cancelarCompromisso, remarcarCompromisso } from '../agenda/index.ts'
 
 const AGORA = new Date('2026-12-29T12:00:00Z')
 const DONO = CENARIO_DEMO.donoA
@@ -51,8 +52,8 @@ describe('COM.10, página do responsável', () => {
     const pagina = await conteudo((await link()).token)
     expect(pagina.criancas.map((c) => c.primeiroNome)).toEqual(['Ana', 'Bento'])
     expect(pagina).toMatchObject({ escola: 'Judô Exemplo', semanaInicio: '2026-12-28', semanaFim: '2027-01-03', proximosFim: '2027-01-04' })
-    expect(pagina.criancas[0]!.grupos).toContainEqual(expect.objectContaining({ nome: 'Iniciação da manhã', local: 'Colégio X', horarios: expect.arrayContaining([expect.objectContaining({ dia: '2026-12-31', horaInicio: '10:00:00' })]) }))
-    expect(pagina.criancas[1]!.grupos).toContainEqual(expect.objectContaining({ nome: 'Iniciação da tarde', horarios: expect.arrayContaining([expect.objectContaining({ dia: '2027-01-01', horaInicio: '16:00:00' })]) }))
+    expect(pagina.criancas[0]!.grupos).toContainEqual(expect.objectContaining({ nome: 'Iniciação da manhã', local: 'Colégio X', horarios: expect.arrayContaining([expect.objectContaining({ diaSemana: 4, horaInicio: '10:00:00' })]) }))
+    expect(pagina.criancas[1]!.grupos).toContainEqual(expect.objectContaining({ nome: 'Iniciação da tarde', horarios: expect.arrayContaining([expect.objectContaining({ diaSemana: 5, horaInicio: '16:00:00' })]) }))
   })
 
   it('CA2: faixa, tempo e frequência coincidem com NIV.2 e PRE.7 vistos pelo dono; JSON só contém dados permitidos', async () => {
@@ -67,7 +68,7 @@ describe('COM.10, página do responsável', () => {
       expect(donoFrequencia.ok).toBe(true)
       if (donoFrequencia.ok) expect(crianca.frequencia).toEqual({ presencas: donoFrequencia.dados.presencas, realizadas: donoFrequencia.dados.realizadas, percentual: donoFrequencia.dados.percentual })
     }
-    const chaves = new Set(['escola', 'pacoteId', 'dicionario', 'marca', 'logo', 'corPrincipal', 'whatsapp', 'hoje', 'semanaInicio', 'semanaFim', 'proximosFim', 'criancas', 'id', 'primeiroNome', 'grupos', 'nome', 'local', 'horarios', 'dia', 'horaInicio', 'duracaoMin', 'compromissos', 'grupo', 'motivoCancelamento', 'nivel', 'concedidaEm', 'meses', 'frequencia', 'realizadas', 'presencas', 'percentual', 'preferencias', 'tipo', 'recebe', 'alteradoEm', 'canal'])
+    const chaves = new Set(['escola', 'pacoteId', 'dicionario', 'marca', 'logo', 'corPrincipal', 'whatsapp', 'hoje', 'semanaInicio', 'semanaFim', 'proximosFim', 'criancas', 'id', 'primeiroNome', 'grupos', 'nome', 'local', 'horarios', 'diaSemana', 'dia', 'horaInicio', 'duracaoMin', 'compromissos', 'grupo', 'motivoCancelamento', 'nivel', 'concedidaEm', 'meses', 'frequencia', 'realizadas', 'presencas', 'percentual', 'preferencias', 'tipo', 'recebe', 'alteradoEm', 'canal'])
     function varrer(valor: unknown) {
       if (Array.isArray(valor)) { valor.forEach(varrer); return }
       if (valor && typeof valor === 'object') for (const [chave, item] of Object.entries(valor)) {
@@ -86,6 +87,35 @@ describe('COM.10, página do responsável', () => {
     expect(FRASES_CANCELAMENTO[chuva.motivoCancelamento!]).toBe('Cancelada: chuva')
     expect(Object.values(FRASES_CANCELAMENTO)).toHaveLength(7)
     expect(Object.values(FRASES_CANCELAMENTO).every((frase) => frase.startsWith('Cancelada: '))).toBe(true)
+  })
+
+  it.each(['chuva', 'remarcada'] as const)('CA3: %s pelo serviço da agenda não deixa horário datado na grade habitual', async (motivo) => {
+    const regular = await banco.db.execute<{ id: string }>(sql`select id from public.compromissos
+      where espaco_id = ${DONO.espacoId}::uuid and grupo_id = ${DEMO_IDS.grupoPaginaResponsavelManha}::uuid
+        and dia = '2026-12-31' and tipo = 'grupo' and situacao = 'prevista'`)
+    expect(regular.rows).toHaveLength(1)
+    const id = regular.rows[0]!.id
+    const resultado = motivo === 'chuva'
+      ? await cancelarCompromisso(executar, DONO, id, { motivo }, { agora: AGORA })
+      : await remarcarCompromisso(executar, DONO, id, { dia: '2027-01-02', horaInicio: '11:30' }, { agora: AGORA })
+    expect(resultado.ok).toBe(true)
+    const pagina = await conteudo((await link()).token)
+    const ana = pagina.criancas[0]!
+    expect(ana.compromissos).toContainEqual(expect.objectContaining({ id, dia: '2026-12-31', horaInicio: null, motivoCancelamento: motivo }))
+    expect(ana.grupos![0]!.horarios).toEqual([{ diaSemana: 4, horaInicio: '10:00:00', duracaoMin: 60 }])
+    for (const crianca of pagina.criancas) {
+      for (const grupo of crianca.grupos!) for (const horario of grupo.horarios) expect(horario).not.toHaveProperty('dia')
+      expect(crianca.compromissos!.filter((c) => c.dia === '2026-12-31' && c.horaInicio !== null)).toEqual([])
+    }
+    if (motivo === 'remarcada') expect(ana.compromissos).toContainEqual(expect.objectContaining({ dia: '2027-01-02', horaInicio: '11:30:00', motivoCancelamento: null }))
+  })
+
+  it('CA3: feriado sem compromisso não vira uma aula datada a partir da grade habitual', async () => {
+    const pagina = await conteudo((await link()).token)
+    const bento = pagina.criancas[1]!
+    expect(bento.grupos![0]!.horarios).toEqual([{ diaSemana: 5, horaInicio: '16:00:00', duracaoMin: 60 }])
+    expect(bento.compromissos!.filter((c) => c.dia === '2027-01-01')).toEqual([])
+    expect(JSON.stringify(pagina)).not.toContain('2027-01-01')
   })
 
   it('CA4: desliga aniversário, grava data e canal link; repetir não muda data nem evento, e religa após SAIR', async () => {

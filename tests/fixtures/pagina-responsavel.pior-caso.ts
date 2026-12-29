@@ -11,7 +11,7 @@ const CRIANCA: CriancaPaginaResponsavelDto = {
   id: 'crianca-1', primeiroNome: 'Maria-Aparecida',
   grupos: [{ id: 'grupo-1', nome: 'Formação esportiva e desenvolvimento de habilidades para o convívio no contraturno da escola do bairro, turno vespertino',
     local: 'Centro de Convivência Comunitária Maria Aparecida dos Santos Albuquerque de Oliveira, unidade de educação e esportes para crianças e jovens do bairro Jardim das Palmeiras, sala de atividades do térreo',
-    horarios: [{ dia: '2026-12-30', horaInicio: '16:00:00', duracaoMin: 60 }] }],
+    horarios: [{ diaSemana: 3, horaInicio: '16:00:00', duracaoMin: 60 }] }],
   compromissos: [{ id: 'aula-1', dia: '2026-12-30', grupo: 'Iniciação esportiva da tarde', local: 'Centro de Convivência Comunitária', horaInicio: null, motivoCancelamento: 'chuva' }],
   nivel: { nome: 'Cinza', concedidaEm: '2026-11-29', meses: 1 },
   frequencia: { presencas: 7, realizadas: 8, percentual: 88 },

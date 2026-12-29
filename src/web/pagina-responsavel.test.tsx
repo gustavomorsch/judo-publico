@@ -13,6 +13,18 @@ function montar(cenario: keyof typeof PAGINA_RESPONSAVEL_CENARIOS = 'pior') {
 afterEach(() => { vi.restoreAllMocks(); window.history.replaceState(null, '', '/') })
 
 describe('COM.10, tela e preferências', () => {
+  it.each(['chuva', 'remarcada', 'feriado'] as const)('CA3: %s não anuncia a data cancelada com horário na grade habitual', (motivoCancelamento) => {
+    const base = PAGINA_RESPONSAVEL_CENARIOS.um
+    const crianca = base.criancas[0]!
+    render(<TelaPaginaResponsavel token={crypto.randomUUID()} conteudo={{ ...base, criancas: [{ ...crianca,
+      compromissos: crianca.compromissos!.map((c) => ({ ...c, motivoCancelamento })),
+    }] }} aoLinkInvalido={vi.fn()} />)
+    expect(screen.getByText('Horários habituais da semana')).toBeVisible()
+    expect(screen.getByText('Quarta, 16:00 (60 min)')).toBeVisible()
+    expect(document.body.textContent).not.toMatch(/30\/12\/2026,\s*16:00/)
+    expect(screen.getByText(motivoCancelamento === 'remarcada' ? 'Cancelada: remarcada para outro dia' : `Cancelada: ${motivoCancelamento}`)).toBeVisible()
+  })
+
   it.each(['vazio','um','pior','muitos'] as const)('pior caso %s: conteúdo legível, ações presentes, singular e ausências corretos', (cenario) => {
     montar(cenario)
     expect(screen.getByRole('heading', { name: 'Acompanhamento da família' })).toBeVisible()

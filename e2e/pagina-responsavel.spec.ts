@@ -17,6 +17,10 @@ import {
   type TransacaoNodePg,
 } from '../src/servidor/transacao.ts'
 import { prepararBanco, type BancoTeste } from '../tests/banco/preparar.ts'
+import { CENARIO_DEMO } from '../tests/isolamento/motor.ts'
+import { cancelarCompromisso, remarcarCompromisso } from '../src/blocos/agenda/index.ts'
+import { gerarLink } from '../src/blocos/nucleo/index.ts'
+import type { ContextoSessao } from '../src/servidor/transacao.ts'
 
 const PASTA_WEB = resolve(process.cwd(), 'dist/web')
 const SEGREDO_E2E = randomBytes(48).toString('base64url')
@@ -173,7 +177,7 @@ async function subirServidorResponsavelE2e() {
   return { baseUrl, autenticarNaTela, fechar, banco }
 }
 
-test('COM.10 em 375 px: demonstração gera link da Carla, família acompanha, altera mensagens por teclado e recarregar /l fica inválido', async ({ page, browser }) => {
+test('COM.10 em 375 px: demonstração gera link da Carla, família acompanha, altera mensagens por teclado e recarregar /l fica inválido', async ({ page, browser }, testInfo) => {
   const ambiente = await subirServidorResponsavelE2e()
   try {
     await ambiente.autenticarNaTela(page, DEMO_EMAILS.donoA)
@@ -227,10 +231,46 @@ test('COM.10 em 375 px: demonstração gera link da Carla, família acompanha, a
       await expect(celular.getByRole('heading', { name: 'Link inválido ou expirado' })).toBeVisible()
       await celular.goto(`${ambiente.baseUrl}${caminho}`)
       await expect(celular.getByRole('checkbox', { name: 'Aniversário' })).not.toBeChecked()
-      await celular.screenshot({ path: '/private/tmp/com10-pagina-375.png', fullPage: true })
+      await celular.screenshot({ path: testInfo.outputPath('com10-pagina-375.png'), fullPage: true })
     } finally { await contexto.close() }
   } finally { await ambiente.fechar() }
 })
+
+for (const motivo of ['chuva', 'remarcada'] as const) {
+  test(`COM.10 em 375 px: ${motivo} na agenda oculta o horário da data cancelada e feriado não cria aula`, async ({ page }) => {
+    const ambiente = await subirServidorResponsavelE2e()
+    try {
+      const dono = CENARIO_DEMO.donoA
+      const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
+        comTransacaoNoBanco(ambiente.banco.db, ctx, (tx) => fn(tx as unknown as TransacaoNodePg))
+      const regular = await ambiente.banco.db.execute<{ id: string }>(sql`select id from public.compromissos
+        where espaco_id = ${dono.espacoId}::uuid and grupo_id = ${DEMO_IDS.grupoPaginaResponsavelManha}::uuid
+          and dia = '2026-12-31' and tipo = 'grupo' and situacao = 'prevista'`)
+      expect(regular.rows).toHaveLength(1)
+      const id = regular.rows[0]!.id
+      const resultado = motivo === 'chuva'
+        ? await cancelarCompromisso(executar, dono, id, { motivo }, { agora: AGORA })
+        : await remarcarCompromisso(executar, dono, id, { dia: '2027-01-02', horaInicio: '11:30' }, { agora: AGORA })
+      expect(resultado.ok).toBe(true)
+      const link = await gerarLink(executar, dono, { pessoaId: DEMO_IDS.carlaA, finalidade: 'pagina_responsavel' })
+      if (!link.ok) throw new Error('Falha ao gerar link para a regressão do CA3.')
+      await page.goto(`${ambiente.baseUrl}${link.dados.url}`)
+      const ana = page.getByRole('region', { name: 'Ana', exact: true })
+      await expect(ana.getByText('Quinta, 10:00 (60 min)')).toBeVisible()
+      await expect(ana.getByText(motivo === 'chuva' ? 'Cancelada: chuva' : 'Cancelada: remarcada para outro dia')).toBeVisible()
+      await expect(ana.getByText(/31\/12\/2026/)).toHaveCount(1)
+      await expect(ana.getByText('10:00', { exact: true })).toHaveCount(0)
+      expect(await page.locator('body').textContent()).not.toMatch(/31\/12\/2026,\s*10:00/)
+      await expect(page.getByText(/01\/01\/2027/)).toHaveCount(0)
+      await expect(page.getByText('Sexta, 16:00 (60 min)')).toBeVisible()
+      if (motivo === 'remarcada') {
+        await expect(ana.getByText(/02\/01\/2027/)).toBeVisible()
+        await expect(ana.getByText('11:30', { exact: true })).toBeVisible()
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+    } finally { await ambiente.fechar() }
+  })
+}
 
 test('COM.10: três crianças, nomes longos, campos ausentes e fonte 200% cabem em 320, 375, 768 e 1280 px', async ({ page }) => {
   await page.route('**/api/publico/link', (rota) => rota.fulfill({ json: { valido: true, finalidade: 'pagina_responsavel', paginaResponsavel: PAGINA_RESPONSAVEL_CENARIOS.pior } }))

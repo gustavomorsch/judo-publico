@@ -77,13 +77,8 @@ SELECT pg_catalog.jsonb_build_object(
       'grupos', COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
         'id', g.id, 'nome', g.nome, 'local', l.nome,
         'horarios', COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-          'dia', ds::date::text, 'horaInicio', g.hora_inicio::text, 'duracaoMin', g.duracao_min) ORDER BY ds)
-          FROM pg_catalog.generate_series(pg_catalog.date_trunc('week', e.hoje),
-            pg_catalog.date_trunc('week', e.hoje) + interval '6 days', interval '1 day') ds
-          WHERE extract(isodow FROM ds)::int = ANY(g.dias_semana)
-            AND ds::date >= g.inicio_em AND (g.fim_em IS NULL OR ds::date < g.fim_em)
-            AND EXISTS (SELECT 1 FROM public.vinculos v WHERE v.espaco_id = e.id AND v.pessoa_id = d.id
-              AND v.grupo_id = g.id AND v.inicio_em <= ds::date AND (v.fim_em IS NULL OR v.fim_em > ds::date))
+          'diaSemana', ds, 'horaInicio', g.hora_inicio::text, 'duracaoMin', g.duracao_min) ORDER BY ds)
+          FROM pg_catalog.unnest(g.dias_semana) ds
         ), '[]'::jsonb)) ORDER BY g.nome, g.id)
         FROM public.grupos g JOIN public.locais l ON l.espaco_id = g.espaco_id AND l.id = g.local_id
         WHERE g.espaco_id = e.id AND g.inicio_em <= e.hoje AND (g.fim_em IS NULL OR g.fim_em > e.hoje)

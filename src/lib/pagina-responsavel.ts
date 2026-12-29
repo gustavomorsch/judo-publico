@@ -1,5 +1,6 @@
 import type { TrocasDicionarioEspaco } from '../pacotes/tipos.ts'
 import type { MotivoCancelamento } from './agenda.ts'
+import type { DiaSemana } from './grupos.ts'
 import type { PreferenciaEnvioDto } from './preferencias-envio.ts'
 import type { MarcaPublicaAvaliacaoDto } from './reputacao.ts'
 
@@ -10,7 +11,7 @@ export interface CriancaPaginaResponsavelDto {
     id: string
     nome: string
     local: string
-    horarios: Array<{ dia: string; horaInicio: string; duracaoMin: number }>
+    horarios: Array<{ diaSemana: DiaSemana; horaInicio: string; duracaoMin: number }>
   }>
   compromissos?: Array<{
     id: string
