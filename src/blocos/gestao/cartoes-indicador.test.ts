@@ -1016,36 +1016,29 @@ describe('histórico de "Em atraso" no fim do mês anterior (GES.5)', () => {
     })
   })
 
-  it('mostra o valor do mês passado no cartão com o seed de demonstração intacto no meio do mês (e no dia 1 e dia 25)', async () => {
-    const casos = [
-      { dia: '2026-11-15T15:00:00.000Z', esperadoAnterior: 52_400, trecho: 'outubro R$ 524,00' },
-      { dia: '2026-11-01T15:00:00.000Z', esperadoAnterior: 32_400, trecho: 'outubro R$ 324,00' },
-      { dia: '2026-11-25T15:00:00.000Z', esperadoAnterior: 52_400, trecho: 'outubro R$ 524,00' },
-    ] as const
-
-    for (const caso of casos) {
-      const bancoCaso = await prepararBanco()
-      try {
-        const agora = new Date(caso.dia)
-        await semearEspacosDemo(bancoCaso.db, { agora })
-        const res = await obterCartoesIndicadores(criarExecutorLeitura(bancoCaso), DONO_A, {
-          painel: 'financeiro',
-          indicadores: INDICADORES_PRODUCAO,
-          agora: () => agora,
-        })
-        expect(res.ok).toBe(true)
-        if (!res.ok) return
-        const cartaoAtraso = res.dados.cartoes.find((c) => c.indicadorId === 'dinheiro.em_atraso')!
-        expect(cartaoAtraso.anterior).toEqual({
-          mes: '2026-10',
-          valor: caso.esperadoAnterior,
-          confiavel: true,
-        })
-        expect(formatarLinhaComoEsta(cartaoAtraso, res.dados.periodo)).toContain(caso.trecho)
-      } finally {
-        await bancoCaso.fechar()
-      }
-    }
+  // Um banco por teste: os três seguidos passavam do limite de 15 s no CI.
+  it.each([
+    { momento: 'no meio do mês', dia: '2026-11-15T15:00:00.000Z', esperadoAnterior: 52_400, trecho: 'outubro R$ 524,00' },
+    { momento: 'no dia 1', dia: '2026-11-01T15:00:00.000Z', esperadoAnterior: 32_400, trecho: 'outubro R$ 324,00' },
+    { momento: 'no dia 25', dia: '2026-11-25T15:00:00.000Z', esperadoAnterior: 52_400, trecho: 'outubro R$ 524,00' },
+  ])('mostra o valor do mês passado no cartão com o seed de demonstração intacto $momento', async ({ dia, esperadoAnterior, trecho }) => {
+    banco = await prepararBanco()
+    const agora = new Date(dia)
+    await semearEspacosDemo(banco.db, { agora })
+    const res = await obterCartoesIndicadores(criarExecutorLeitura(banco), DONO_A, {
+      painel: 'financeiro',
+      indicadores: INDICADORES_PRODUCAO,
+      agora: () => agora,
+    })
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    const cartaoAtraso = res.dados.cartoes.find((c) => c.indicadorId === 'dinheiro.em_atraso')!
+    expect(cartaoAtraso.anterior).toEqual({
+      mes: '2026-10',
+      valor: esperadoAnterior,
+      confiavel: true,
+    })
+    expect(formatarLinhaComoEsta(cartaoAtraso, res.dados.periodo)).toContain(trecho)
   })
 
   it('respeita virada de ano no fuso do espaço (janeiro compara com dezembro do ano anterior)', async () => {
