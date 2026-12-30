@@ -9,7 +9,7 @@ it('preserva todo o schema e a FK composta de eventos ao remover o ciclo entre b
   expect(atual.tables['public.eventos']?.foreignKeys.eventos_espaco_pessoa_fk).toEqual(
     anterior.tables['public.eventos'].foreignKeys.eventos_espaco_pessoa_fk,
   )
-  const migracao = JSON.parse(readFileSync('drizzle/meta/0170_snapshot.json', 'utf8'))
+  const migracao = JSON.parse(readFileSync('drizzle/meta/0171_snapshot.json', 'utf8'))
   expect(await generateMigration(migracao, atual)).toEqual([])
   expect(atual.tables['public.toques_acao']).toBeDefined()
   expect(atual.tables['public.toques_acao']?.uniqueConstraints.toques_acao_espaco_id_id_unique).toBeDefined()
@@ -454,4 +454,15 @@ it('mantém 0169/0170 do GES.5 estritamente posteriores à 0168 no relógio usad
   expect(m170?.tag).toBe('0170_rls_toques_acao_ges5')
   expect(m169!.when).toBeGreaterThan(m168!.when)
   expect(m170!.when).toBeGreaterThan(m169!.when)
+})
+
+it('mantém 0171 do RET.1 estritamente posterior à 0170 no relógio usado pelo migrador', () => {
+  const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
+    entries: Array<{ idx: number; when: number; tag: string }>
+  }
+  const m170 = journal.entries.find((entrada) => entrada.idx === 170)
+  const m171 = journal.entries.find((entrada) => entrada.idx === 171)
+  expect(m170?.tag).toBe('0170_rls_toques_acao_ges5')
+  expect(m171?.tag).toBe('0171_retencao_cuidado_ret1')
+  expect(m171!.when).toBeGreaterThan(m170!.when)
 })

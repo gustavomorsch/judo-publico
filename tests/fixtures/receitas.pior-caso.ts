@@ -4,7 +4,7 @@ import { PACOTE_ARTES_MARCIAIS } from '../../src/pacotes/index.ts'
 
 const t = criarTradutorDoEspaco({ pacoteId: PACOTE_ARTES_MARCIAIS.id })
 export const receitasDemo: ReceitaEspacoDto[] = PACOTE_ARTES_MARCIAIS.receitas.map((item) => ({
-  chave: item.chave, nome: item.nome(t), descricao: item.descricao(t), disponivel: false, ligada: false, modo: 'aprovacao',
+  chave: item.chave, nome: item.nome(t), descricao: item.descricao(t), disponivel: item.disponivel, ligada: false, modo: 'aprovacao',
   campos: item.campos, parametros: lerParametrosReceita(item.campos),
 }))
 export const receitasUm = receitasDemo.filter((item) => item.chave === 'retencao.cuidado')

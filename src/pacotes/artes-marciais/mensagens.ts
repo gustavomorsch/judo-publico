@@ -44,6 +44,14 @@ export const MODELOS_MENSAGEM_ARTES_MARCIAIS: readonly DefinicaoModeloMensagemPa
       'Oi, {{responsavel}}! Sentimos falta de {{aluno}} aqui na {{escola}}. Quando quiser voltar a treinar com a gente, é só avisar.',
   },
   {
+    chave: 'cuidado',
+    titulo: 'Mensagem de cuidado',
+    // Categoria provisória, a confirmar no COM.5.
+    categoriaMeta: 'utilidade',
+    variaveis: ['responsavel', 'aluno', 'escola'],
+    texto: 'Oi, {{responsavel}}! Senti falta de {{aluno}} nas últimas aulas. Está tudo bem?',
+  },
+  {
     chave: 'pesquisa_saida',
     titulo: 'Pesquisa de saída',
     categoriaMeta: 'utilidade',

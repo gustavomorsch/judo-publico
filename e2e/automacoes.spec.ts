@@ -2,11 +2,23 @@ import { receitasDemo, receitasPiorCaso, receitasUm, receitasParaRevisao } from 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { expect, test, type Page } from '@playwright/test'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../scripts/seed-demo.ts'
-import { registrarEvento, tarefas } from '../src/blocos/nucleo/index.ts'
-import { execucoes, receitas, criarExecutoresReceitas, definirReceitaNoBanco, executarReceitaNoBanco } from '../src/blocos/automacoes/index.ts'
+import { registrarMensagemRecebidaWhatsapp } from '../src/blocos/atendimento/index.ts'
+import { gerarId, registrarEvento, tarefas } from '../src/blocos/nucleo/index.ts'
+import {
+  execucoes,
+  receitas,
+  criarExecutoresReceitas,
+  definirReceitaNoBanco,
+  despacharReceitasNoBanco,
+  executarReceitaNoBanco,
+} from '../src/blocos/automacoes/index.ts'
+import { marcarMensagemEnviada, mensagens } from '../src/blocos/comunicacao/index.ts'
+import { TIPO_EVENTO_AUSENCIA_REGISTRADA } from '../src/lib/presencas.ts'
+import { CHAVE_RECEITA_CUIDADO } from '../src/receitas/cuidado.ts'
+import { RECEITAS_PRODUCAO } from '../src/receitas/index.ts'
 import { receitaTeste } from '../src/receitas/teste.ts'
 import { executarRodadaAgendadorNoBanco } from '../src/servidor/agendador.ts'
 import { CENARIO_DEMO } from '../tests/isolamento/motor.ts'
@@ -347,9 +359,9 @@ test('AUT.1: operador vê /rahz/rotinas, dispara resumo e usa Tentar de novo; do
     await expect(pageDono.getByRole('heading', { name: 'Automações' })).toBeVisible()
     await expect(pageDono.getByText('Gerar mensalidades: rodou hoje às 06:00')).toBeVisible()
 
-    // AUT.3: catálogo real, ajuste persistido e ativação recusada também na API.
+    // AUT.3 + RET.1: catálogo real, retencao.cuidado disponível e as outras sete indisponíveis.
     await expect(pageDono.getByRole('list', { name: 'Lista de receitas do pacote' }).getByRole('listitem')).toHaveCount(8)
-    await expect(pageDono.getByText('Disponível em breve', { exact: true })).toHaveCount(8)
+    await expect(pageDono.getByText('Disponível em breve', { exact: true })).toHaveCount(7)
     const cuidado = pageDono.getByRole('form', { name: 'Ajustes de Cuidado depois de faltas' })
     await expect(cuidado.getByLabel('Faltas seguidas')).toHaveValue('3')
     await cuidado.getByLabel('Faltas seguidas').fill('4')
@@ -357,11 +369,12 @@ test('AUT.1: operador vê /rahz/rotinas, dispara resumo e usa Tentar de novo; do
     await expect(cuidado.getByRole('status')).toHaveText('Ajustes salvos.')
     await pageDono.reload()
     await expect(pageDono.getByLabel('Faltas seguidas')).toHaveValue('4')
-    await expect(pageDono.getByRole('checkbox', { name: 'Ligar Cuidado depois de faltas' })).toBeDisabled()
-    const ativacao = await pageDono.request.patch(`${srv.urlBase}/api/automacoes/receitas/retencao.cuidado`, {
-      data: { ligada: true, modo: 'aprovacao', parametros: { faltasSeguidas: 4 } },
+    await expect(pageDono.getByRole('checkbox', { name: 'Ligar Cuidado depois de faltas' })).toBeEnabled()
+    await expect(pageDono.getByRole('checkbox', { name: 'Ligar Aniversário' })).toBeDisabled()
+    const ativacaoIndisponivel = await pageDono.request.patch(`${srv.urlBase}/api/automacoes/receitas/comunicacao.aniversario`, {
+      data: { ligada: true, modo: 'aprovacao', parametros: { hora: 9 } },
     })
-    expect(ativacao.status()).toBe(409)
+    expect(ativacaoIndisponivel.status()).toBe(409)
 
     // A mesma tela recebe vazio, um item e o pior dicionário permitido, sem rota especial de produção.
     for (const receitas of [[], receitasUm, receitasPiorCaso, receitasParaRevisao, receitasDemo]) {
@@ -492,6 +505,97 @@ test('AUT.4: Hoje, aprovação real pela fila, descarte, confirmação na págin
       expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
     }
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
+  } finally {
+    await ctx.close()
+    await srv.fechar()
+  }
+})
+
+test('RET.1: ligar Cuidado depois de faltas, aprovar prévia em 375 px, preparar mensagem e ver resposta em Pendentes', async ({ browser }) => {
+  const srv = await subirServidorAutomacoesE2e()
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 } })
+  try {
+    const dono = <T,>(fn: (tx: TransacaoNodePg) => Promise<T>) =>
+      comTransacaoNoBanco(srv.banco.db, CENARIO_DEMO.donoA, (tx) => fn(tx as unknown as TransacaoNodePg))
+    const sistema = <T,>(fn: (tx: TransacaoNodePg) => Promise<T>) =>
+      comTransacaoSistemaNoBanco(srv.banco.db, DEMO_IDS.espacoA, (tx) => fn(tx as unknown as TransacaoNodePg))
+
+    const page = await ctx.newPage()
+    await entrarComCodigo(page, srv.urlBase, DEMO_EMAILS.donoA, srv.aguardarCodigo, srv.banco)
+
+    // 1. Liga a receita "Cuidado depois de faltas" em Configurações > Automações com 2 faltas.
+    await page.goto(`${srv.urlBase}/configuracoes/automacoes`)
+    const formCuidado = page.getByRole('form', { name: 'Ajustes de Cuidado depois de faltas' })
+    await formCuidado.getByRole('checkbox', { name: 'Ligar Cuidado depois de faltas' }).check()
+    await formCuidado.getByLabel('Faltas seguidas').fill('2')
+    await formCuidado.getByRole('button', { name: 'Salvar ajustes de Cuidado depois de faltas' }).click()
+    await expect(formCuidado.getByRole('status')).toHaveText('Ajustes salvos.')
+
+    // 2. Evento real de ausência de Ana (que já tem 4 faltas seguidas no seed) gera execução e vai para Aprovar.
+    const agoraReal = new Date()
+    await dono((tx) =>
+      registrarEvento(tx, CENARIO_DEMO.donoA, {
+        tipo: TIPO_EVENTO_AUSENCIA_REGISTRADA,
+        pessoaId: DEMO_IDS.anaA,
+        alvoTipo: 'presenca',
+        alvoId: gerarId(),
+        dados: { compromissoId: DEMO_IDS.aulaPassadaA, situacao: 'falta' },
+      }),
+    )
+    await sistema(async (tx) => {
+      await despacharReceitasNoBanco(tx, DEMO_IDS.espacoA, RECEITAS_PRODUCAO, agoraReal)
+      const agendadas = await tx
+        .select({ id: execucoes.id })
+        .from(execucoes)
+        .innerJoin(receitas, eq(receitas.id, execucoes.receitaId))
+        .where(and(eq(receitas.chave, CHAVE_RECEITA_CUIDADO), eq(execucoes.situacao, 'agendada')))
+      for (const item of agendadas) {
+        await executarReceitaNoBanco(tx, DEMO_IDS.espacoA, item.id, RECEITAS_PRODUCAO, agoraReal)
+      }
+    })
+
+    // 3. Em /aprovar (375 px), dono vê a prévia de Carla/Ana e aprova.
+    await page.goto(`${srv.urlBase}/aprovar`)
+    await expect(page.getByRole('heading', { name: 'Cuidado depois de faltas' })).toBeVisible()
+    await expect(page.getByText('Carla Souza')).toBeVisible()
+    await expect(page.getByText('Oi, Carla! Senti falta de Ana nas últimas aulas. Está tudo bem?')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
+
+    await page.getByRole('button', { name: 'Aprovar', exact: true }).click()
+    await expect(page.getByRole('status')).toContainText('Decisões registradas: 1')
+
+    // 4. Fila executa e prepara a mensagem em "Mensagens a enviar".
+    await executarRodadaAgendadorNoBanco(srv.banco.db, {
+      agora: new Date(),
+      gatilho: 'hora',
+      rotinas: [],
+      executores: criarExecutoresReceitas(RECEITAS_PRODUCAO),
+    })
+    await expect(page.getByText(/Mensagens preparadas: 1. Falhas: 0./)).toBeVisible()
+
+    // 5. Dono marca a mensagem como enviada e mãe responde em até 72h -> aparece em /pendentes como "Resposta ao cuidado: Carla (Ana)".
+    const [msgCuidado] = await srv.banco.db
+      .select()
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, DEMO_IDS.espacoA), eq(mensagens.modeloChave, 'cuidado')))
+    expect(msgCuidado).toBeDefined()
+    const enviadaEm = new Date(AGORA_FIXO_E2E.getTime() - 2 * 60 * 60 * 1000)
+    await marcarMensagemEnviada((_c, fn) => dono(fn), CENARIO_DEMO.donoA, msgCuidado!.id, {}, { agora: () => enviadaEm })
+    const respostaEm = new Date(AGORA_FIXO_E2E.getTime() - 30 * 60 * 1000)
+    await sistema((tx) =>
+      registrarMensagemRecebidaWhatsapp({
+        tx,
+        espacoId: DEMO_IDS.espacoA,
+        telefone: '+5521999990020',
+        enviadaEm: respostaEm,
+        recebidaEm: respostaEm,
+      }),
+    )
+
+    await page.goto(`${srv.urlBase}/pendentes`)
+    await expect(page.getByRole('heading', { name: 'Resposta ao cuidado: Carla (Ana)' })).toBeVisible()
+    await expect(page.getByText('Resposta ao cuidado', { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
   } finally {
     await ctx.close()

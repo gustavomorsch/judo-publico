@@ -990,3 +990,54 @@ export async function contarMensagensPorOrigemModeloNoBanco(
   }
   return { preparadas, enviadas }
 }
+
+export interface EnvioCuidadoRecenteBanco {
+  id: string
+  pessoaId: string
+  telefone: string
+  execucaoId: string
+  enviadaEm: Date
+}
+
+// Mensagens de cuidado já marcadas como enviadas na janela consultada (RET.1).
+// Somente mensagens com enviada_em preenchida contam para identificar respostas em Pendentes.
+export async function listarEnviosCuidadoRecentesNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  janela: { desde: Date; ate: Date },
+): Promise<EnvioCuidadoRecenteBanco[]> {
+  const linhas = await tx
+    .select({
+      id: mensagens.id,
+      pessoaId: mensagens.pessoaId,
+      telefone: mensagens.telefone,
+      origemId: mensagens.origemId,
+      enviadaEm: mensagens.enviadaEm,
+    })
+    .from(mensagens)
+    .where(
+      and(
+        eq(mensagens.espacoId, espacoId),
+        eq(mensagens.origemBloco, 'automacoes'),
+        eq(mensagens.modeloChave, 'cuidado'),
+        sql`${mensagens.origemId} is not null`,
+        sql`${mensagens.enviadaEm} is not null`,
+        sql`${mensagens.situacao} <> 'descartada'`,
+        sql`${mensagens.enviadaEm} >= ${janela.desde.toISOString()}::timestamptz`,
+        sql`${mensagens.enviadaEm} < ${janela.ate.toISOString()}::timestamptz`,
+      ),
+    )
+    .orderBy(desc(mensagens.enviadaEm), desc(mensagens.id))
+
+  return linhas
+    .filter((linha): linha is typeof linha & { origemId: string; enviadaEm: Date } =>
+      linha.origemId !== null && linha.enviadaEm !== null,
+    )
+    .map((linha) => ({
+      id: linha.id,
+      pessoaId: linha.pessoaId,
+      telefone: linha.telefone,
+      execucaoId: linha.origemId,
+      enviadaEm: linha.enviadaEm,
+    }))
+}

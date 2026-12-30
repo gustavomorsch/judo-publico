@@ -1198,6 +1198,13 @@
       "when": 1798571212313,
       "tag": "0170_rls_toques_acao_ges5",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1798588196898,
+      "tag": "0171_retencao_cuidado_ret1",
+      "breakpoints": true
     }
   ]
 }

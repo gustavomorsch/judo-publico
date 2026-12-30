@@ -693,6 +693,14 @@ interface GrupoPendenteAtendimento {
   tipoReconhecido: TipoReconhecidoContato
   esperandoDesde: Date
   vistoAte: Date
+  esperasContatos: Date[]
+}
+
+export interface ItemPendenteAtendimentoComMeta {
+  item: ItemPendenteBruto
+  telefone: string
+  pessoaId: string | null
+  esperasContatos: Date[]
 }
 
 // Regra única para listar e contar pendentes do atendimento (ATD.4):
@@ -735,6 +743,7 @@ async function consultarGruposPendentesAtendimentoNoBanco(
     tipo_reconhecido: TipoReconhecidoContato
     esperando_desde: string
     visto_ate: string
+    esperas_contatos: string[]
   }>(sql`
     with pendentes as (
       select
@@ -754,7 +763,11 @@ async function consultarGruposPendentesAtendimentoNoBanco(
       select
         p.telefone,
         min(p.esperando_contato) as esperando_desde,
-        max(p.ultima_mensagem_em) as visto_ate
+        max(p.ultima_mensagem_em) as visto_ate,
+        array_agg(
+          to_char(p.esperando_contato at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+          order by p.esperando_contato asc
+        ) as esperas_contatos
       from pendentes p
       group by p.telefone
     ),
@@ -773,7 +786,8 @@ async function consultarGruposPendentesAtendimentoNoBanco(
       mr.pessoa_id::text as pessoa_id,
       mr.tipo_reconhecido,
       to_char(a.esperando_desde at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as esperando_desde,
-      to_char(a.visto_ate at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as visto_ate
+      to_char(a.visto_ate at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as visto_ate,
+      a.esperas_contatos
     from agrupados a
     join mais_recente mr on mr.telefone = a.telefone
     order by a.esperando_desde asc, mr.id asc
@@ -786,6 +800,7 @@ async function consultarGruposPendentesAtendimentoNoBanco(
     tipoReconhecido: linha.tipo_reconhecido,
     esperandoDesde: new Date(linha.esperando_desde),
     vistoAte: new Date(linha.visto_ate),
+    esperasContatos: (linha.esperas_contatos ?? []).map((iso) => new Date(iso)),
   }))
 }
 
@@ -797,10 +812,10 @@ export async function contarPendentesAtendimentoNoBanco(
   return grupos.length
 }
 
-export async function listarPendentesAtendimentoNoBanco(
+export async function listarPendentesAtendimentoComMetaNoBanco(
   contexto: ContextoPendentes,
   parametros: { limite: number },
-): Promise<ItemPendenteBruto[]> {
+): Promise<ItemPendenteAtendimentoComMeta[]> {
   const grupos = await consultarGruposPendentesAtendimentoNoBanco(contexto.tx, contexto.espacoId)
   const pagina = grupos.slice(0, parametros.limite)
   if (pagina.length === 0) return []
@@ -826,14 +841,27 @@ export async function listarPendentesAtendimentoNoBanco(
     const pessoaNome = grupo.pessoaId ? (nomesPorPessoa.get(grupo.pessoaId) ?? null) : null
     const dependentes = grupo.pessoaId ? (dependentesPorResponsavel.get(grupo.pessoaId) ?? []) : []
     return {
-      id: grupo.id,
-      titulo: pessoaNome ?? formatarTelefonePendente(grupo.telefone),
-      tipo: formatarIdentificacaoContato(grupo.tipoReconhecido, contexto.t, dependentes),
-      esperandoDesde: grupo.esperandoDesde,
-      vistoAte: grupo.vistoAte,
-      linkConversa: montarLinkConversaWhatsapp(grupo.telefone),
+      item: {
+        id: grupo.id,
+        titulo: pessoaNome ?? formatarTelefonePendente(grupo.telefone),
+        tipo: formatarIdentificacaoContato(grupo.tipoReconhecido, contexto.t, dependentes),
+        esperandoDesde: grupo.esperandoDesde,
+        vistoAte: grupo.vistoAte,
+        linkConversa: montarLinkConversaWhatsapp(grupo.telefone),
+      },
+      telefone: grupo.telefone,
+      pessoaId: grupo.pessoaId,
+      esperasContatos: grupo.esperasContatos,
     }
   })
+}
+
+export async function listarPendentesAtendimentoNoBanco(
+  contexto: ContextoPendentes,
+  parametros: { limite: number },
+): Promise<ItemPendenteBruto[]> {
+  const entradas = await listarPendentesAtendimentoComMetaNoBanco(contexto, parametros)
+  return entradas.map((entrada) => entrada.item)
 }
 
 // Marca como resolvidos todos os contatos pendentes daquele telefone até a hora vista na tela (ATD.4).

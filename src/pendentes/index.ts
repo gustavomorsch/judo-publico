@@ -1,6 +1,6 @@
 // Registro central e agregador de pendentes por bloco (ATD.4), fora de src/blocos/ para evitar ciclos.
 import { eq, sql } from 'drizzle-orm'
-import { FONTE_PENDENTES_ATENDIMENTO } from '../blocos/atendimento/index.ts'
+import { FONTE_PENDENTES_ATENDIMENTO_COM_CUIDADO } from './cuidado.ts'
 import {
   blocoLigado,
   criarTradutorDoEspaco,
@@ -43,10 +43,10 @@ export function montarFontesPendentes(
   return Object.freeze([...fontes])
 }
 
-// Registro de produção: hoje apenas o atendimento contribui; RET.1 e REP.3 entrarão em cards próprios.
+// Registro de produção: atendimento (enriquecido com respostas ao cuidado, RET.1); REP.3 entrará em card próprio.
 // Fontes de teste nunca entram aqui.
 export const FONTES_PENDENTES_PRODUCAO: readonly FontePendentes[] = montarFontesPendentes([
-  FONTE_PENDENTES_ATENDIMENTO,
+  FONTE_PENDENTES_ATENDIMENTO_COM_CUIDADO,
 ])
 
 export interface OpcoesPendentesBase {

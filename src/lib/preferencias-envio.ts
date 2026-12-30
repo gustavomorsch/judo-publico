@@ -33,6 +33,7 @@ export const MAPA_MODELO_TIPO_PREFERENCIA: Readonly<Record<string, TipoPreferenc
   boas_vindas: 'avisos',
   campanha_avaliacao: 'avaliacao',
   consentimento: 'avisos',
+  cuidado: 'cuidado',
   lembrete_antes: 'lembretes_pagamento',
   lembrete_depois: 'lembretes_pagamento',
   pesquisa_saida: 'cuidado',

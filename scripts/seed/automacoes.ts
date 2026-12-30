@@ -36,7 +36,7 @@ export const seedAutomacoes: SeedBloco = {
       concluidaEm: ['agendada', 'aguardando_aprovacao'].includes(item.situacao) ? null : dataRegistro,
     }))).onConflictDoNothing()
 
-    // Exemplo de ajuste do dono: três faltas, sem ligar a receita indisponível.
+    // Exemplo de ajuste do dono: três faltas, nascendo desligada e em aprovação (disponível desde RET.1).
     await db.insert(receitas).values({
       id: DEMO_IDS.receitaCuidadoA, espacoId: DEMO_IDS.espacoA, chave: 'retencao.cuidado',
       ligada: false, modo: 'aprovacao', parametros: { faltasSeguidas: 3 },

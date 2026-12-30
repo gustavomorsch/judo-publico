@@ -105,6 +105,7 @@ it('define o pacote artes-marciais com os oito blocos, dicionário completo e re
     'consentimento',
     'boas_vindas',
     'reativacao',
+    'cuidado',
     'pesquisa_saida',
     'campanha_avaliacao',
   ])

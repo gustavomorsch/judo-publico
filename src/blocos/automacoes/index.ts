@@ -45,6 +45,7 @@ export {
   despacharReceitasNoBanco,
   executarReceitaNoBanco,
   LIMITE_EXECUCOES_POR_DESPACHO,
+  listarPessoasAlvoExecucoesNoBanco,
   ROTINAS_AUTOMACOES,
   TIPO_TAREFA_DESPACHAR_RECEITAS,
   TIPO_TAREFA_EXECUTAR_RECEITA,
@@ -60,4 +61,5 @@ export { criarRotasRegistroAutomacoes } from './rotas-registro.ts'
 export { listarRegistroNoBanco, resumoDoPeriodo, resumoDoPeriodoNoBanco } from './registro.ts'
 
 export { criarRotasAprovacoes } from './rotas-aprovacoes.ts'
+export { decidirAprovacoes, listarAprovacoesNoBanco, resultadoAprovacoesNoBanco } from './aprovacoes.ts'
 export { ENCAIXES_AUTOMACOES } from './encaixes.ts'

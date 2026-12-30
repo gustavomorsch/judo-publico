@@ -55,15 +55,17 @@ describe('AUT.3: catálogo, ajustes e contrato do motor real', () => {
     }
   }
 
-  it('CA1: lista as oito indisponíveis, com padrões, sem inserir linha na leitura', async () => {
+  it('CA1: lista as oito receitas com padrões, só retencao.cuidado disponível, sem inserir linha na leitura', async () => {
     const resultado = await dono((tx) => listarReceitasPacoteNoBanco(tx, CENARIO_DEMO.donoA))
     expect(resultado.ok).toBe(true)
     if (!resultado.ok) throw new Error('Lista recusada')
     expect(resultado.dados.receitas).toHaveLength(8)
-    expect(resultado.dados.receitas.every((item) => !item.ligada && !item.disponivel && item.modo === 'aprovacao')).toBe(true)
+    expect(resultado.dados.receitas.every((item) => !item.ligada && item.modo === 'aprovacao')).toBe(true)
+    expect(resultado.dados.receitas.filter((item) => item.disponivel).map((item) => item.chave)).toEqual(['retencao.cuidado'])
+    expect(resultado.dados.receitas.filter((item) => !item.disponivel)).toHaveLength(7)
     expect(resultado.dados.receitas.find((item) => item.chave === CUIDADO.chave)?.parametros).toEqual({ faltasSeguidas: 2 })
     expect(await banco.db.select().from(receitas)).toEqual([])
-    expect(RECEITAS_PRODUCAO).toEqual([])
+    expect(RECEITAS_PRODUCAO.map((item) => item.chave)).toEqual(['retencao.cuidado'])
   })
 
   it('nomes e descrições respeitam os termos e o gênero do dicionário do espaço', async () => {
@@ -190,13 +192,13 @@ describe('AUT.3: catálogo, ajustes e contrato do motor real', () => {
     hono.route('/', criarRotasReceitas({ executarTransacao: (_env, ctx, fn) => comTransacaoNoBanco(banco.db, ctx, (tx) => fn(tx as unknown as TransacaoNodePg)) }))
     return hono
   }
-  it('rota recusa ligar cada indisponível e aceita ajustar o modo, exigindo confirmação de risco', async () => {
+  it('rota recusa ligar cada indisponível, permite ligar retencao.cuidado e exige confirmação de risco no automático', async () => {
     for (const item of PACOTE_ARTES_MARCIAIS.receitas) {
       const patch = (corpo: unknown) => app(CENARIO_DEMO.donoA).request(`/receitas/${item.chave}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
       })
       const parametros = lerParametrosReceita(item.campos)
-      expect((await patch({ ligada: true, modo: 'aprovacao', parametros })).status).toBe(409)
+      expect((await patch({ ligada: true, modo: 'aprovacao', parametros })).status).toBe(item.chave === 'retencao.cuidado' ? 200 : 409)
       const risco = item.blocosNecessarios.includes('dinheiro') || item.envioEmMassa
       const entrada = { ligada: false, modo: 'automatico', parametros }
       const semConfirmacao = await patch(entrada)
