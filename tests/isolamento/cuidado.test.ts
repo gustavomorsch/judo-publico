@@ -54,13 +54,14 @@ describe('RET.1: isolamento entre espaços (4 usuários) e permissões mínimas 
   })
 
   it('funções da 0171 têm SECURITY DEFINER, search_path vazio, EXECUTE só para app_sistema e não dão SELECT direto em tabelas sensíveis', async () => {
-    const funcoes = [
+    const funcoesSistema = [
       'privado.vinculos_e_pausas_pessoa_sistema(uuid)',
       'privado.marcacoes_pessoa_sistema(uuid, uuid[])',
       'privado.contato_principal_pessoa_sistema(uuid)',
+      'privado.descartar_cuidado_preparado_anterior_sistema(uuid, uuid)',
     ]
 
-    for (const assinatura of funcoes) {
+    for (const assinatura of funcoesSistema) {
       const privs = await banco.db.execute<{ papel: string; exec: boolean }>(sql`
         select
           p.papel,
@@ -76,6 +77,26 @@ describe('RET.1: isolamento entre espaços (4 usuários) e permissões mínimas 
       ])
     }
 
+    const funcoesTitular = [
+      'privado.previa_titular(uuid, text)',
+      'privado.apagar_dados_titular_bloco(uuid, text, uuid)',
+    ]
+    for (const assinatura of funcoesTitular) {
+      const privs = await banco.db.execute<{ papel: string; exec: boolean }>(sql`
+        select
+          p.papel,
+          pg_catalog.has_function_privilege(p.papel, ${assinatura}, 'EXECUTE') as exec
+        from (values ('app_auth'), ('app_publico'), ('app_sistema'), ('app_usuario')) as p(papel)
+        order by p.papel
+      `)
+      expect(privs.rows, assinatura).toEqual([
+        { papel: 'app_auth', exec: false },
+        { papel: 'app_publico', exec: false },
+        { papel: 'app_sistema', exec: false },
+        { papel: 'app_usuario', exec: true },
+      ])
+    }
+
     const defs = await banco.db.execute<{ proname: string; prosecdef: boolean; proconfig: string[] | null }>(sql`
       select p.proname, p.prosecdef, p.proconfig
       from pg_catalog.pg_proc p
@@ -84,11 +105,14 @@ describe('RET.1: isolamento entre espaços (4 usuários) e permissões mínimas 
         and p.proname in (
           'vinculos_e_pausas_pessoa_sistema',
           'marcacoes_pessoa_sistema',
-          'contato_principal_pessoa_sistema'
+          'contato_principal_pessoa_sistema',
+          'descartar_cuidado_preparado_anterior_sistema',
+          'previa_titular',
+          'apagar_dados_titular_bloco'
         )
       order by p.proname
     `)
-    expect(defs.rows).toHaveLength(3)
+    expect(defs.rows).toHaveLength(6)
     for (const fn of defs.rows) {
       expect(fn.prosecdef, fn.proname).toBe(true)
       expect(fn.proconfig, fn.proname).toContain('search_path=""')
@@ -109,11 +133,18 @@ describe('RET.1: isolamento entre espaços (4 usuários) e permissões mínimas 
       { tabela: 'vinculos', sel: false },
     ])
 
-    // Nenhum outro papel pode chamar as funções da 0171 (42501).
+    // Nenhum outro papel pode chamar as funções de sistema da 0171 (42501).
     await esperarErroPg(
       () =>
         comTransacaoNoBanco(banco.db, CENARIO_DEMO.donoA, (tx) =>
           tx.execute(sql`select * from privado.contato_principal_pessoa_sistema(${DEMO_IDS.anaA}::uuid)`),
+        ),
+      '42501',
+    )
+    await esperarErroPg(
+      () =>
+        comTransacaoNoBanco(banco.db, CENARIO_DEMO.donoA, (tx) =>
+          tx.execute(sql`select privado.descartar_cuidado_preparado_anterior_sistema(${DEMO_IDS.anaA}::uuid, ${gerarId()}::uuid)`),
         ),
       '42501',
     )
@@ -145,7 +176,19 @@ describe('RET.1: isolamento entre espaços (4 usuários) e permissões mínimas 
     )
     expect(semEspacoVinculos.rows).toEqual([])
 
-    // No espaço B consultando Ana (espaço A) -> zero linhas.
+    const semEspacoMarcacoes = await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
+      tx.execute(sql`select * from privado.marcacoes_pessoa_sistema(${DEMO_IDS.filhoA2}::uuid, array[${DEMO_IDS.aulaFreqA8}::uuid])`),
+    )
+    expect(semEspacoMarcacoes.rows).toEqual([])
+
+    const semEspacoDescarte = await comTransacaoSistemaSemEspacoNoBanco(banco.db, (tx) =>
+      tx.execute<{ total: number }>(sql`
+        select privado.descartar_cuidado_preparado_anterior_sistema(${DEMO_IDS.anaA}::uuid, ${gerarId()}::uuid) as total
+      `),
+    )
+    expect(semEspacoDescarte.rows).toEqual([{ total: 0 }])
+
+    // No espaço B consultando dados do espaço A -> zero linhas.
     const espacoBContato = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoB, (tx) =>
       tx.execute(sql`select * from privado.contato_principal_pessoa_sistema(${DEMO_IDS.anaA}::uuid)`),
     )
@@ -161,7 +204,14 @@ describe('RET.1: isolamento entre espaços (4 usuários) e permissões mínimas 
     )
     expect(espacoBMarcacoes.rows).toEqual([])
 
-    // No espaço A (controle positivo) -> retorna Ana e contato principal Carla.
+    const espacoBDescarte = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoB, (tx) =>
+      tx.execute<{ total: number }>(sql`
+        select privado.descartar_cuidado_preparado_anterior_sistema(${DEMO_IDS.anaA}::uuid, ${gerarId()}::uuid) as total
+      `),
+    )
+    expect(espacoBDescarte.rows).toEqual([{ total: 0 }])
+
+    // No espaço A (controle positivo) -> retorna Ana com contato principal Carla e marcações de filhoA2.
     const espacoAContato = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
       tx.execute<{ pessoa_id: string; contato_id: string }>(sql`
         select pessoa_id::text, contato_id::text
@@ -169,6 +219,16 @@ describe('RET.1: isolamento entre espaços (4 usuários) e permissões mínimas 
       `),
     )
     expect(espacoAContato.rows).toEqual([{ pessoa_id: DEMO_IDS.anaA, contato_id: DEMO_IDS.carlaA }])
+
+    const espacoAMarcacoes = await comTransacaoSistemaNoBanco(banco.db, DEMO_IDS.espacoA, (tx) =>
+      tx.execute<{ compromisso_id: string; situacao: string | null }>(sql`
+        select compromisso_id::text, situacao
+        from privado.marcacoes_pessoa_sistema(${DEMO_IDS.filhoA2}::uuid, array[${DEMO_IDS.aulaFreqA8}::uuid])
+      `),
+    )
+    expect(espacoAMarcacoes.rows).toHaveLength(1)
+    expect(espacoAMarcacoes.rows[0]).toMatchObject({ compromisso_id: DEMO_IDS.aulaFreqA8 })
+    expect(espacoAMarcacoes.rows[0]!.situacao).toBeTruthy()
   })
 
   it('quatro usuários: aprovação e pendentes de cuidado do espaço A nunca vazam para equipe A, dono B ou membro de ambos com B ativo', async () => {

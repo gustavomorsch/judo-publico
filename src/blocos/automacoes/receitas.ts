@@ -479,3 +479,19 @@ export async function listarPessoasAlvoExecucoesNoBanco(
   }
   return mapa
 }
+
+// Lista os IDs de execuções ligadas a uma pessoa como cliente alvo (usado na exportação LGPD).
+export async function listarIdsExecucoesDaPessoaNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  pessoaId: string,
+): Promise<string[]> {
+  if (!PADRAO_UUID.test(pessoaId)) return []
+  const { rows } = await tx.execute<{ id: string }>(sql`
+    select ex.id::text as id
+    from public.execucoes ex
+    where ex.espaco_id = ${espacoId}::uuid
+      and ex.resultado ->> 'clienteId' = ${pessoaId}
+  `)
+  return rows.map((linha) => linha.id)
+}

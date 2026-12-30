@@ -10,6 +10,7 @@ import {
 import { ErroTarefaCodigo } from '../blocos/nucleo/index.ts'
 import {
   diaNoFuso,
+  idade,
   normalizarTelefoneE164,
   obterContatoPrincipalPessoaNoBanco,
   type ContatoPrincipalPessoaBanco,
@@ -30,6 +31,8 @@ import type { TransacaoNodePg } from '../servidor/transacao.ts'
 export const CHAVE_RECEITA_CUIDADO = 'retencao.cuidado'
 const MODELO_CUIDADO = 'cuidado'
 const SEMENTE_LOCK_CUIDADO_PESSOA = 4201
+const MOTIVO_SUBSTITUICAO_CUIDADO = 'Substituída por nova mensagem de cuidado.'
+const IDADE_MINIMA_CONTATO_PROPRIO = 18
 
 const CATALOGO_CUIDADO = RECEITAS_ARTES_MARCIAIS.find((item) => item.chave === CHAVE_RECEITA_CUIDADO)!
 
@@ -49,6 +52,7 @@ export type DestinatarioCuidadoResolvido =
 
 export function resolverDestinatarioCuidado(
   dados: ContatoPrincipalPessoaBanco,
+  hoje: string,
 ): DestinatarioCuidadoResolvido {
   if (dados.temResponsaveis) {
     if (!dados.contatoId || !dados.contatoNome) {
@@ -68,6 +72,12 @@ export function resolverDestinatarioCuidado(
       pessoaNome: dados.pessoaNome,
       ehProprioContato: false,
     }
+  }
+
+  // Sem responsável cadastrado: só usa a própria pessoa como contato se ela tiver 18 anos ou mais no dia local do espaço.
+  const anos = idade({ dataNascimento: dados.pessoaDataNascimento }, hoje)
+  if (anos === null || anos < IDADE_MINIMA_CONTATO_PROPRIO) {
+    return { ok: false, motivo: 'SEM_CONTATO_PRINCIPAL' }
   }
 
   const telefoneNormalizado = dados.pessoaTelefone
@@ -180,6 +190,7 @@ async function obterContatoPrincipalPessoaSistema(
     pessoa_id: string
     pessoa_nome: string
     pessoa_telefone: string | null
+    pessoa_data_nascimento: string | null
     tem_responsaveis: boolean
     contato_id: string | null
     contato_nome: string | null
@@ -189,6 +200,7 @@ async function obterContatoPrincipalPessoaSistema(
       pessoa_id::text as pessoa_id,
       pessoa_nome,
       pessoa_telefone,
+      to_char(pessoa_data_nascimento, 'YYYY-MM-DD') as pessoa_data_nascimento,
       tem_responsaveis,
       contato_id::text as contato_id,
       contato_nome,
@@ -201,6 +213,7 @@ async function obterContatoPrincipalPessoaSistema(
     pessoaId: linha.pessoa_id,
     pessoaNome: linha.pessoa_nome,
     pessoaTelefone: linha.pessoa_telefone,
+    pessoaDataNascimento: linha.pessoa_data_nascimento,
     temResponsaveis: Boolean(linha.tem_responsaveis),
     contatoId: linha.contato_id,
     contatoNome: linha.contato_nome,
@@ -265,6 +278,7 @@ async function verificarBloqueioRecenteCuidado(
           ex.situacao = 'executada'
           and m.id is not null
           and m.situacao = 'descartada'
+          and coalesce(m.motivo_regra, '') <> ${MOTIVO_SUBSTITUICAO_CUIDADO}
           and m.atualizado_em > ${agoraIso}::timestamptz - interval '14 days'
         )
         or (
@@ -356,7 +370,7 @@ export const receitaCuidado: DefinicaoReceita = {
     const dadosContato = await obterContatoPrincipalPessoaSistema(tx, pessoaId)
     if (!dadosContato) return 'DADOS_REMOVIDOS'
 
-    const dest = resolverDestinatarioCuidado(dadosContato)
+    const dest = resolverDestinatarioCuidado(dadosContato, hoje)
     if (!dest.ok) return dest.motivo
 
     // Usa as regras existentes do COM.6 e COM.7: bloqueia quem saiu do tipo "cuidado".
@@ -380,7 +394,7 @@ export const receitaCuidado: DefinicaoReceita = {
     return null
   },
 
-  previa: async ({ tx, espacoId, evento, sistema }) => {
+  previa: async ({ tx, espacoId, fuso, agora, evento, sistema }) => {
     const pessoaId = evento?.pessoaId
     if (!pessoaId) throw new ErroTarefaCodigo('DADOS_REMOVIDOS')
 
@@ -389,7 +403,8 @@ export const receitaCuidado: DefinicaoReceita = {
       : await obterContatoPrincipalPessoaNoBanco(tx, espacoId, pessoaId)
     if (!dadosContato) throw new ErroTarefaCodigo('DADOS_REMOVIDOS')
 
-    const dest = resolverDestinatarioCuidado(dadosContato)
+    const hoje = diaNoFuso(agora, fuso)
+    const dest = resolverDestinatarioCuidado(dadosContato, hoje)
     if (!dest.ok) throw new ErroTarefaCodigo(dest.motivo)
 
     const config = await lerConfiguracaoMensagensNoBanco(tx, espacoId)
@@ -405,14 +420,15 @@ export const receitaCuidado: DefinicaoReceita = {
     }
   },
 
-  acao: async ({ tx, espacoId, agora, execucaoId, evento, previaAprovada }) => {
+  acao: async ({ tx, espacoId, fuso, agora, execucaoId, evento, previaAprovada }) => {
     const pessoaId = evento?.pessoaId
     if (!pessoaId) throw new ErroTarefaCodigo('DADOS_REMOVIDOS')
 
     const dadosContato = await obterContatoPrincipalPessoaSistema(tx, pessoaId)
     if (!dadosContato) throw new ErroTarefaCodigo('DADOS_REMOVIDOS')
 
-    const dest = resolverDestinatarioCuidado(dadosContato)
+    const hoje = diaNoFuso(agora, fuso)
+    const dest = resolverDestinatarioCuidado(dadosContato, hoje)
     if (!dest.ok) throw new ErroTarefaCodigo(dest.motivo)
 
     const resultado = await prepararMensagemNoBanco(
@@ -440,6 +456,12 @@ export const receitaCuidado: DefinicaoReceita = {
       },
     )
     if (!resultado.ok) throw new ErroTarefaCodigo(resultado.code)
+
+    // Na mesma transação, descarta mensagem de cuidado anterior desta mesma pessoa que ficou esquecida como preparada.
+    await tx.execute(sql`
+      select privado.descartar_cuidado_preparado_anterior_sistema(${pessoaId}::uuid, ${execucaoId}::uuid)
+    `)
+
     return { mensagemId: resultado.dados.mensagem.id, clienteId: pessoaId }
   },
 }

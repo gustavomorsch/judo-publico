@@ -863,6 +863,7 @@ export interface ContatoPrincipalPessoaBanco {
   pessoaId: string
   pessoaNome: string
   pessoaTelefone: string | null
+  pessoaDataNascimento: string | null
   temResponsaveis: boolean
   contatoId: string | null
   contatoNome: string | null
@@ -880,6 +881,7 @@ export async function obterContatoPrincipalPessoaNoBanco(
       id: pessoas.id,
       nome: pessoas.nome,
       telefone: pessoas.telefone,
+      dataNascimento: pessoas.dataNascimento,
     })
     .from(pessoas)
     .where(and(eq(pessoas.espacoId, espacoId), eq(pessoas.id, pessoaId)))
@@ -895,6 +897,7 @@ export async function obterContatoPrincipalPessoaNoBanco(
     pessoaId: propria.id,
     pessoaNome: propria.nome,
     pessoaTelefone: propria.telefone,
+    pessoaDataNascimento: propria.dataNascimento ?? null,
     temResponsaveis: responsaveis.length > 0,
     contatoId: principal?.pessoaId ?? null,
     contatoNome: principal?.nome ?? null,

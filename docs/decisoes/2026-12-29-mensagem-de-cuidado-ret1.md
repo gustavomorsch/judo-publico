@@ -4,7 +4,7 @@
 - **Card:** RET.1 (`t_102f05b0`), receita `retencao.cuidado` e enriquecimento em `src/pendentes/`
 - **Base:** `dfdf3e127b18359e11ba4032dda87b3b29b5a0be` (`main`, com COM.10 e GES.5)
 - **Branch:** `gemini/ret1-mensagem-de-cuidado`
-- **Superfície sensível:** migration `0171_retencao_cuidado_ret1.sql` com três funções `SECURITY DEFINER` em `privado` para `app_sistema`, trava transacional no banco, regras de envio COM.6/COM.7, integração com Pendentes (ATD.4) e LGPD.
+- **Superfície sensível:** migration `0171_retencao_cuidado_ret1.sql` com quatro funções `SECURITY DEFINER` em `privado` para `app_sistema`, atualização de `privado.previa_titular` e `privado.apagar_dados_titular_bloco` (LGPD), trava transacional no banco, regras de envio COM.6/COM.7 e integração com Pendentes (ATD.4).
 - **Relacionadas:** AUT.2 (motor de receitas), AUT.3 (catálogo do pacote), AUT.4 (aprovação em lote), AUT.5 (registro de automações), COM.6 (regras de envio), COM.7 (sair da lista), PRE.7 (frequência e ausências seguidas), RET.2 (sinal de afastamento e pausas), ATD.4 (pendentes). Fora deste card: alerta de afastamento para o dono (RET.2), envio pela API da Meta, aprovação de modelos na Meta (COM.5), reprocessamento (AUT.6), aniversários (COM.9) e as outras sete receitas do pacote.
 
 ## 1. Objetivo
@@ -28,24 +28,28 @@ Avaliada na hora de agir e novamente depois da aprovação, usando sempre o esta
 1. **Trava por pessoa no banco:** `pg_advisory_xact_lock` com semente `4201` em `retencao.cuidado:<espacoId>:<pessoaId>` serializa dois eventos da mesma criança processados em paralelo, sem depender só de leitura.
 2. **Vínculo ativo e pausa:** exige vínculo ativo hoje no fuso do espaço (`SEM_VINCULO_ATIVO` se encerrado). Qualquer pausa ativa hoje no vínculo ativo impede a mensagem (`EM_PAUSA`). Pausas anteriores são descontadas dos períodos de vínculo com `descontarPausas` (RET.2) antes da contagem de faltas.
 3. **Sequência de ausências (regra única do PRE.7):** reaproveita `calcularAusenciasSeguidas` de `src/lib/frequencia.ts` sobre os compromissos realizados até hoje. Falta justificada, presença ou aula sem marcação interrompem a sequência; aula cancelada e aula só com visitante/experimental são ignoradas. Se a chamada for corrigida antes ou depois da aprovação, a condição retorna `FALTAS_INSUFICIENTES`.
-4. **Destinatário e telefone:** usa `obterContatoPrincipalPessoaNoBanco` (baseada em `familia()`) sob `app_usuario` e `privado.contato_principal_pessoa_sistema` sob `app_sistema`, com a mesma regra pura `resolverDestinatarioCuidado`. Criança com responsáveis sem `contato_principal = true` termina com `SEM_CONTATO_PRINCIPAL`; contato sem telefone válido termina com `SEM_TELEFONE`.
+4. **Destinatário, maioridade e telefone:** usa `obterContatoPrincipalPessoaNoBanco` (baseada em `familia()`) sob `app_usuario` e `privado.contato_principal_pessoa_sistema` sob `app_sistema`, ambos trazendo `data_nascimento`, com a mesma regra pura `resolverDestinatarioCuidado`. Se houver responsáveis cadastrados, exige `contato_principal = true` (`SEM_CONTATO_PRINCIPAL` caso contrário). Se não houver responsável cadastrado, só usa a própria pessoa como contato quando ela tem 18 anos ou mais no dia local do espaço (reaproveitando `idade()` de `pessoas`); menor sem responsável ou pessoa sem data de nascimento termina com `SEM_CONTATO_PRINCIPAL`. Contato sem telefone válido termina com `SEM_TELEFONE`.
 5. **Saída da lista (COM.6 e COM.7):** chama `podeEnviar` de `comunicacao` com modelo `'cuidado'` (mapeado para o tipo `'cuidado'` em `MAPA_MODELO_TIPO_PREFERENCIA`). Quando `podeEnviar` retorna `bloqueado` com código `PESSOA_SAIU`, a execução é ignorada com `PESSOA_SAIU`. Quem saiu apenas de `avisos` continua recebendo cuidado.
 6. **Intervalo de 14 dias por criança:** ignora a própria execução (`ex.id <> execucaoId`) e conta por criança (`ev.pessoa_id`), nunca por responsável (irmãos contam separado). Bloqueiam uma nova execução:
    - outra execução `aguardando_aprovacao` dentro das 48h ou `agendada` já aprovada (`APROVACAO_PENDENTE`);
    - mensagem de cuidado preparada ou enviada nos últimos 14 dias (`COALESCE(m.enviada_em, m.preparada_em) > agora - 14 dias`, motivo `INTERVALO_14_DIAS`; exatamente 14 dias libera);
-   - descarte feito pelo dono em `/aprovar` ou em `/mensagens` nos últimos 14 dias (`DESCARTADA_RECENTEMENTE`).
+   - descarte feito pelo dono em `/aprovar` ou em `/mensagens` nos últimos 14 dias (`DESCARTADA_RECENTEMENTE`), ignorando mensagens descartadas automaticamente por substituição.
    - Execução que venceu sem aprovação (`SEM_APROVACAO`) não bloqueia.
+   - **Mensagem esquecida na fila (decisão do Gustavo em 29/12/2026):** quando uma nova mensagem de cuidado é preparada para uma criança depois do intervalo de 14 dias, a função `privado.descartar_cuidado_preparado_anterior_sistema` descarta na mesma transação qualquer mensagem de cuidado anterior dessa mesma criança que ainda esteja como `'preparada'`, sem mexer nas mensagens de irmãos.
 7. **Registro AUT.5:** todos os motivos novos têm texto claro em `src/lib/registro-automacoes.ts` (`SEM_VINCULO_ATIVO`, `EM_PAUSA`, `APROVACAO_PENDENTE`, `INTERVALO_14_DIAS`, `DESCARTADA_RECENTEMENTE`, `SEM_CONTATO_PRINCIPAL`, `SEM_TELEFONE`, `PESSOA_SAIU`).
 
 ### 2.3 Permissões SQL (migration `0171_retencao_cuidado_ret1.sql`)
 
-Em vez de ler o espaço inteiro por execução (como as funções em lote do RET.2), foram criadas três funções `SECURITY DEFINER` focadas em uma única pessoa, todas com `SET search_path = ''`, filtro explícito por `app.espaco_id` e `EXECUTE` concedido apenas a `app_sistema`:
+Em vez de ler o espaço inteiro por execução (como as funções em lote do RET.2), foram criadas quatro funções `SECURITY DEFINER` focadas em uma única pessoa, todas com `SET search_path = ''`, filtro explícito por `app.espaco_id` e `EXECUTE` concedido apenas a `app_sistema`:
 
 - `privado.vinculos_e_pausas_pessoa_sistema(uuid)`: vínculos e pausas ativas da pessoa (só IDs e datas).
 - `privado.marcacoes_pessoa_sistema(uuid, uuid[])`: marcações atuais da pessoa nos compromissos informados e flag de compromissos só com visitante/experimental (mesma SQL do PRE.7).
-- `privado.contato_principal_pessoa_sistema(uuid)`: dados mínimos do contato principal (ID, nome e telefone).
+- `privado.contato_principal_pessoa_sistema(uuid)`: dados mínimos do contato principal (ID, nome, telefone e `data_nascimento`).
+- `privado.descartar_cuidado_preparado_anterior_sistema(uuid, uuid)`: descarta na mesma transação mensagens de cuidado anteriores ainda em `'preparada'` da mesma criança (`execucoes.resultado ->> 'clienteId'`), preservando irmãos e sem ampliar `UPDATE` direto de `app_sistema` em `public.mensagens`.
 
-`app_sistema` continua sem `SELECT` direto em `public.presencas`, `public.vinculos`, `public.pessoas` e `public.relacoes`. A prévia sob `app_usuario` (tela `/aprovar`) e sob `app_sistema` (rechecagem pós-aprovação) usa a mesma montagem de variáveis e produz texto e hash SHA-256 idênticos.
+Na mesma migration (ainda não publicada), `privado.previa_titular` e `privado.apagar_dados_titular_bloco` foram recriadas a partir da versão mais recente (`0164_rls_preferencias_envio_com7.sql`), preservando dono, `SECURITY DEFINER`, `SET search_path = ''` e `EXECUTE` apenas para `app_usuario`.
+
+`app_sistema` continua sem `SELECT` direto em `public.presencas`, `public.vinculos`, `public.pessoas` e `public.relacoes`. A prévia sob `app_usuario` (tela `/aprovar`) e sob `app_sistema` (rechecagem pós-aprovação) usa a mesma montagem de variáveis e a mesma checagem de idade no dia local, produzindo texto e hash SHA-256 idênticos.
 
 ### 2.4 Mensagem e aluno adulto
 
@@ -69,7 +73,10 @@ Em vez de ler o espaço inteiro por execução (como as funções em lote do RET
 ### 2.6 LGPD e seed
 
 - Nenhum nome, telefone ou texto entra em eventos, tarefas, `execucoes.resultado` ou logs (apenas IDs e códigos).
-- `execucoes.resultado` guarda `{ mensagemId, clienteId }`. Ao apagar a criança por `apagarTitular`, o gatilho `pessoas_limpar_execucoes` limpa `resultado`, `nucleo` anonimiza os eventos (`pessoa_id = NULL`, `alvo_tipo = 'pedido_titular'`) e a consulta de Pendentes deixa de associar a criança apagada ao pendente da mãe.
+- `execucoes.resultado` guarda `{ mensagemId, clienteId }`.
+- **Prévia (`privado.previa_titular`):** a contagem de `mensagens` soma também mensagens de `origem_bloco = 'automacoes'` cuja execução no mesmo espaço tenha `resultado ->> 'clienteId' = p::text`, num único `WHERE` com `OR` para não contar duas vezes o aluno adulto.
+- **Exportação (`exportarTitular`):** `src/servidor/dados-titular.ts` consulta `listarIdsExecucoesDaPessoaNoBanco` (porta pública de `automacoes`) e repassa os IDs a `comunicacao.dadosDaPessoa`, que inclui as mensagens sobre a criança sem o telefone do responsável e sem duplicar para o aluno adulto (sem ler tabela de outro bloco).
+- **Exclusão (`privado.apagar_dados_titular_bloco`):** na etapa `'comunicacao'`, apaga também mensagens de `'automacoes'` cuja execução tenha `resultado ->> 'clienteId' = p::text` (sem depender de `eventos`, já anonimizados em `'nucleo'`). Tanto mensagens `'preparada'` quanto `'enviada'` ligadas à criança são removidas, preservando mensagens de irmãos. Em seguida, na etapa `'pessoas'`, o gatilho `pessoas_limpar_execucoes` limpa `execucoes.resultado`, e Pendentes deixa de exibir o nome da criança.
 - Ao apagar o responsável, `comunicacao` e `atendimento` apagam mensagens e contatos recebidos dele.
 - O seed do espaço A já mantém `retencao.cuidado` desligada em `aprovacao` com `faltasSeguidas: 3`, com `Ana` (4 faltas seguidas) e `Davi` (2 faltas seguidas) calculados a partir do dia real e telefones sintéticos, sem alterar nenhuma contagem de testes existentes.
 
@@ -99,13 +106,14 @@ Em vez de ler o espaço inteiro por execução (como as funções em lote do RET
 | Receita desligada, histórico anterior à ativação e bloco `pessoas`/`presenca` desligado | `src/receitas/cuidado.test.ts` ("receita desligada e histórico anterior") |
 | 3ª falta com aprovação pendente e dois eventos juntos (com prova de `pg_advisory_xact_lock`) | `src/receitas/cuidado.test.ts` ("três faltas com aprovação pendente") |
 | Chamada corrigida antes e depois da aprovação | `src/receitas/cuidado.test.ts` ("chamada corrigida") |
-| Pausa ativa impede mensagem (`EM_PAUSA`) | `src/receitas/cuidado.test.ts` ("CA5 e pausa ativa") |
+| Pausa ativa impede mensagem (`EM_PAUSA`) e pausa já encerrada não conta como falta | `src/receitas/cuidado.test.ts` ("CA5 e pausa ativa", "pausa já encerrada não conta como falta") |
 | Dois irmãos com a mesma mãe (14 dias separado e item único `"Carla (Ana e Bento)"`) | `src/receitas/cuidado.test.ts` ("CA3" e "CA4") |
-| Aluno adulto (`"você"` e `"Resposta ao cuidado: João"`), sem contato principal e sem telefone | `src/receitas/cuidado.test.ts` ("aluno adulto") |
+| Aluno adulto (`"você"` e `"Resposta ao cuidado: João"`), menor sem responsável (8 anos, véspera dos 18, sem data de nascimento), dia dos 18 anos, sem contato principal e sem telefone | `src/receitas/cuidado.test.ts` ("aluno adulto", "menor sem responsável ou sem data de nascimento") |
+| Mensagem preparada esquecida (> 14 dias) descartada ao preparar nova sem afetar irmão; preparada e descartada bloqueia 14 dias; preparada há 20 dias e enviada há 3 dias bloqueia | `src/receitas/cuidado.test.ts` ("mensagem preparada esquecida", "mensagem preparada e depois descartada") |
 | Pessoa que saiu de `cuidado` (`PESSOA_SAIU`) vs quem saiu só de `avisos` | `src/receitas/cuidado.test.ts` ("pessoa que saiu do tipo cuidado") |
-| Limite exato de 72h vs 72h + 1s, pendente anterior ao envio, telefone sem 9º dígito, item único, Resolvido, eco, ATD.8 e indicador 24h | `src/receitas/cuidado.test.ts` ("CA4") |
-| Descarte bloqueia 14 dias; vencimento sem aprovação não bloqueia; parâmetro `faltasSeguidas=3` | `src/receitas/cuidado.test.ts` ("descarte pelo dono") |
-| LGPD: exportação e exclusão de criança e responsável; apagar criança limpa nome do pendente | `src/receitas/cuidado.test.ts` ("LGPD") |
+| Limite exato de 72h vs 72h + 1s, pendente anterior ao envio (inclusive com outro telefone esperando depois), telefone sem 9º dígito, item único, Resolvido, eco, ATD.8 e indicador 24h | `src/receitas/cuidado.test.ts` ("CA4") |
+| Descarte bloqueia 14 dias; vencimento sem aprovação não bloqueia; parâmetro `faltasSeguidas=3` (validado no banco com `FALTAS_INSUFICIENTES` e teste de mutação) | `src/receitas/cuidado.test.ts` ("descarte pelo dono") |
+| LGPD: prévia (sem duplicar adulto), exportação da criança sem telefone da mãe e exclusão apagando preparada e enviada sem afetar irmão | `src/receitas/cuidado.test.ts` ("LGPD") |
 | Equipe 403, nomes longos e consistência de prévia entre `app_usuario` e `app_sistema` | `src/receitas/cuidado.test.ts` ("equipe recebe 403"), `src/web/pendentes.test.tsx` |
-| Isolamento 4 usuários e privilégios mínimos da migration 0171 (`SECURITY DEFINER`, `search_path=""`) | `tests/isolamento/cuidado.test.ts`, `tests/banco/esquema.test.ts` |
+| Isolamento 4 usuários, `marcacoes_pessoa_sistema` no espaço certo e sem espaço, e privilégios mínimos da migration 0171 (`SECURITY DEFINER`, `search_path=""`) | `tests/isolamento/cuidado.test.ts`, `tests/banco/esquema.test.ts` |
 | Catálogo exige somente `retencao.cuidado` disponível e as outras 7 indisponíveis | `src/blocos/automacoes/receitas-pacote.test.ts`, `src/web/receitas-pacote.test.tsx`, `e2e/automacoes.spec.ts` |

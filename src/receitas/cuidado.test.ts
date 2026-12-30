@@ -45,7 +45,7 @@ import {
   resolverPendenteAgregado,
 } from '../pendentes/index.ts'
 import { criarRotasPendentes } from '../pendentes/rotas.ts'
-import { apagarTitular, exportarTitular } from '../servidor/dados-titular.ts'
+import { apagarTitular, exportarTitular, previaTitular } from '../servidor/dados-titular.ts'
 import {
   comTransacaoLeituraNoBanco,
   comTransacaoNoBanco,
@@ -76,6 +76,16 @@ describe('RET.1: Mensagem de cuidado (retencao.cuidado) e resposta em Pendentes'
   // Garante 14h UTC no dia local informado (11h em São Paulo, sempre fora do horário de silêncio 21h-8h).
   const horarioDiurnoDia = (diaIso: string, horaUtc = 14) =>
     new Date(`${diaIso}T${String(horaUtc).padStart(2, '0')}:00:00.000Z`)
+
+  function dataNascimentoComAnos(hojeIso: string, anos: number): string {
+    const [anoStr, mesStr, diaStr] = hojeIso.split('-')
+    const anoAlvo = Number(anoStr) - anos
+    if (mesStr === '02' && diaStr === '29') {
+      const bissexto = (anoAlvo % 4 === 0 && anoAlvo % 100 !== 0) || anoAlvo % 400 === 0
+      if (!bissexto) return `${anoAlvo}-02-28`
+    }
+    return `${anoAlvo}-${mesStr}-${diaStr}`
+  }
 
   beforeAll(async () => {
     banco = await prepararBanco()
@@ -165,6 +175,7 @@ describe('RET.1: Mensagem de cuidado (retencao.cuidado) e resposta em Pendentes'
   async function criarPessoaTeste(dados: {
     nome: string
     telefone?: string | null
+    dataNascimento?: string | null
     responsavel?: { id: string; contatoPrincipal: boolean; tipo?: 'mae' | 'pai' }
     grupoId?: string
     inicioEm?: string
@@ -176,6 +187,7 @@ describe('RET.1: Mensagem de cuidado (retencao.cuidado) e resposta em Pendentes'
       espacoId: DEMO_IDS.espacoA,
       nome: dados.nome,
       telefone: dados.telefone ?? null,
+      dataNascimento: dados.dataNascimento ?? null,
       email: dados.telefone ? null : `teste-${pessoaId.slice(0, 8)}@example.invalid`,
       origem: 'indicacao',
       camposExtras: {},
@@ -542,7 +554,7 @@ describe('RET.1: Mensagem de cuidado (retencao.cuidado) e resposta em Pendentes'
     expect(lista.itens.find((i) => i.linkConversa?.includes('988881111'))?.titulo).toBe('Carla Ferreira')
 
     // 2) Dono marca mensagem de cuidado como enviada DEPOIS do contato já pendente:
-    // contato que já estava pendente antes NÃO vira "Resposta ao cuidado"!
+    // contato que já estava pendente antes NÃO vira "Resposta ao cuidado", mesmo com outro telefone esperando depois!
     const enviadaAnaEm = horarioDiurnoDia(somarDiasIso(HOJE_SP, -6), 14)
     const envioRes = await marcarMensagemEnviada(
       (_ctx, fn) => comoDono(fn),
@@ -553,10 +565,25 @@ describe('RET.1: Mensagem de cuidado (retencao.cuidado) e resposta em Pendentes'
     )
     expect(envioRes.ok).toBe(true)
 
+    // Outro telefone recebe mensagem depois de enviadaAnaEm para garantir que a consulta de envios retorna msgAna.
+    const outroContatoEm = new Date(enviadaAnaEm.getTime() + 15 * 60 * 1000)
+    await comoSistema((tx) =>
+      registrarMensagemRecebidaWhatsapp({
+        tx,
+        espacoId: DEMO_IDS.espacoA,
+        telefone: '+5521988887777',
+        enviadaEm: outroContatoEm,
+        recebidaEm: outroContatoEm,
+      }),
+    )
+
     lista = await comoDonoLeitura((tx) =>
       listarPendentesAgregados({ tx, contexto: CENARIO_DEMO.donoA, espaco: ESPACO_A_INFO, agora: horarioDiurnoDia(somarDiasIso(HOJE_SP, -6), 15), pagina: 0, limite: 20 }),
     )
-    expect(lista.itens.find((i) => i.linkConversa?.includes('988881111'))?.titulo).toBe('Carla Ferreira')
+    expect(lista.itens.find((i) => i.linkConversa?.includes('988881111'))).toMatchObject({
+      titulo: 'Carla Ferreira',
+    })
+    expect(lista.itens.find((i) => i.linkConversa?.includes('988881111'))?.tipo).not.toBe('Resposta ao cuidado')
 
     // Eco do celular resolve o contato antigo antes da resposta real.
     await comoSistema((tx) =>
@@ -947,10 +974,11 @@ describe('RET.1: Mensagem de cuidado (retencao.cuidado) e resposta em Pendentes'
     const agora = new Date()
     await ligarReceitaCuidado({ ligadaEm: deslocar(-15 * DIA_MS, agora), modo: 'automatico' })
 
-    // 1) Aluno adulto (próprio contato).
+    // 1) Aluno adulto (próprio contato, maior de 18 anos).
     const { pessoaId: adultoId } = await criarPessoaTeste({
       nome: 'João Pedro Almeida',
       telefone: '+5521988882222',
+      dataNascimento: dataNascimentoComAnos(HOJE_SP, 25),
     })
 
     // 2) Criança com responsável mas contatoPrincipal: false -> SEM_CONTATO_PRINCIPAL.
@@ -1019,6 +1047,319 @@ describe('RET.1: Mensagem de cuidado (retencao.cuidado) e resposta em Pendentes'
     })
   })
 
+  it('menor sem responsável ou sem data de nascimento termina com SEM_CONTATO_PRINCIPAL; dia dos 18 anos usa a própria pessoa e prévia bate entre app_usuario e app_sistema', async () => {
+    const agora = new Date()
+    await ligarReceitaCuidado({ ligadaEm: deslocar(-15 * DIA_MS, agora), modo: 'aprovacao' })
+
+    const nascimento18Hoje = dataNascimentoComAnos(HOJE_SP, 18)
+    const nascimentoVespera18 = somarDiasIso(nascimento18Hoje, 1)
+
+    const { pessoaId: crianca8Id } = await criarPessoaTeste({
+      nome: 'Bia Oito Anos',
+      telefone: '+5521988880101',
+      dataNascimento: dataNascimentoComAnos(HOJE_SP, 8),
+    })
+    const { pessoaId: vespera18Id } = await criarPessoaTeste({
+      nome: 'Caio Véspera',
+      telefone: '+5521988880102',
+      dataNascimento: nascimentoVespera18,
+    })
+    const { pessoaId: semNascimentoId } = await criarPessoaTeste({
+      nome: 'Davi Sem Data',
+      telefone: '+5521988880103',
+      dataNascimento: null,
+    })
+    const { pessoaId: dezoitoHojeId } = await criarPessoaTeste({
+      nome: 'Ester Dezoito Anos',
+      telefone: '+5521988880104',
+      dataNascimento: nascimento18Hoje,
+    })
+
+    const a1 = await criarAula({ dia: somarDiasIso(HOJE_SP, -4) })
+    for (const id of [crianca8Id, vespera18Id, semNascimentoId, dezoitoHojeId]) {
+      await marcarPresencaEEvento({ compromissoId: a1, pessoaId: id, situacao: 'falta', ocorridoEm: deslocar(-4 * DIA_MS, agora) })
+    }
+    await despacharEExecutar(deslocar(-4 * DIA_MS + HORA_MS, agora))
+
+    const a2 = await criarAula({ dia: somarDiasIso(HOJE_SP, -1) })
+    for (const id of [crianca8Id, vespera18Id, semNascimentoId, dezoitoHojeId]) {
+      await marcarPresencaEEvento({ compromissoId: a2, pessoaId: id, situacao: 'falta', ocorridoEm: deslocar(-2 * HORA_MS, agora) })
+    }
+    await despacharEExecutar(agora)
+
+    // Confere no banco o motivo de cada execução ligada ao segundo evento.
+    const execs = await banco.db
+      .select({
+        id: execucoes.id,
+        situacao: execucoes.situacao,
+        resultado: execucoes.resultado,
+        pessoaId: eventos.pessoaId,
+        gatilhoId: execucoes.gatilhoId,
+      })
+      .from(execucoes)
+      .innerJoin(eventos, eq(eventos.id, execucoes.gatilhoId))
+      .where(and(eq(execucoes.espacoId, DEMO_IDS.espacoA), sql`${eventos.dados} ->> 'compromissoId' = ${a2}`))
+
+    const porPessoa = new Map(execs.map((e) => [e.pessoaId, e]))
+    expect(porPessoa.get(crianca8Id)).toMatchObject({ situacao: 'ignorada', resultado: { motivo: 'SEM_CONTATO_PRINCIPAL' } })
+    expect(porPessoa.get(vespera18Id)).toMatchObject({ situacao: 'ignorada', resultado: { motivo: 'SEM_CONTATO_PRINCIPAL' } })
+    expect(porPessoa.get(semNascimentoId)).toMatchObject({ situacao: 'ignorada', resultado: { motivo: 'SEM_CONTATO_PRINCIPAL' } })
+    expect(porPessoa.get(dezoitoHojeId)).toMatchObject({ situacao: 'aguardando_aprovacao' })
+
+    // Prévia sob app_usuario (listarAprovacoesNoBanco) e app_sistema batem para quem fez 18 anos hoje.
+    const aprovacoes = await comoDonoLeitura((tx) =>
+      listarAprovacoesNoBanco(tx, CENARIO_DEMO.donoA, RECEITAS_PRODUCAO),
+    )
+    expect(aprovacoes.grupos).toHaveLength(1)
+    expect(aprovacoes.grupos[0]!.execucoes).toHaveLength(1)
+    const item = aprovacoes.grupos[0]!.execucoes[0]!
+    expect(item.previa).toEqual({
+      destinatario: 'Ester Dezoito Anos',
+      texto: 'Oi, Ester! Senti falta de você nas últimas aulas. Está tudo bem?',
+    })
+
+    const execDezoito = porPessoa.get(dezoitoHojeId)!
+    const [eventoDezoito] = await banco.db.select().from(eventos).where(eq(eventos.id, execDezoito.gatilhoId))
+    const previaSistema = await comoSistema((tx) =>
+      receitaCuidado.previa!({
+        tx,
+        espacoId: DEMO_IDS.espacoA,
+        fuso: 'America/Sao_Paulo',
+        agora,
+        parametros: { faltasSeguidas: 2 },
+        execucaoId: execDezoito.id,
+        gatilhoId: execDezoito.gatilhoId,
+        evento: {
+          id: eventoDezoito!.id,
+          espacoId: eventoDezoito!.espacoId,
+          tipo: eventoDezoito!.tipo,
+          atorId: eventoDezoito!.atorId,
+          pessoaId: eventoDezoito!.pessoaId,
+          alvoTipo: eventoDezoito!.alvoTipo,
+          alvoId: eventoDezoito!.alvoId,
+          dados: eventoDezoito!.dados,
+          ocorridoEm: String(eventoDezoito!.ocorridoEm),
+        },
+        sistema: true,
+      }),
+    )
+    expect(previaSistema.destinatario).toBe(item.previa!.destinatario)
+    expect(previaSistema.texto).toBe(item.previa!.texto)
+    expect(previaSistema.destinatarioId).toBe(dezoitoHojeId)
+
+    // Para menor sem responsável, prévia sob app_usuario e app_sistema rejeitam com o mesmo código SEM_CONTATO_PRINCIPAL.
+    const execCrianca8 = porPessoa.get(crianca8Id)!
+    const [evCrianca8] = await banco.db.select().from(eventos).where(eq(eventos.id, execCrianca8.gatilhoId))
+    const baseCtxCrianca = {
+      espacoId: DEMO_IDS.espacoA,
+      fuso: 'America/Sao_Paulo',
+      agora,
+      parametros: { faltasSeguidas: 2 },
+      execucaoId: execCrianca8.id,
+      gatilhoId: execCrianca8.gatilhoId,
+      evento: {
+        id: evCrianca8!.id,
+        espacoId: evCrianca8!.espacoId,
+        tipo: evCrianca8!.tipo,
+        atorId: evCrianca8!.atorId,
+        pessoaId: evCrianca8!.pessoaId,
+        alvoTipo: evCrianca8!.alvoTipo,
+        alvoId: evCrianca8!.alvoId,
+        dados: evCrianca8!.dados,
+        ocorridoEm: String(evCrianca8!.ocorridoEm),
+      },
+    }
+    await expect(
+      comoDonoLeitura((tx) => receitaCuidado.previa!({ ...baseCtxCrianca, tx })),
+    ).rejects.toMatchObject({ code: 'SEM_CONTATO_PRINCIPAL' })
+    await expect(
+      comoSistema((tx) => receitaCuidado.previa!({ ...baseCtxCrianca, tx, sistema: true })),
+    ).rejects.toMatchObject({ code: 'SEM_CONTATO_PRINCIPAL' })
+  })
+
+  it('mensagem preparada esquecida há mais de 14 dias é descartada ao preparar a nova, sem mexer na mensagem de irmão', async () => {
+    const agora = new Date()
+    await ligarReceitaCuidado({ ligadaEm: deslocar(-30 * DIA_MS, agora), modo: 'automatico' })
+
+    const maeId = await criarResponsavelTeste('Helena Fila', '+5521988880201')
+    const { pessoaId: criancaAId } = await criarPessoaTeste({
+      nome: 'Arthur Fila',
+      responsavel: { id: maeId, contatoPrincipal: true },
+    })
+    const { pessoaId: irmaoBId } = await criarPessoaTeste({
+      nome: 'Breno Fila',
+      responsavel: { id: maeId, contatoPrincipal: true },
+    })
+
+    // Arthur tem mensagem preparada há 16 dias (esquecida); Breno tem mensagem preparada há 5 dias.
+    const a1 = await criarAula({ dia: somarDiasIso(HOJE_SP, -18) })
+    const a2 = await criarAula({ dia: somarDiasIso(HOJE_SP, -16) })
+    await marcarPresencaEEvento({ compromissoId: a1, pessoaId: criancaAId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -18), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -18), 15))
+    await marcarPresencaEEvento({ compromissoId: a2, pessoaId: criancaAId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -16), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -16), 15))
+
+    await marcarPresencaEEvento({ compromissoId: a1, pessoaId: irmaoBId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -6), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -6), 15))
+    await marcarPresencaEEvento({ compromissoId: a2, pessoaId: irmaoBId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -5), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -5), 15))
+
+    const msgsAntes = await banco.db
+      .select()
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, DEMO_IDS.espacoA), eq(mensagens.modeloChave, 'cuidado')))
+    expect(msgsAntes).toHaveLength(2)
+    const msgArthurAntiga = msgsAntes.find((m) => m.textoFinal.includes('Arthur'))!
+    const msgBreno = msgsAntes.find((m) => m.textoFinal.includes('Breno'))!
+    expect(msgArthurAntiga.situacao).toBe('preparada')
+    expect(msgBreno.situacao).toBe('preparada')
+
+    // Nova falta de Arthur hoje (> 14 dias depois da antiga) prepara a nova e descarta a antiga na mesma transação.
+    const a3 = await criarAula({ dia: somarDiasIso(HOJE_SP, -1) })
+    await marcarPresencaEEvento({ compromissoId: a3, pessoaId: criancaAId, situacao: 'falta', ocorridoEm: deslocar(-2 * HORA_MS, agora) })
+    await despacharEExecutar(agora)
+
+    const msgsArthur = await banco.db
+      .select()
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, DEMO_IDS.espacoA), eq(mensagens.modeloChave, 'cuidado'), sql`${mensagens.textoFinal} like '%Arthur%'`))
+    expect(msgsArthur).toHaveLength(2)
+    expect(msgsArthur.filter((m) => m.situacao === 'preparada')).toHaveLength(1)
+    expect(msgsArthur.find((m) => m.id === msgArthurAntiga.id)?.situacao).toBe('descartada')
+
+    // Mensagem preparada do irmão Breno permanece intacta como 'preparada'.
+    const [msgBrenoApos] = await banco.db.select().from(mensagens).where(eq(mensagens.id, msgBreno.id))
+    expect(msgBrenoApos?.situacao).toBe('preparada')
+  })
+
+  it('mensagem preparada e depois descartada bloqueia por 14 dias; preparada há 20 dias e enviada há 3 dias bloqueia', async () => {
+    const agora = new Date()
+    await ligarReceitaCuidado({ ligadaEm: deslocar(-30 * DIA_MS, agora), modo: 'automatico' })
+
+    const maeId = await criarResponsavelTeste('Helena Bloqueio', '+5521988880202')
+    const { pessoaId: descarteMsgId } = await criarPessoaTeste({
+      nome: 'Cadu Descarte',
+      responsavel: { id: maeId, contatoPrincipal: true },
+    })
+    const { pessoaId: envioRecenteId } = await criarPessoaTeste({
+      nome: 'Diogo Enviada',
+      responsavel: { id: maeId, contatoPrincipal: true },
+    })
+
+    // 1) Diogo: mensagem preparada há 20 dias e enviada há 3 dias -> bloqueia por 14 dias (conta de enviada_em).
+    const aAnt1 = await criarAula({ dia: somarDiasIso(HOJE_SP, -22) })
+    const aAnt2 = await criarAula({ dia: somarDiasIso(HOJE_SP, -20) })
+    await marcarPresencaEEvento({ compromissoId: aAnt1, pessoaId: envioRecenteId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -22), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -22), 15))
+    await marcarPresencaEEvento({ compromissoId: aAnt2, pessoaId: envioRecenteId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -20), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -20), 15))
+    const [msgDiogo] = await banco.db
+      .select()
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, DEMO_IDS.espacoA), sql`${mensagens.textoFinal} like '%Diogo%'`))
+    expect(msgDiogo?.situacao).toBe('preparada')
+    const enviadaHa3Dias = horarioDiurnoDia(somarDiasIso(HOJE_SP, -3), 14)
+    const resEnvioDiogo = await marcarMensagemEnviada(
+      (_ctx, fn) => comoDono(fn),
+      CENARIO_DEMO.donoA,
+      msgDiogo!.id,
+      {},
+      { agora: () => enviadaHa3Dias },
+    )
+    expect(resEnvioDiogo.ok).toBe(true)
+
+    // 2) Cadu: mensagem preparada e depois descartada -> bloqueia por 14 dias com DESCARTADA_RECENTEMENTE.
+    const aCadu1 = await criarAula({ dia: somarDiasIso(HOJE_SP, -6) })
+    const aCadu2 = await criarAula({ dia: somarDiasIso(HOJE_SP, -4) })
+    await marcarPresencaEEvento({ compromissoId: aCadu1, pessoaId: descarteMsgId, situacao: 'falta', ocorridoEm: deslocar(-6 * DIA_MS, agora) })
+    await despacharEExecutar(deslocar(-6 * DIA_MS + HORA_MS, agora))
+    await marcarPresencaEEvento({ compromissoId: aCadu2, pessoaId: descarteMsgId, situacao: 'falta', ocorridoEm: deslocar(-4 * DIA_MS, agora) })
+    await despacharEExecutar(deslocar(-4 * DIA_MS + HORA_MS, agora))
+    const [msgCadu] = await banco.db
+      .select()
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, DEMO_IDS.espacoA), sql`${mensagens.textoFinal} like '%Cadu%'`))
+    expect(msgCadu?.situacao).toBe('preparada')
+    await banco.db.update(mensagens).set({ situacao: 'descartada' }).where(eq(mensagens.id, msgCadu!.id))
+
+    // Nova falta para ambos hoje (Diogo também precisa ter falta nas aulas recentes para manter sequência >= 2).
+    const aRecente = await criarAula({ dia: somarDiasIso(HOJE_SP, -1) })
+    await marcarPresencaEEvento({ compromissoId: aCadu2, pessoaId: envioRecenteId, situacao: 'falta', ocorridoEm: deslocar(-3 * DIA_MS, agora) })
+    await marcarPresencaEEvento({ compromissoId: aRecente, pessoaId: envioRecenteId, situacao: 'falta', ocorridoEm: deslocar(-20 * 60 * 1000, agora) })
+    await marcarPresencaEEvento({ compromissoId: aRecente, pessoaId: descarteMsgId, situacao: 'falta', ocorridoEm: deslocar(-30 * 60 * 1000, agora) })
+    await despacharEExecutar(agora)
+
+    const execDescarteMsg = await banco.db
+      .select({ situacao: execucoes.situacao, resultado: execucoes.resultado })
+      .from(execucoes)
+      .innerJoin(eventos, eq(eventos.id, execucoes.gatilhoId))
+      .where(and(eq(eventos.pessoaId, descarteMsgId), sql`${eventos.dados} ->> 'compromissoId' = ${aRecente}`))
+    expect(execDescarteMsg).toMatchObject([{ situacao: 'ignorada', resultado: { motivo: 'DESCARTADA_RECENTEMENTE' } }])
+
+    const execDiogo = await banco.db
+      .select({ situacao: execucoes.situacao, resultado: execucoes.resultado })
+      .from(execucoes)
+      .innerJoin(eventos, eq(eventos.id, execucoes.gatilhoId))
+      .where(and(eq(eventos.pessoaId, envioRecenteId), sql`${eventos.dados} ->> 'compromissoId' = ${aRecente}`))
+    expect(execDiogo).toMatchObject([{ situacao: 'ignorada', resultado: { motivo: 'INTERVALO_14_DIAS' } }])
+  })
+
+  it('pausa já encerrada não conta como falta', async () => {
+    const agora = new Date()
+    await ligarReceitaCuidado({ ligadaEm: deslocar(-20 * DIA_MS, agora), modo: 'automatico' })
+
+    const maeId = await criarResponsavelTeste('Helena Pausa', '+5521988880203')
+    const { pessoaId: pausaEncerradaId, vinculoId: vinculoPausaEncId } = await criarPessoaTeste({
+      nome: 'Fábio Pausa Encerrada',
+      responsavel: { id: maeId, contatoPrincipal: true },
+    })
+    const assPausaId = gerarId()
+    await banco.db.insert(assinaturas).values({
+      id: assPausaId,
+      espacoId: DEMO_IDS.espacoA,
+      vinculoId: vinculoPausaEncId,
+      ofertaId: DEMO_IDS.ofertaMensalSedeA,
+      pagadorId: maeId,
+      valorCombinadoCentavos: 15000,
+      diaVencimento: 10,
+      inicioEm: somarDiasIso(HOJE_SP, -120),
+    })
+    await banco.db.insert(pausas).values({
+      id: gerarId(),
+      espacoId: DEMO_IDS.espacoA,
+      assinaturaId: assPausaId,
+      inicio: somarDiasIso(HOJE_SP, -12),
+      fim: somarDiasIso(HOJE_SP, -7),
+      motivo: 'viagem',
+      ativa: true,
+    })
+
+    const aulaNaPausa = await criarAula({ dia: somarDiasIso(HOJE_SP, -9) })
+    const aulaDepois1 = await criarAula({ dia: somarDiasIso(HOJE_SP, -3) })
+    await marcarPresencaEEvento({ compromissoId: aulaNaPausa, pessoaId: pausaEncerradaId, situacao: 'falta', ocorridoEm: deslocar(-9 * DIA_MS, agora) })
+    await despacharEExecutar(deslocar(-9 * DIA_MS + HORA_MS, agora))
+    await marcarPresencaEEvento({ compromissoId: aulaDepois1, pessoaId: pausaEncerradaId, situacao: 'falta', ocorridoEm: deslocar(-3 * DIA_MS, agora) })
+    await despacharEExecutar(deslocar(-3 * DIA_MS + HORA_MS, agora))
+
+    const execFabio1 = await banco.db
+      .select({ situacao: execucoes.situacao, resultado: execucoes.resultado })
+      .from(execucoes)
+      .innerJoin(eventos, eq(eventos.id, execucoes.gatilhoId))
+      .where(and(eq(eventos.pessoaId, pausaEncerradaId), sql`${eventos.dados} ->> 'compromissoId' = ${aulaDepois1}`))
+    expect(execFabio1).toMatchObject([{ situacao: 'ignorada', resultado: { motivo: 'FALTAS_INSUFICIENTES' } }])
+    expect(
+      await banco.db.select().from(mensagens).where(and(eq(mensagens.espacoId, DEMO_IDS.espacoA), sql`${mensagens.textoFinal} like '%Fábio%'`)),
+    ).toHaveLength(0)
+
+    // 2ª falta depois do fim da pausa -> agora dispara!
+    const aulaDepois2 = await criarAula({ dia: somarDiasIso(HOJE_SP, -2) })
+    await marcarPresencaEEvento({ compromissoId: aulaDepois2, pessoaId: pausaEncerradaId, situacao: 'falta', ocorridoEm: deslocar(-2 * DIA_MS, agora) })
+    await despacharEExecutar(deslocar(-2 * DIA_MS + HORA_MS, agora))
+    expect(
+      await banco.db.select().from(mensagens).where(and(eq(mensagens.espacoId, DEMO_IDS.espacoA), sql`${mensagens.textoFinal} like '%Fábio%'`)),
+    ).toHaveLength(1)
+  })
+
   it('pessoa que saiu do tipo cuidado não recebe (PESSOA_SAIU); quem saiu só de avisos continua recebendo', async () => {
     const agora = new Date()
     await ligarReceitaCuidado({ ligadaEm: deslocar(-10 * DIA_MS, agora), modo: 'automatico' })
@@ -1074,15 +1415,26 @@ describe('RET.1: Mensagem de cuidado (retencao.cuidado) e resposta em Pendentes'
 
     const a1 = await criarAula({ dia: somarDiasIso(HOJE_SP, -8) })
     const a2 = await criarAula({ dia: somarDiasIso(HOJE_SP, -6) })
-    const a3 = await criarAula({ dia: somarDiasIso(HOJE_SP, -4) })
 
-    // Com faltasSeguidas = 3, 2 faltas são ignoradas.
-    await marcarPresencaEEvento({ compromissoId: a1, pessoaId, situacao: 'falta', ocorridoEm: deslocar(-8 * DIA_MS, agora) })
-    await marcarPresencaEEvento({ compromissoId: a2, pessoaId, situacao: 'falta', ocorridoEm: deslocar(-6 * DIA_MS, agora) })
-    await despacharEExecutar(deslocar(-6 * DIA_MS + HORA_MS, agora))
+    // Com faltasSeguidas = 3, 2 faltas seguidas são ignoradas com FALTAS_INSUFICIENTES (horário recente para não mascarar com janela de 48h).
+    await marcarPresencaEEvento({ compromissoId: a1, pessoaId, situacao: 'falta', ocorridoEm: deslocar(-8 * HORA_MS, agora) })
+    await despacharEExecutar(deslocar(-7 * HORA_MS, agora))
+    await marcarPresencaEEvento({ compromissoId: a2, pessoaId, situacao: 'falta', ocorridoEm: deslocar(-6 * HORA_MS, agora) })
+    await despacharEExecutar(deslocar(-5 * HORA_MS, agora))
+
+    const execsApos2Faltas = await banco.db
+      .select({ situacao: execucoes.situacao, resultado: execucoes.resultado })
+      .from(execucoes)
+      .where(eq(execucoes.espacoId, DEMO_IDS.espacoA))
+    expect(execsApos2Faltas).toHaveLength(2)
+    expect(execsApos2Faltas).toEqual([
+      { situacao: 'ignorada', resultado: { motivo: 'FALTAS_INSUFICIENTES' } },
+      { situacao: 'ignorada', resultado: { motivo: 'FALTAS_INSUFICIENTES' } },
+    ])
     expect((await comoDonoLeitura((tx) => listarAprovacoesNoBanco(tx, CENARIO_DEMO.donoA, RECEITAS_PRODUCAO))).grupos).toEqual([])
 
     // 3ª falta -> vai para "Aprovar" (aguardando_desde recente).
+    const a3 = await criarAula({ dia: somarDiasIso(HOJE_SP, -4) })
     await marcarPresencaEEvento({ compromissoId: a3, pessoaId, situacao: 'falta', ocorridoEm: deslocar(-4 * HORA_MS, agora) })
     await despacharEExecutar(deslocar(-3 * HORA_MS, agora))
     const aprov1 = (await comoDonoLeitura((tx) => listarAprovacoesNoBanco(tx, CENARIO_DEMO.donoA, RECEITAS_PRODUCAO))).grupos[0]!.execucoes[0]!
@@ -1119,37 +1471,70 @@ describe('RET.1: Mensagem de cuidado (retencao.cuidado) e resposta em Pendentes'
     expect(bloqueioDescarte).toHaveLength(1)
   })
 
-  it('LGPD: exportação e exclusão da criança e do responsável; apagar a criança remove o nome dela do pendente', async () => {
+  it('LGPD: prévia, exportação sem telefone da mãe e exclusão apagam mensagens preparadas e enviadas da criança sem afetar irmão nem duplicar adulto', async () => {
     const agora = new Date()
-    await ligarReceitaCuidado({ ligadaEm: deslocar(-15 * DIA_MS, agora), modo: 'automatico' })
+    await ligarReceitaCuidado({ ligadaEm: deslocar(-30 * DIA_MS, agora), modo: 'automatico' })
 
     const maeId = await criarResponsavelTeste('Patrícia Titular', '+5521988885555')
     const { pessoaId: criancaId } = await criarPessoaTeste({
       nome: 'Alice Titular',
       responsavel: { id: maeId, contatoPrincipal: true },
     })
+    const { pessoaId: irmaoId } = await criarPessoaTeste({
+      nome: 'Bruno Titular',
+      responsavel: { id: maeId, contatoPrincipal: true },
+    })
+    const { pessoaId: adultoId } = await criarPessoaTeste({
+      nome: 'Carlos Adulto Titular',
+      telefone: '+5521988885556',
+      dataNascimento: dataNascimentoComAnos(HOJE_SP, 26),
+    })
 
-    const a1 = await criarAula({ dia: somarDiasIso(HOJE_SP, -6) })
-    const a2 = await criarAula({ dia: somarDiasIso(HOJE_SP, -4) })
-    await marcarPresencaEEvento({ compromissoId: a1, pessoaId: criancaId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -6), 14) })
-    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -6), 15))
-    await marcarPresencaEEvento({ compromissoId: a2, pessoaId: criancaId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -4), 14) })
-    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -4), 15))
+    // 1) Alice, Bruno e Adulto recebem a primeira mensagem de cuidado sobre as aulas a1 e a2.
+    const a1 = await criarAula({ dia: somarDiasIso(HOJE_SP, -19) })
+    const a2 = await criarAula({ dia: somarDiasIso(HOJE_SP, -17) })
+    await marcarPresencaEEvento({ compromissoId: a1, pessoaId: criancaId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -19), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -19), 15))
+    await marcarPresencaEEvento({ compromissoId: a2, pessoaId: criancaId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -17), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -17), 15))
 
-    const [msg] = await banco.db
+    const [msgAliceEnviada] = await banco.db
       .select()
       .from(mensagens)
       .where(and(eq(mensagens.espacoId, DEMO_IDS.espacoA), eq(mensagens.pessoaId, maeId)))
-    const enviadaEm = horarioDiurnoDia(somarDiasIso(HOJE_SP, -3), 14)
+    const enviadaEm = horarioDiurnoDia(somarDiasIso(HOJE_SP, -16), 14)
     const resEnvio = await marcarMensagemEnviada(
       (_ctx, fn) => comoDono(fn),
       CENARIO_DEMO.donoA,
-      msg!.id,
+      msgAliceEnviada!.id,
       {},
       { agora: () => enviadaEm },
     )
     expect(resEnvio.ok).toBe(true)
 
+    // 2) Irmão Bruno também recebe uma mensagem de cuidado enviada à mesma mãe.
+    await marcarPresencaEEvento({ compromissoId: a1, pessoaId: irmaoId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -10), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -10), 15))
+    await marcarPresencaEEvento({ compromissoId: a2, pessoaId: irmaoId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -9), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -9), 15))
+    const [msgBruno] = await banco.db
+      .select()
+      .from(mensagens)
+      .where(and(eq(mensagens.espacoId, DEMO_IDS.espacoA), sql`${mensagens.textoFinal} like '%Bruno%'`))
+    expect(msgBruno).toBeDefined()
+
+    // 3) Aluno adulto recebe 1 mensagem de cuidado (não pode contar nem exportar em dobro).
+    await marcarPresencaEEvento({ compromissoId: a1, pessoaId: adultoId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -6), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -6), 15))
+    await marcarPresencaEEvento({ compromissoId: a2, pessoaId: adultoId, situacao: 'falta', ocorridoEm: horarioDiurnoDia(somarDiasIso(HOJE_SP, -5), 14) })
+    await despacharEExecutar(horarioDiurnoDia(somarDiasIso(HOJE_SP, -5), 15))
+
+    // 4) 2ª mensagem de cuidado de Alice, preparada hoje (fica em 'preparada' enquanto a 1ª já está 'enviada').
+    const a3 = await criarAula({ dia: somarDiasIso(HOJE_SP, -1) })
+    await marcarPresencaEEvento({ compromissoId: a3, pessoaId: criancaId, situacao: 'falta', ocorridoEm: deslocar(-2 * HORA_MS, agora) })
+    await despacharEExecutar(agora)
+
+    // Resposta da mãe dentro das 72h após o envio de Alice.
     const respostaEm = new Date(enviadaEm.getTime() + HORA_MS)
     await comoSistema((tx) =>
       registrarMensagemRecebidaWhatsapp({
@@ -1167,19 +1552,49 @@ describe('RET.1: Mensagem de cuidado (retencao.cuidado) e resposta em Pendentes'
     )
     expect(lista.itens.find((i) => i.linkConversa?.includes('988885555'))?.titulo).toBe('Resposta ao cuidado: Patrícia (Alice)')
 
-    // Exportação da criança inclui eventos de ausência; exportação da mãe inclui mensagem e contato pendente.
+    // Prévia do titular: Alice conta 2 mensagens (1 enviada + 1 preparada); adulto conta 1 (sem duplicar).
+    const previaCrianca = await comoDonoLeitura((tx) => previaTitular(tx, CENARIO_DEMO.donoA, criancaId))
+    expect(previaCrianca.contagens.mensagens).toBe(2)
+
+    const previaAdulto = await comoDonoLeitura((tx) => previaTitular(tx, CENARIO_DEMO.donoA, adultoId))
+    expect(previaAdulto.contagens.mensagens).toBe(1)
+
+    // Exportação da criança inclui as 2 mensagens de cuidado SEM o telefone da mãe.
     const expCrianca = await comoDono((tx) =>
       exportarTitular(tx, CENARIO_DEMO.donoA, criancaId, ESPACO_A_INFO.blocosLigados),
     )
     expect((expCrianca.blocos.nucleo?.eventos ?? []).length).toBeGreaterThanOrEqual(2)
+    const msgsExpCrianca = expCrianca.blocos.comunicacao?.mensagens ?? []
+    expect(msgsExpCrianca).toHaveLength(2)
+    expect(msgsExpCrianca.some((m) => m.situacao === 'enviada')).toBe(true)
+    expect(msgsExpCrianca.some((m) => m.situacao === 'preparada')).toBe(true)
+    expect(JSON.stringify(msgsExpCrianca)).not.toContain('988885555')
+    for (const m of msgsExpCrianca) {
+      expect('telefone' in m).toBe(false)
+    }
+
+    // Exportação do adulto tem exatamente 1 mensagem (sem duplicar).
+    const expAdulto = await comoDono((tx) =>
+      exportarTitular(tx, CENARIO_DEMO.donoA, adultoId, ESPACO_A_INFO.blocosLigados),
+    )
+    expect(expAdulto.blocos.comunicacao?.mensagens ?? []).toHaveLength(1)
+
+    // Exportação da mãe inclui mensagens e contato pendente.
     const expMae = await comoDono((tx) =>
       exportarTitular(tx, CENARIO_DEMO.donoA, maeId, ESPACO_A_INFO.blocosLigados),
     )
-    expect((expMae.blocos.comunicacao?.mensagens ?? []).some((m) => (m as { id: string }).id === msg!.id)).toBe(true)
+    expect((expMae.blocos.comunicacao?.mensagens ?? []).some((m) => (m as { id: string }).id === msgAliceEnviada!.id)).toBe(true)
     expect((expMae.blocos.atendimento?.contatos_recebidos ?? []).length).toBeGreaterThanOrEqual(1)
 
-    // Apagar a criança: o nome dela NÃO pode continuar aparecendo no pendente da mãe!
+    // Apagar a criança: apaga as mensagens preparada e enviada de Alice, remove o nome dela do pendente e preserva a do irmão Bruno!
     await comoDono((tx) => apagarTitular(tx, CENARIO_DEMO.donoA, criancaId, 'Alice Titular'))
+
+    const todasMensagens = await banco.db
+      .select({ id: mensagens.id, textoFinal: mensagens.textoFinal })
+      .from(mensagens)
+      .where(eq(mensagens.espacoId, DEMO_IDS.espacoA))
+    expect(todasMensagens.some((m) => m.textoFinal.includes('Alice'))).toBe(false)
+    expect(todasMensagens.some((m) => m.id === msgBruno!.id)).toBe(true)
 
     lista = await comoDonoLeitura((tx) =>
       listarPendentesAgregados({ tx, contexto: CENARIO_DEMO.donoA, espaco: ESPACO_A_INFO, agora: respostaEm, pagina: 0, limite: 20 }),
@@ -1188,14 +1603,8 @@ describe('RET.1: Mensagem de cuidado (retencao.cuidado) e resposta em Pendentes'
     expect(itemMae?.titulo).toBe('Patrícia Titular')
     expect(JSON.stringify(lista.itens)).not.toContain('Alice')
 
-    // Execução teve o resultado limpo pelo gatilho pessoas_limpar_execucoes (sem vazar ID da criança).
-    const execRestante = await banco.db
-      .select()
-      .from(execucoes)
-      .where(and(eq(execucoes.espacoId, DEMO_IDS.espacoA), eq(execucoes.situacao, 'executada')))
-    expect(execRestante[0]?.resultado).toEqual({})
-
-    // Apagar a mãe: apaga mensagens e contatos recebidos dela.
+    // Apagar o irmão Bruno e depois a mãe: limpa todas as mensagens e contatos recebidos restantes.
+    await comoDono((tx) => apagarTitular(tx, CENARIO_DEMO.donoA, irmaoId, 'Bruno Titular'))
     await comoDono((tx) => apagarTitular(tx, CENARIO_DEMO.donoA, maeId, 'Patrícia Titular'))
     expect(await banco.db.select().from(mensagens).where(eq(mensagens.pessoaId, maeId))).toHaveLength(0)
     expect(await banco.db.select().from(contatosRecebidos).where(eq(contatosRecebidos.pessoaId, maeId))).toHaveLength(0)

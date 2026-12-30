@@ -45,6 +45,7 @@ export {
   despacharReceitasNoBanco,
   executarReceitaNoBanco,
   LIMITE_EXECUCOES_POR_DESPACHO,
+  listarIdsExecucoesDaPessoaNoBanco,
   listarPessoasAlvoExecucoesNoBanco,
   ROTINAS_AUTOMACOES,
   TIPO_TAREFA_DESPACHAR_RECEITAS,
