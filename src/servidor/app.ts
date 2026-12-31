@@ -45,7 +45,7 @@ import {
 import { receitaTeste } from '../receitas/teste.ts'
 import { criarRotasComunicacao, criarRotasDemoEnvioApi, criarRotasDemoMensagens } from '../blocos/comunicacao/index.ts'
 import { criarRotasEquipe } from '../blocos/equipe/index.ts'
-import { criarRotasDemoPainel, criarRotasGestao, criarRotasMetas, criarRotasPainel } from '../blocos/gestao/index.ts'
+import { criarRotasDemoPainel, criarRotasGestao, criarRotasMetas, criarRotasPainel, criarRotasResumo } from '../blocos/gestao/index.ts'
 import {
   abrirEnvioWhatsappNoBanco,
   criarRotasConexoesRahz,
@@ -2387,6 +2387,14 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     '/api/painel',
     criarRotasPainel({
       executarTransacao,
+      executarTransacaoLeitura,
+      indicadores: dependencias.indicadores ?? INDICADORES_PRODUCAO,
+      agora,
+    }),
+  )
+  app.route(
+    '/api/resumo',
+    criarRotasResumo({
       executarTransacaoLeitura,
       indicadores: dependencias.indicadores ?? INDICADORES_PRODUCAO,
       agora,

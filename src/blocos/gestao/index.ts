@@ -21,6 +21,16 @@ export {
   type RespostaRealizadoContraMetasDto,
 } from './metas.ts'
 export { obterPainelClientes } from './painel-clientes.ts'
+export { obterResumoSemana, SEMANA_MAIS_RECENTE } from './resumo-semana.ts'
+export {
+  criarExecutoresResumoSemana,
+  ROTINAS_GESTAO,
+  TIPO_TAREFA_ENVIAR_RESUMO_SEMANA,
+  TIPO_TAREFA_RESUMO_SEMANA,
+  type AvisoResumoSemana,
+  type CanalResumoSemana,
+  type MotivoResumoNaoEnviado,
+} from './resumo-semana-rotina.ts'
 export {
   LIMITE_LISTA_TOQUES_DEMO,
   listarToquesAcaoDemo,
@@ -34,6 +44,7 @@ export {
   criarRotasGestao,
   criarRotasMetas,
   criarRotasPainel,
+  criarRotasResumo,
   type ExecutorTransacaoGestaoComEnv,
   type VariaveisRotasGestao,
 } from './rotas.ts'

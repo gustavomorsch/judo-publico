@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, lt, lte, or, sql } from 'drizzle-orm'
 import {
   indicadorElegivel,
   type ContextoIndicador,
@@ -26,6 +26,7 @@ import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.t
 import {
   criarTradutorDoEspaco,
   espacos,
+  eventos,
   papelAtendeMinimo,
   registrarEvento,
   sanitizarTrocasDicionario,
@@ -785,6 +786,77 @@ export async function obterRealizadoContraMetasNoBanco(
   }
 
   return itens
+}
+
+// Metas como estavam no fim de contextoIndicador.dataHoje, avaliadas naquele dia (GES.6). `limite` é o fim do dia.
+// Meta criada ou começada depois fica de fora. A que foi editada ou encerrada depois volta ao que era, pelo primeiro
+// evento gravado a partir de `limite`, para o resumo de uma semana passada não mudar.
+export async function obterMetasNoFimDoDiaNoBanco(
+  contextoIndicador: ContextoIndicador,
+  opcoes: { indicadores: readonly Indicador[]; limite: Date },
+): Promise<MetaCalculadaDto[]> {
+  const { tx, espacoId, dataHoje } = contextoIndicador
+  const { limite } = opcoes
+  const linhas = await tx
+    .select()
+    .from(metas)
+    .where(
+      and(
+        eq(metas.espacoId, espacoId),
+        lt(metas.criadoEm, limite),
+        lte(metas.inicio, dataHoje),
+        or(eq(metas.ativa, true), gte(metas.atualizadoEm, limite)),
+      ),
+    )
+    .orderBy(asc(metas.criadoEm), asc(metas.id))
+    .limit(LIMITE_LISTA_METAS)
+
+  const alteradas = linhas.filter((meta) => meta.atualizadoEm >= limite).map((meta) => meta.id)
+  const antes = new Map<string, Partial<Pick<Meta, 'valorAlvo' | 'fim' | 'ativa'>>>()
+  if (alteradas.length > 0) {
+    const mudancas = await tx
+      .selectDistinctOn([eventos.alvoId], { metaId: eventos.alvoId, dados: eventos.dados })
+      .from(eventos)
+      .where(
+        and(
+          eq(eventos.espacoId, espacoId),
+          inArray(eventos.tipo, [TIPOS_EVENTO_META.atualizada, TIPOS_EVENTO_META.encerrada]),
+          inArray(eventos.alvoId, alteradas),
+          gte(eventos.ocorridoEm, limite.toISOString()),
+        ),
+      )
+      .orderBy(eventos.alvoId, asc(eventos.ocorridoEm), asc(eventos.id))
+    for (const { metaId, dados } of mudancas) {
+      // Formato gravado por atualizarMeta.
+      const { valorAlvoAnterior, fimAnterior, ativaAnterior } = dados as {
+        valorAlvoAnterior: number
+        fimAnterior: string
+        ativaAnterior: boolean
+      }
+      antes.set(metaId, { valorAlvo: valorAlvoAnterior, fim: fimAnterior, ativa: ativaAnterior })
+    }
+  }
+
+  const mapaIndicadores = new Map(opcoes.indicadores.map((item) => [item.id, item]))
+  const cacheValoresAtuais = new Map<string, number | null>()
+  const calculadas: MetaCalculadaDto[] = []
+  const noDia = linhas
+    .map((linha): Meta => ({ ...linha, ...antes.get(linha.id) }))
+    .filter((meta) => meta.ativa)
+    // Ordena pelo prazo que valia no dia, para a lista também não mudar.
+    .sort((a, b) => a.fim.localeCompare(b.fim))
+  for (const meta of noDia) {
+    calculadas.push(
+      await avaliarMetaNoCatalogo({
+        meta,
+        mapaIndicadores,
+        cacheValoresAtuais,
+        contextoIndicador,
+        periodoAtual: montarPeriodoParaDataReferencia(dataHoje),
+      }),
+    )
+  }
+  return calculadas
 }
 
 // Serviço público do Critério 3 (GES.3) e futuros consumidores (GES.5, GES.6):

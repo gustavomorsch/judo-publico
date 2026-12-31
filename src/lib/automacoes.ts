@@ -119,6 +119,10 @@ export function resolverNomeRotina(tipo: string, t: FuncaoTradutorTermos): strin
       return 'Executar automação'
     case 'automacoes.expirar_aprovacao':
       return 'Cancelar aprovações vencidas'
+    case 'gestao.resumo_semana':
+      return 'Preparar o resumo da semana'
+    case 'gestao.enviar_resumo_semana':
+      return 'Avisar sobre o resumo da semana'
     case 'webhook.teste':
       return 'Processar aviso de teste'
     default:

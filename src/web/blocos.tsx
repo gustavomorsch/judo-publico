@@ -54,6 +54,7 @@ type RotaBloco = {
     | 'painel-financeiro'
     | 'painel-clientes'
     | 'metas'
+    | 'resumo-semana'
     | 'campanha-avaliacoes'
     | 'eventos'
     | 'interessados'
@@ -71,6 +72,7 @@ export const REGISTRO_BLOCOS = {
     { caminho: '/implantacao', label: 'Implantação', papelMinimo: 'dono', tela: 'implantacao' },
     { caminho: '/pendentes', label: 'Pendentes', papelMinimo: 'dono', tela: 'pendentes' },
     { caminho: '/metas', label: 'Metas', papelMinimo: 'dono', tela: 'metas' },
+    { caminho: '/resumo/semana', label: 'Resumo da semana', papelMinimo: 'dono', tela: 'resumo-semana' },
     { caminho: '/eventos', termoLabel: 'evento', termoPlural: true, papelMinimo: 'equipe', tela: 'eventos' },
     { caminho: '/avaliacoes/campanha', label: 'Campanha de avaliações', papelMinimo: 'dono', tela: 'campanha-avaliacoes' },
     { caminho: '/mensagens', label: 'Mensagens a enviar', papelMinimo: 'dono', tela: 'mensagens-enviar' },

@@ -194,6 +194,8 @@ describe('helpers puros de automações (AUT.1)', () => {
     expect(resolverNomeRotina(TIPO_TAREFA_GERAR_COBRANCAS, tPadrao)).toBe('Gerar mensalidades')
     expect(resolverNomeRotina('agenda.gerar_compromissos', tPadrao)).toBe('Gerar aulas')
     expect(resolverNomeRotina('automacoes.expirar_aprovacao', tPadrao)).toBe('Cancelar aprovações vencidas')
+    expect(resolverNomeRotina('gestao.resumo_semana', tPadrao)).toBe('Preparar o resumo da semana')
+    expect(resolverNomeRotina('gestao.enviar_resumo_semana', tPadrao)).toBe('Avisar sobre o resumo da semana')
 
     const tCustom = criarTradutorDoEspaco({
       pacoteId: 'artes-marciais',

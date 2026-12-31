@@ -14,11 +14,13 @@ import {
 } from '../blocos/nucleo/index.ts'
 import { criarExecutoresReceitas } from '../blocos/automacoes/index.ts'
 import { criarExecutoresEnvioApi } from '../blocos/comunicacao/index.ts'
+import { criarExecutoresResumoSemana } from '../blocos/gestao/index.ts'
 import { abrirEnvioWhatsappNoBanco, criarExecutoresWhatsapp } from '../blocos/integracoes/index.ts'
 import { receitasDoAmbiente } from '../receitas/index.ts'
 import { EXECUTORES_PRODUCAO, ROTINAS_PRODUCAO } from '../rotinas/index.ts'
 import { comBanco, type AmbienteBanco, type FabricaClienteBanco } from './banco.ts'
 import type { Bindings } from './bindings.ts'
+import { criarCanalEmailResumoSemana } from './canal-resumo-semana.ts'
 import type { FetchEmail } from './email.ts'
 import {
   executarMonitoramentoConsumoNoBanco,
@@ -223,19 +225,79 @@ async function marcarTarefaFeita(tx: TransacaoNodePg, tarefa: Tarefa, agora: Dat
     .where(and(eq(tarefas.espacoId, tarefa.espacoId), eq(tarefas.id, tarefa.id), eq(tarefas.situacao, 'rodando')))
 }
 
+async function gravarFalhaTarefa(
+  tx: TransacaoNodePg,
+  tarefa: Tarefa,
+  erro: unknown,
+  agora: Date,
+  reportarErro?: ReportarErroAgendador,
+  gatilho?: GatilhoAgendador,
+): Promise<'falhou' | 'desistiu'> {
+  const codigoErro = sanitizarCodigoErroTarefa(erro)
+  const falha = calcularResultadoFalha(tarefa.tentativas, agora)
+
+  await tx
+    .update(tarefas)
+    .set({
+      situacao: falha.situacao,
+      tentativas: falha.tentativas,
+      proximaTentativaEm: falha.proximaTentativaEm,
+      iniciadaEm: null,
+      ultimoErro: codigoErro,
+      concluidaEm: falha.concluidaEm,
+    })
+    .where(and(eq(tarefas.espacoId, tarefa.espacoId), eq(tarefas.id, tarefa.id)))
+
+  registrarErroAgendador(codigoErro, {
+    espacoId: tarefa.espacoId,
+    tarefaId: tarefa.id,
+    tipo: tarefa.tipo,
+  })
+
+  // Reporta falhas inesperadas na 1a ocorrência ou na desistência definitiva, sem inundar retentativas intermediárias.
+  const ehInesperada = !(erro instanceof ErroTarefaCodigo) || codigoErro === 'EXECUTOR_NAO_ENCONTRADO'
+  if (
+    reportarErro &&
+    !CODIGOS_ERRO_ESPERADOS_AGENDADOR.has(codigoErro) &&
+    (falha.situacao === 'desistiu' || (ehInesperada && falha.tentativas === 1))
+  ) {
+    reportarErro(erro, {
+      origem: 'agendador',
+      codigo: codigoErro,
+      espacoId: tarefa.espacoId,
+      tarefaId: tarefa.id,
+      tipoTarefa: tarefa.tipo,
+      gatilho,
+    })
+  }
+
+  return falha.situacao
+}
+
 interface TarefaAguardandoChamada {
   tarefa: Tarefa
   chamar: AcaoAposCommit
 }
 
-// Fora de qualquer transação aberta. Uma falha aqui deixa a tarefa rodando: a recuperação a devolve ao executor,
-// que já encontra a tentativa gravada.
+// Fora de qualquer transação aberta. ErroTarefaCodigo quer dizer que a chamada pode ser repetida e segue as novas
+// tentativas da FUN.8 (GES.6). Qualquer outra falha deixa a tarefa rodando: a recuperação a devolve ao executor, que
+// já encontra a tentativa gravada.
 async function concluirAposChamada<Tx extends ExecutorSql>(
   db: BancoTransacionavel<Tx>,
   { tarefa, chamar }: TarefaAguardandoChamada,
   agora: Date,
-): Promise<'feita'> {
-  const gravarResultado = await chamar()
+  reportarErro?: ReportarErroAgendador,
+  gatilho?: GatilhoAgendador,
+): Promise<'feita' | 'falhou' | 'desistiu'> {
+  let gravarResultado: Awaited<ReturnType<AcaoAposCommit>>
+  try {
+    gravarResultado = await chamar()
+  } catch (erro) {
+    if (!(erro instanceof ErroTarefaCodigo)) throw erro
+    return comTransacaoSistemaNoBanco(db, tarefa.espacoId, (tx) =>
+      gravarFalhaTarefa(tx as unknown as TransacaoNodePg, tarefa, erro, agora, reportarErro, gatilho),
+    )
+  }
   await comTransacaoSistemaNoBanco(db, tarefa.espacoId, async (tx) => {
     const txPg = tx as unknown as TransacaoNodePg
     await gravarResultado(txPg)
@@ -270,45 +332,7 @@ async function executarTarefaNaTransacao(
     await tx.execute(sql`rollback to savepoint execucao_tarefa`)
     await tx.execute(sql`release savepoint execucao_tarefa`)
 
-    const codigoErro = sanitizarCodigoErroTarefa(erro)
-    const falha = calcularResultadoFalha(tarefa.tentativas, agora)
-
-    await tx
-      .update(tarefas)
-      .set({
-        situacao: falha.situacao,
-        tentativas: falha.tentativas,
-        proximaTentativaEm: falha.proximaTentativaEm,
-        iniciadaEm: null,
-        ultimoErro: codigoErro,
-        concluidaEm: falha.concluidaEm,
-      })
-      .where(and(eq(tarefas.espacoId, tarefa.espacoId), eq(tarefas.id, tarefa.id)))
-
-    registrarErroAgendador(codigoErro, {
-      espacoId: tarefa.espacoId,
-      tarefaId: tarefa.id,
-      tipo: tarefa.tipo,
-    })
-
-    // Reporta falhas inesperadas na 1a ocorrência ou na desistência definitiva, sem inundar retentativas intermediárias.
-    const ehInesperada = !(erro instanceof ErroTarefaCodigo) || codigoErro === 'EXECUTOR_NAO_ENCONTRADO'
-    if (
-      reportarErro &&
-      !CODIGOS_ERRO_ESPERADOS_AGENDADOR.has(codigoErro) &&
-      (falha.situacao === 'desistiu' || (ehInesperada && falha.tentativas === 1))
-    ) {
-      reportarErro(erro, {
-        origem: 'agendador',
-        codigo: codigoErro,
-        espacoId: tarefa.espacoId,
-        tarefaId: tarefa.id,
-        tipoTarefa: tarefa.tipo,
-        gatilho,
-      })
-    }
-
-    return falha.situacao
+    return gravarFalhaTarefa(tx, tarefa, erro, agora, reportarErro, gatilho)
   }
 }
 
@@ -331,6 +355,7 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
       abrirEnvio: (tx, espacoId) =>
         abrirEnvioWhatsappNoBanco(tx, espacoId, { chaveCifra: opcoes.env?.CONEXOES_CHAVE_CIFRA }),
     }),
+    ...criarExecutoresResumoSemana({ canal: criarCanalEmailResumoSemana(opcoes.env, opcoes.fetchEmail) }),
   }
 
   const resumo: ResumoRodadaAgendador = {
@@ -499,7 +524,9 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
       })
 
       if (!execucao) continue
-      const desfecho = typeof execucao === 'string' ? execucao : await concluirAposChamada(db, execucao, agora)
+      const desfecho = typeof execucao === 'string'
+        ? execucao
+        : await concluirAposChamada(db, execucao, agora, opcoes.reportarErro, opcoes.gatilho)
       resumo.tarefasProcessadas += 1
       if (desfecho === 'feita') resumo.feitas += 1
       else if (desfecho === 'falhou') resumo.falharam += 1

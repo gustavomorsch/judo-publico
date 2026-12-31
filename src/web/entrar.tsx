@@ -15,6 +15,7 @@ import {
   verificarSegundoFatorLoginApi,
   type UsuarioSessao,
 } from './autenticacao'
+import { lerDestinoLogin } from './destino-login'
 import { limparCacheDeEspacos } from './espacos-api'
 
 type EtapaLogin = 'email' | 'codigo' | 'segundo_fator'
@@ -49,8 +50,8 @@ export function TelaEntrar() {
       const destino =
         sessao.data.exigeSegundoFator && !sessao.data.segundoFatorVerificado
           ? '/seguranca/segundo-fator'
-          : '/hoje'
-      void navigate({ to: destino, replace: true })
+          : lerDestinoLogin()
+      void navigate({ href: destino, replace: true })
     }
   }, [sessao.data, navigate])
 
@@ -60,8 +61,8 @@ export function TelaEntrar() {
     const destino =
       usuario.exigeSegundoFator && !usuario.segundoFatorVerificado
         ? '/seguranca/segundo-fator'
-        : '/hoje'
-    void navigate({ to: destino, replace: true })
+        : lerDestinoLogin()
+    void navigate({ href: destino, replace: true })
   }
 
   const mutacaoPedir = useMutation({

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ROTULOS_PAPEL } from '@/lib/validacao-espaco'
 import { ErroApiAuth } from './autenticacao'
+import { lerDestinoLogin } from './destino-login'
 import {
   CHAVE_ESPACOS,
   limparCacheDeEspacos,
@@ -42,7 +43,7 @@ export function TelaEspacos({ aoSelecionarEspaco, aoIniciarTroca }: TelaEspacosP
     onSuccess: async (espaco) => {
       await limparCacheDeEspacos(queryClient)
       aoSelecionarEspaco(espaco)
-      void navigate({ to: '/hoje', replace: true })
+      void navigate({ href: lerDestinoLogin(), replace: true })
     },
     onError: (erro) => {
       setSelecionandoId(null)
