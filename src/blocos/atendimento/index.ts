@@ -11,6 +11,7 @@ export {
   formatarIdentificacaoContato,
   JANELA_MESMO_CONTATO_MS,
   listarContatosRecebidos,
+  listarPendentesAtendimentoComMetaNoBanco,
   listarPendentesAtendimentoNoBanco,
   registrarEcoRespostaWhatsapp,
   registrarMensagemRecebidaWhatsapp,
@@ -18,6 +19,7 @@ export {
   type EntradaEcoRespostaAtendimento,
   type EntradaMensagemRecebidaAtendimento,
   type ExecutorTransacaoAtendimento,
+  type ItemPendenteAtendimentoComMeta,
   type ResultadoReconhecimentoContato,
   type ResultadoServicoAtendimento,
 } from './servico.ts'

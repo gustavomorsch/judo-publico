@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { ColecoesTitular } from '../../lib/dados-titular.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
 import { telefoneWhatsappCanonico } from '../../lib/telefone.ts'
@@ -9,6 +9,7 @@ export async function dadosDaPessoa(
   tx: TransacaoNodePg,
   contexto: ContextoSessao,
   pessoaId: string,
+  opcoes?: { origensAutomacoesIds?: readonly string[] },
 ): Promise<ColecoesTitular> {
   const lista = await tx
     .select({
@@ -31,6 +32,37 @@ export async function dadosDaPessoa(
     })
     .from(mensagens)
     .where(and(eq(mensagens.espacoId, contexto.espacoId), eq(mensagens.pessoaId, pessoaId)))
+
+  // Mensagens de automações sobre o titular enviadas a um responsável: inclui na exportação sem o telefone do responsável.
+  const origensAutomacoes = [...new Set((opcoes?.origensAutomacoesIds ?? []).filter((id) => id.length > 0))]
+  const mensagensSobreTitular = origensAutomacoes.length
+    ? await tx
+        .select({
+          id: mensagens.id,
+          modeloChave: mensagens.modeloChave,
+          textoFinal: mensagens.textoFinal,
+          origemBloco: mensagens.origemBloco,
+          origemId: mensagens.origemId,
+          canal: mensagens.canal,
+          situacao: mensagens.situacao,
+          preparadaEm: mensagens.preparadaEm,
+          enviadaEm: mensagens.enviadaEm,
+          falhaCodigo: mensagens.falhaCodigo,
+          motivoRegra: mensagens.motivoRegra,
+          agendadaPara: mensagens.agendadaPara,
+          urgenteAprovada: mensagens.urgenteAprovada,
+          confirmacaoSaida: mensagens.confirmacaoSaida,
+        })
+        .from(mensagens)
+        .where(
+          and(
+            eq(mensagens.espacoId, contexto.espacoId),
+            eq(mensagens.origemBloco, 'automacoes'),
+            inArray(mensagens.origemId, origensAutomacoes),
+            ne(mensagens.pessoaId, pessoaId),
+          ),
+        )
+    : []
 
   const telefone = (await obterContatoPessoaNoBanco(tx, contexto.espacoId, pessoaId))?.telefone
   const janelas = telefone
@@ -57,7 +89,11 @@ export async function dadosDaPessoa(
     .from(preferenciasEnvio)
     .where(and(eq(preferenciasEnvio.espacoId, contexto.espacoId), eq(preferenciasEnvio.pessoaId, pessoaId)))
 
-  return { mensagens: lista, janelas_whatsapp: janelas, preferencias_envio: preferencias }
+  return {
+    mensagens: [...lista, ...mensagensSobreTitular],
+    janelas_whatsapp: janelas,
+    preferencias_envio: preferencias,
+  }
 }
 
 export async function apagarDadosDaPessoa(

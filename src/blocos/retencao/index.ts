@@ -1,4 +1,5 @@
 export { riscos, riscosFinanceiros } from './esquema.ts'
+export { descontarPausas, type PausaCalculo } from './calculo.ts'
 export { calcularRiscosDoEspacoNoBanco } from './servico.ts'
 export { consultarRiscosAltosNoBanco, obterUltimoCalculoRiscosNoBanco } from './servico.ts'
 export { INDICADORES_RETENCAO } from './indicadores.ts'

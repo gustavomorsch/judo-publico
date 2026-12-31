@@ -26,9 +26,11 @@ describe('AUT.3: receitas na tela', () => {
     expect(await screen.findByText('Este pacote ainda não tem receitas. Consulte as rotinas abaixo.')).toBeVisible()
     fetch.mockResolvedValue(json({ receitas: receitasDemo }))
     await tela.cache.invalidateQueries()
-    expect(await screen.findAllByText('Disponível em breve')).toHaveLength(8)
+    expect(await screen.findAllByText('Disponível em breve')).toHaveLength(7)
     expect(screen.getAllByRole('checkbox')).toHaveLength(8)
-    for (const checkbox of screen.getAllByRole('checkbox')) expect(checkbox).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Ligar Cuidado depois de faltas' })).toBeEnabled()
+    const desabilitadas = screen.getAllByRole('checkbox').filter((el) => (el as HTMLInputElement).disabled)
+    expect(desabilitadas).toHaveLength(7)
     expect(screen.getAllByRole('combobox')).toHaveLength(8)
     for (const campo of screen.getAllByRole('combobox')) expect(campo).toHaveValue('aprovacao')
     expect(screen.getAllByText('Desligada')).toHaveLength(8)
@@ -125,7 +127,7 @@ describe('AUT.3: receitas na tela', () => {
     let ligada = true
     const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === 'PATCH') { ligada = false; return json({ chave: receitasUm[0]!.chave }) }
-      return json({ receitas: [{ ...receitasUm[0]!, ligada }] })
+      return json({ receitas: [{ ...receitasUm[0]!, disponivel: false, ligada }] })
     })
     vi.stubGlobal('fetch', fetch)
     renderizar()

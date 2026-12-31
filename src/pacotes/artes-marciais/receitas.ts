@@ -22,7 +22,7 @@ export const RECEITAS_ARTES_MARCIAIS: readonly ReceitaPacote[] = [
   {
     chave: 'retencao.cuidado', nome: () => 'Cuidado depois de faltas',
     descricao: (t) => `Prepara uma mensagem de cuidado ao contato principal após faltas seguidas sem justificativa ${flexaoGenero(t, 'cliente', 'do', 'da')} ${t('cliente')} com registro ativo, respeitando 14 dias entre mensagens.`,
-    disponivel: false, blocosNecessarios: ['pessoas', 'presenca'],
+    disponivel: true, blocosNecessarios: ['pessoas', 'presenca'],
     campos: [{ chave: 'faltasSeguidas', rotulo: 'Faltas seguidas', minimo: 2, maximo: 10, padrao: 2 }],
   },
   {

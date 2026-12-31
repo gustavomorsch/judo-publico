@@ -858,3 +858,49 @@ export async function listarDependentesDosResponsaveisNoBanco(
 
   return resultado
 }
+
+export interface ContatoPrincipalPessoaBanco {
+  pessoaId: string
+  pessoaNome: string
+  pessoaTelefone: string | null
+  pessoaDataNascimento: string | null
+  temResponsaveis: boolean
+  contatoId: string | null
+  contatoNome: string | null
+  contatoTelefone: string | null
+}
+
+// Consulta o contato principal da pessoa sob app_usuario usando a mesma porta de família do bloco.
+export async function obterContatoPrincipalPessoaNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  pessoaId: string,
+): Promise<ContatoPrincipalPessoaBanco | null> {
+  const [propria] = await tx
+    .select({
+      id: pessoas.id,
+      nome: pessoas.nome,
+      telefone: pessoas.telefone,
+      dataNascimento: pessoas.dataNascimento,
+    })
+    .from(pessoas)
+    .where(and(eq(pessoas.espacoId, espacoId), eq(pessoas.id, pessoaId)))
+    .limit(1)
+
+  if (!propria) return null
+
+  const dadosFamilia = await consultarFamiliaNaTransacao(tx, espacoId, pessoaId)
+  const responsaveis = dadosFamilia?.responsaveis ?? []
+  const principal = responsaveis.find((item) => item.contatoPrincipal) ?? null
+
+  return {
+    pessoaId: propria.id,
+    pessoaNome: propria.nome,
+    pessoaTelefone: propria.telefone,
+    pessoaDataNascimento: propria.dataNascimento ?? null,
+    temResponsaveis: responsaveis.length > 0,
+    contatoId: principal?.pessoaId ?? null,
+    contatoNome: principal?.nome ?? null,
+    contatoTelefone: principal?.telefone ?? null,
+  }
+}

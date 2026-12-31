@@ -445,3 +445,53 @@ export async function revisaoPreviaReceita(
   const hash = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
+
+// Resolve o ID da pessoa do evento gatilho de cada execução (somente eventos não anonimizados).
+export async function listarPessoasAlvoExecucoesNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  execucoesIds: readonly string[],
+): Promise<Map<string, string>> {
+  const unicos = [...new Set(execucoesIds.filter((id) => PADRAO_UUID.test(id)))]
+  const mapa = new Map<string, string>()
+  if (unicos.length === 0) return mapa
+
+  const listaIds = sql.join(
+    unicos.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )
+  const { rows } = await tx.execute<{ execucao_id: string; pessoa_id: string }>(sql`
+    select
+      ex.id::text as execucao_id,
+      ev.pessoa_id::text as pessoa_id
+    from public.execucoes ex
+    inner join public.eventos ev
+      on ev.espaco_id = ex.espaco_id
+     and ev.id = ex.gatilho_id
+    where ex.espaco_id = ${espacoId}::uuid
+      and ex.id = any(array[${listaIds}])
+      and ev.pessoa_id is not null
+      and ev.alvo_tipo <> 'pedido_titular'
+  `)
+
+  for (const linha of rows) {
+    mapa.set(linha.execucao_id, linha.pessoa_id)
+  }
+  return mapa
+}
+
+// Lista os IDs de execuções ligadas a uma pessoa como cliente alvo (usado na exportação LGPD).
+export async function listarIdsExecucoesDaPessoaNoBanco(
+  tx: TransacaoNodePg,
+  espacoId: string,
+  pessoaId: string,
+): Promise<string[]> {
+  if (!PADRAO_UUID.test(pessoaId)) return []
+  const { rows } = await tx.execute<{ id: string }>(sql`
+    select ex.id::text as id
+    from public.execucoes ex
+    where ex.espaco_id = ${espacoId}::uuid
+      and ex.resultado ->> 'clienteId' = ${pessoaId}
+  `)
+  return rows.map((linha) => linha.id)
+}

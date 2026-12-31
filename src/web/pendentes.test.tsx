@@ -259,4 +259,23 @@ describe('tela /pendentes (ATD.4)', () => {
     ).toBeVisible()
     expect(resolucoesChamadas).toHaveLength(1)
   })
+
+  it('exibe resposta ao cuidado com nomes longos e dois irmãos mantendo ações acessíveis (RET.1)', async () => {
+    const tituloLongo =
+      'Resposta ao cuidado: Maria Aparecida Conceição (Maximiliano Frederico e Constância Albuquerque)'
+    montarPendentes({
+      itensIniciais: [
+        criarItem({
+          id: 'c-cuidado',
+          titulo: tituloLongo,
+          tipo: 'Resposta ao cuidado',
+        }),
+      ],
+    })
+
+    expect(await screen.findByRole('heading', { name: tituloLongo })).toBeVisible()
+    expect(screen.getByText('Resposta ao cuidado')).toBeVisible()
+    expect(screen.getByRole('link', { name: `Abrir conversa com ${tituloLongo}` })).toBeVisible()
+    expect(screen.getByRole('button', { name: `Marcar ${tituloLongo} como resolvido` })).toBeVisible()
+  })
 })

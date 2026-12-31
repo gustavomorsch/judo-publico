@@ -7,6 +7,7 @@ import { dadosDaPessoa as dadosDocumentos, apagarDadosDaPessoa as apagarDocument
 import { dadosDaPessoa as dadosEquipe, apagarDadosDaPessoa as apagarEquipe } from '../blocos/equipe/index.ts'
 import { dadosDaPessoa as dadosDinheiro, apagarDadosDaPessoa as apagarDinheiro } from '../blocos/dinheiro/index.ts'
 import { dadosDaPessoa as dadosComunicacao, apagarDadosDaPessoa as apagarComunicacao } from '../blocos/comunicacao/index.ts'
+import { listarIdsExecucoesDaPessoaNoBanco } from '../blocos/automacoes/index.ts'
 import { dadosDaPessoa as dadosRetencao, apagarDadosDaPessoa as apagarRetencao } from '../blocos/retencao/index.ts'
 import { dadosDaPessoa as dadosReputacao, apagarDadosDaPessoa as apagarReputacao } from '../blocos/reputacao/index.ts'
 import { dadosDaPessoa as dadosEventos, apagarDadosDaPessoa as apagarEventos, impedimentoDaExclusao } from '../blocos/eventos/index.ts'
@@ -61,7 +62,15 @@ export async function exportarTitular(tx: TransacaoNodePg, contexto: ContextoSes
       for (const [tipo, linhas] of Object.entries(dados)) resumo[tipo] = linhas.length
       continue
     }
-    const blocoDono = nome === 'comunicacao' || nome === 'reputacao' || nome === 'eventos' || nome === 'atendimento' ? 'nucleo' : nome === 'vendas' ? 'pessoas' : nome
+    if (nome === 'comunicacao') {
+      if (!ligados.includes('nucleo')) continue
+      const origensAutomacoesIds = await listarIdsExecucoesDaPessoaNoBanco(tx, contexto.espacoId, pessoaId)
+      const dados = await dadosComunicacao(tx, contexto, pessoaId, { origensAutomacoesIds })
+      blocos[nome] = dados
+      for (const [tipo, linhas] of Object.entries(dados)) resumo[tipo] = linhas.length
+      continue
+    }
+    const blocoDono = nome === 'reputacao' || nome === 'eventos' || nome === 'atendimento' ? 'nucleo' : nome === 'vendas' ? 'pessoas' : nome
     if (!ligados.includes(blocoDono as BlocoId)) continue
     const dados = await bloco.dadosDaPessoa(tx, contexto, pessoaId)
     blocos[nome] = dados
