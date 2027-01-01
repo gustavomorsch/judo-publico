@@ -19,7 +19,8 @@ import { prepararBanco, type BancoTeste } from '../tests/banco/preparar.ts'
 
 const PASTA_WEB = resolve(process.cwd(), 'dist/web')
 const SEGREDO_E2E = 'segredo-e2e-doc3-pendencias-aceite-com-mais-de-32-chars'
-const AGORA_FIXO = new Date('2026-12-02T15:00:00.000Z')
+// O prazo do link é conferido pelo relógio do banco: o cenário parte do dia real.
+const AGORA_FIXO = new Date()
 
 const TIPOS_MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',

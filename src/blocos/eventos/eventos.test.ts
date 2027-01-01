@@ -45,7 +45,8 @@ const EXAME: EntradaCriarEvento = {
 let banco: BancoTeste
 beforeAll(async () => {
   banco = await prepararBanco()
-  await semearEspacosDemo(banco.db)
+  // O preço da taxa no seed vale a partir de uma data relativa ao dia semeado.
+  await semearEspacosDemo(banco.db, { agora: AGORA })
 }, 120_000)
 afterAll(async () => { await banco?.fechar() })
 
