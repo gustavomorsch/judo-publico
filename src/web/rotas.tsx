@@ -576,6 +576,7 @@ function RotaAutenticada({
       return
     }
     if (!sessao.isPending && !sessao.isError && precisaSegundoFator) {
+      guardarDestinoLogin()
       void navigate({ to: '/seguranca/segundo-fator', replace: true })
     }
   }, [sessao.isPending, sessao.isError, sessao.data, precisaSegundoFator, navigate])
@@ -679,6 +680,7 @@ function ConteudoComEspaco({
       return
     }
     if (erro instanceof ErroApiAuth && erro.status === 403 && erro.code === CODIGO_SEGUNDO_FATOR_NECESSARIO) {
+      guardarDestinoLogin()
       definirEspacoAtivo(null)
       void navigate({ to: '/seguranca/segundo-fator', replace: true })
       return

@@ -26,8 +26,9 @@ import {
 } from '../../servidor/transacao.ts'
 import { contatosRecebidos } from '../atendimento/index.ts'
 import { mensagens, type NovaMensagemRegistro } from '../comunicacao/index.ts'
-import { criarCobranca, registrarRecebimento } from '../dinheiro/index.ts'
+import { cancelarCobranca, criarCobranca, registrarAcordo, registrarRecebimento } from '../dinheiro/index.ts'
 import { espacos, gerarId } from '../nucleo/index.ts'
+import { marcarNaoInteressado, oportunidades, voltarInteressado } from '../vendas/index.ts'
 import { atualizarMeta, metas, obterResumoSemana } from './index.ts'
 
 const DONO_A: ContextoSessao = { usuarioId: DEMO_IDS.donoA, espacoId: DEMO_IDS.espacoA, papel: 'dono' }
@@ -243,6 +244,150 @@ describe('GES.6: página do resumo da semana', () => {
     expect(JSON.parse(erros[0]!)).toMatchObject({ parte: 'pessoas.entradas', codigo: '22012' })
   })
 
+  // Segunda 7h10, terça seguinte à semana e três semanas depois.
+  const TERCA = new Date('2026-11-17T15:00:00Z')
+  const DEZEMBRO = new Date('2026-12-05T15:00:00Z')
+  const lerMeta = async (agora: Date) => {
+    const { metas: secao } = await abrir(SEMANA, agora)
+    if (secao.estado !== 'ok') throw new Error('metas com erro')
+    return secao.itens[0]
+  }
+
+  it('meta "Pagos até o vencimento" fica sem histórico na semana passada, e cancelar ou fazer acordo depois não a muda', async () => {
+    await banco.db.insert(metas).values(meta({ indicadorId: 'dinheiro.pagos_ate_vencimento', valorAlvo: 90 }))
+    const paga = await cobrar('2026-11-10', 30_000)
+    await receber(paga, 30_000, '2026-11-09T15:00:00.000Z')
+    const cancelada = await cobrar('2026-11-11', 30_000)
+    const comAcordo = await cobrar('2026-11-12', 30_000)
+
+    const antes = await lerMeta(SEGUNDA)
+    expect(antes).toMatchObject({ valorAtual: null, semHistorico: true })
+    const quarta = new Date('2026-11-18T15:00:00Z')
+    expect(await cancelarCobranca(gravar, DONO_A, cancelada, { motivo: 'duplicada' }, { agora: quarta })).toMatchObject({ ok: true })
+    expect(
+      await registrarAcordo(gravar, DONO_A, comAcordo, { tipo: 'nova_data', vencimentoNovo: '2026-11-28' }, { agora: quarta }),
+    ).toMatchObject({ ok: true })
+    expect(await lerMeta(quarta)).toEqual(antes)
+
+    // Na semana em andamento, o valor é o de hoje.
+    const { metas: atual } = await abrir('2026-S47', quarta)
+    expect(atual).toMatchObject({ estado: 'ok', itens: [{ valorAtual: 100, semHistorico: false }] })
+  })
+
+  describe('contatos respondidos em 24 horas de uma semana fechada', () => {
+    const ID = 'atendimento.respostas_em_24h'
+    const contato = (telefone: string, dia: string, dados: Partial<typeof contatosRecebidos.$inferInsert> = {}) => ({
+      id: gerarId(),
+      espacoId: DEMO_IDS.espacoA,
+      canal: 'whatsapp' as const,
+      telefone,
+      pessoaId: null,
+      tipoReconhecido: 'desconhecido' as const,
+      recebidoEm: new Date(`${dia}T15:00:00Z`),
+      ultimaMensagemEm: new Date(`${dia}T15:00:00Z`),
+      situacao: 'pendente' as const,
+      ...dados,
+    })
+    const resolver = (telefone: string, em: string) =>
+      banco.db
+        .update(contatosRecebidos)
+        .set({ resolvidoPor: DEMO_IDS.donoA, resolvidoEm: new Date(em), resolvidoAte: sql`ultima_mensagem_em` })
+        .where(eq(contatosRecebidos.telefone, telefone))
+    const responder = (telefone: string, em: string) =>
+      banco.db
+        .update(contatosRecebidos)
+        .set({ situacao: 'respondido', respondidoHumanoEm: new Date(em), primeiraRespostaHumanaEm: new Date(em) })
+        .where(eq(contatosRecebidos.telefone, telefone))
+    // O número da página e a meta, que vai do dia 1º ao domingo.
+    const numeroEMeta = async (agora: Date) => [valores(await abrir(SEMANA, agora))[ID], (await lerMeta(agora))?.valorAtual]
+    const noPainel = async (agora: Date) => {
+      const indicador = INDICADORES_PRODUCAO.find((i) => i.id === ID)!
+      return ler(DONO_A, (tx) =>
+        indicador.calcular(
+          {
+            tx, espacoId: DEMO_IDS.espacoA, usuarioId: DEMO_IDS.donoA, papel: 'dono', fuso: 'America/Sao_Paulo',
+            agora, dataHoje: '2026-12-05', blocosLigados: [...BLOCOS], t: (chave) => chave,
+          },
+          { mes: '2026-11', inicio: '2026-11-01', fim: '2026-11-30', proximoMes: '2026-12-01', dataReferencia: '2026-11-30' },
+        ))
+    }
+    const [RESPONDIDO, ESPERANDO] = ['+5521988880011', '+5521988880012']
+
+    beforeEach(async () => {
+      await banco.db.delete(oportunidades).where(eq(oportunidades.espacoId, DEMO_IDS.espacoA))
+      await banco.db.insert(metas).values(meta({ indicadorId: ID, valorAlvo: 90 }))
+      await banco.db.insert(contatosRecebidos).values([
+        contato(RESPONDIDO, '2026-11-10', { situacao: 'respondido', respondidoHumanoEm: new Date('2026-11-10T16:00:00Z') }),
+        contato(ESPERANDO, '2026-11-11'),
+      ])
+    })
+
+    it('resolver depois não muda a semana nem a meta, e continua mudando o painel', async () => {
+      expect(await numeroEMeta(TERCA)).toEqual([50, 50])
+      expect(await noPainel(DEZEMBRO)).toBe(50)
+      await resolver(ESPERANDO, '2026-12-05T12:00:00Z')
+      expect(await numeroEMeta(DEZEMBRO)).toEqual([50, 50])
+      expect(await noPainel(DEZEMBRO)).toBe(100)
+    })
+
+    it('resolvido até domingo mais 24 horas sai da conta, e uma resposta meses depois não o traz de volta', async () => {
+      await resolver(ESPERANDO, '2026-11-17T03:00:00Z')
+      expect(await numeroEMeta(TERCA)).toEqual([100, 100])
+      await responder(ESPERANDO, '2026-12-05T12:00:00Z')
+      expect(await numeroEMeta(DEZEMBRO)).toEqual([100, 100])
+      await resolver(ESPERANDO, '2026-11-17T03:00:01Z')
+      expect(await numeroEMeta(DEZEMBRO)).toEqual([50, 50])
+    })
+
+    it('quem escreveu no domingo à noite tem 24 horas, no número e na meta', async () => {
+      await banco.db.delete(contatosRecebidos).where(eq(contatosRecebidos.telefone, ESPERANDO))
+      const domingo = new Date('2026-11-16T01:00:00Z')
+      await banco.db.insert(contatosRecebidos).values(contato(ESPERANDO, '2026-11-15', { recebidoEm: domingo, ultimaMensagemEm: domingo }))
+      expect(await numeroEMeta(SEGUNDA)).toEqual([100, 100])
+      expect(await numeroEMeta(TERCA)).toEqual([50, 50])
+      await responder(ESPERANDO, '2026-12-05T12:00:00Z')
+      expect(await numeroEMeta(DEZEMBRO)).toEqual([50, 50])
+    })
+
+    it('"não é interessado" marcado ou desfeito depois não muda a semana', async () => {
+      const id = gerarId()
+      await banco.db.insert(oportunidades).values({
+        id, espacoId: DEMO_IDS.espacoA, telefone: ESPERANDO, origem: 'WhatsApp', criadoEm: new Date('2026-11-11T15:00:00Z'),
+      })
+      // O evento sai com a hora real do banco; o cenário precisa da hora em que a pessoa tocou.
+      const datarUltimoEvento = (em: string) =>
+        banco.pglite.exec(`
+          set session_replication_role = replica;
+          update public.eventos set ocorrido_em = '${em}'
+          where id = (select id from public.eventos where alvo_id = '${id}' order by ocorrido_em desc, id desc limit 1);
+          set session_replication_role = origin;
+        `)
+
+      // Marcado em dezembro: em novembro ainda contava.
+      expect(await numeroEMeta(TERCA)).toEqual([50, 50])
+      expect(await marcarNaoInteressado(gravar, DONO_A, id, new Date('2026-12-05T12:00:00Z'))).toMatchObject({ ok: true })
+      await datarUltimoEvento('2026-12-05T12:00:00Z')
+      expect(await numeroEMeta(DEZEMBRO)).toEqual([50, 50])
+      expect(await noPainel(DEZEMBRO)).toBe(100)
+
+      // Marcado na própria semana e desfeito em dezembro: em novembro não contava.
+      await banco.db.update(oportunidades).set({ naoInteressadoEm: new Date('2026-11-12T12:00:00Z') }).where(eq(oportunidades.id, id))
+      await datarUltimoEvento('2026-11-12T12:00:00Z')
+      expect(await numeroEMeta(TERCA)).toEqual([100, 100])
+      expect(await voltarInteressado(gravar, DONO_A, id, new Date('2026-12-05T12:00:00Z'))).toMatchObject({ ok: true })
+      await datarUltimoEvento('2026-12-05T12:00:00Z')
+      expect(await numeroEMeta(DEZEMBRO)).toEqual([100, 100])
+      expect(await noPainel(DEZEMBRO)).toBe(50)
+    })
+  })
+
+  it('o serviço recusa a equipe antes de ler qualquer coisa', async () => {
+    const executar = vi.fn()
+    const equipe: ContextoSessao = { usuarioId: DEMO_IDS.equipeA, espacoId: DEMO_IDS.espacoA, papel: 'equipe' }
+    expect(await obterResumoSemana(executar, equipe, SEMANA, { indicadores: INDICADORES_PRODUCAO })).toMatchObject({ ok: false, status: 403 })
+    expect(executar).not.toHaveBeenCalled()
+  })
+
   it('CA2: traz o ritmo de cada meta como estava no domingo, mesmo editada, encerrada ou criada depois', async () => {
     const grupo = await criarGrupo(banco, { nome: 'Infantil' })
     await criarPessoas(banco, [
@@ -256,7 +401,8 @@ describe('GES.6: página do resumo da semana', () => {
     const criadaDepois = meta({
       indicadorId: 'presenca.frequencia_media', inicio: '2026-11-16', valorAlvo: 80, criadoEm: new Date('2026-11-16T15:00:00Z'),
     })
-    await banco.db.insert(metas).values([editada, encerrada, atraso, emDia, criadaDepois])
+    const retroativa = meta({ indicadorId: 'dinheiro.recebido', criadoEm: new Date('2026-11-18T12:00:00Z') })
+    await banco.db.insert(metas).values([editada, encerrada, atraso, emDia, criadaDepois, retroativa])
     await cobrar('2026-11-05', 30_000)
 
     const lerMetas = async () => {
@@ -294,6 +440,8 @@ describe('GES.6: página do resumo da semana', () => {
       mensagem({ situacao: 'descartada', enviadaEm: null }),
       mensagem({ ...api, situacao: 'falhou', enviadaEm: null, falhaCodigo: 'RECUSADA' }),
       mensagem({ ...api, situacao: 'sem_confirmacao', enviadaEm: null }),
+      // Fora: saiu, mas a Meta avisou depois que não entregou.
+      mensagem({ ...api, situacao: 'falhou', falhaCodigo: 'NAO_ENTREGUE' }),
       // Fora: outra semana, por um minuto de cada lado.
       mensagem({ enviadaEm: new Date('2026-11-09T02:59:00Z') }),
       mensagem({ enviadaEm: new Date('2026-11-16T03:00:00Z') }),

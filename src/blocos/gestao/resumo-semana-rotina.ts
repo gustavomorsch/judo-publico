@@ -48,6 +48,7 @@ export const ROTINAS_GESTAO: ReadonlyArray<RotinaAgendada> = [
     // De hora em hora, e não "segunda": esse disparo é o das 9h UTC, 6h em São Paulo. A chave por semana faz a
     // primeira rodada da segunda (7h) criar a tarefa; as seguintes só criam se a das 7h não aconteceu.
     quando: 'hora',
+    frequenciaNaTela: 'segunda',
     criarTarefas: ({ dataLocal, diaSemanaLocal }) => {
       if (diaSemanaLocal !== 'Mon') return []
       const { codigo } = obterSemanaAnterior(dataLocal)

@@ -13,13 +13,20 @@ export function guardarDestinoLogin(): void {
   }
 }
 
-export function lerDestinoLogin(): string {
+export function lerDestinoLogin(): string | null {
   try {
     const caminho = window.sessionStorage.getItem(CHAVE)
-    return caminho && PADRAO.test(caminho) ? caminho : '/hoje'
+    return caminho && PADRAO.test(caminho) ? caminho : null
   } catch {
-    return '/hoje'
+    return null
   }
+}
+
+// Lê e apaga: o destino vale para uma navegação só, mesmo que a pessoa não possa abrir aquela tela.
+export function usarDestinoLogin(padrao = '/hoje'): string {
+  const destino = lerDestinoLogin() ?? padrao
+  esquecerDestinoLogin()
+  return destino
 }
 
 export function esquecerDestinoLogin(): void {

@@ -28,6 +28,8 @@ export interface RotinaAgendada {
   nome: string
   bloco?: BlocoId
   quando: FrequenciaRotina
+  // O que a tela Automações mostra, quando `quando` é só o disparo usado para acertar a hora local.
+  frequenciaNaTela?: FrequenciaRotina
   criarTarefas: (ctx: ContextoMomentoLocal) => DefinicaoTarefaNova[] | Promise<DefinicaoTarefaNova[]>
 }
 

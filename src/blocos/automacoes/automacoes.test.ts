@@ -935,6 +935,8 @@ describe('AUT.1: registro de rotinas, visão Rahz, Configurações > Automaçõe
     expect(
       `${gerarMensalidadesA.nome}: ${formatarUltimaExecucaoRotina(gerarMensalidadesA.ultimaExecucaoEm, corpoA.referenciaEm, corpoA.fuso)}`,
     ).toBe('Gerar mensalidades: rodou hoje às 06:00')
+    // Dispara de hora em hora para acertar as 7h locais, mas para o dono é uma vez por semana (GES.6).
+    expect(corpoA.rotinas.find((r) => r.tipo === 'gestao.resumo_semana')).toMatchObject({ frequencia: 'segunda' })
     expect(JSON.stringify(corpoA)).not.toContain('CONEXAO_BANCO_ERRO')
 
     // Equipe A recebe 403 (mesmo com RLS de public.tarefas permitindo SELECT de membros).

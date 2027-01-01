@@ -41,14 +41,25 @@ A rotina não calcula nada. Assim `app_sistema` não ganha acesso novo a dinheir
 | Frequência | Indicador de `presenca` (exige também `agenda`) | Só se a chamada for corrigida |
 | Recebido | Indicador de `dinheiro` | Só com recebimento lançado com data retroativa |
 | Em atraso | `obterEmAtrasoNoFimDoDiaNoBanco` (GES.5), no domingo | Não. Sem reconstrução confiável, mostra "Sem histórico" |
-| Contatos respondidos em 24 h | Indicador de `atendimento` | Sim, até 24 h depois do domingo |
+| Contatos respondidos em 24 h | `calcularRespostasEm24hNoBanco` de `atendimento`, congelado | Só até 24 h depois do domingo. Resposta, resolução e "Não é interessado" posteriores não contam |
 | Em risco | Último cálculo de `retencao` | O sistema só guarda o último. Aparece com data e hora, e só se o cálculo caiu entre a segunda da semana e sete dias depois do domingo. Fora disso, "Sem histórico" |
 
 "Respostas em horário de aula" depende do ATD.3 e não aparece na tela.
 
 ### Metas
 
-Cada meta é avaliada como estava no domingo. Meta criada depois fica de fora. Meta editada ou encerrada depois volta ao alvo, ao prazo e à situação daquele dia, lidos do primeiro evento gravado após a semana. A meta de clientes ativos em dia não tem histórico e aparece assim em semanas passadas.
+Cada meta é avaliada como estava no domingo. Meta criada depois fica de fora. Meta editada ou encerrada depois volta ao alvo, ao prazo e à situação daquele dia, lidos do primeiro evento gravado após a semana. O valor segue a mesma regra dos números:
+
+- "Ativos com pagamento em dia" e "Pagos até o vencimento" mostram "Sem histórico" em semana passada. Os dois leem a situação e o vencimento atuais da cobrança, que mudam com cancelamento e acordo. Reconstruir ficou para outro card.
+- "Contatos com resposta humana em até 24 horas" usa o mesmo corte do número da página: domingo mais 24 horas.
+
+### Contatos depois do corte
+
+O painel do ATD.4 e o cartão do GES.5 continuam olhando a situação de hoje. Só o resumo congela a conta:
+
+- Resolução com `resolvido_em` depois do corte é ignorada.
+- Resposta depois do corte também. Sem isso, um contato resolvido na semana e respondido meses depois voltaria para a conta.
+- "Não é interessado" vale como estava no corte. A marca tem hora em `nao_interessado_em`; quando foi desfeita depois, a situação anterior sai do último evento de `vendas` gravado até o corte.
 
 ### O que o sistema fez por você
 
@@ -58,14 +69,16 @@ Cada meta é avaliada como estava no domingo. Meta criada depois fica de fora. M
 
 - Cada número, as metas e as contagens rodam em savepoint próprio. A parte que falha aparece como erro e o resto continua.
 - O link leva `?espaco=`. Quem está com outro espaço aberto vê um aviso e um botão para trocar, sem números do espaço errado.
-- Quem abre o link sem login volta ao resumo depois do código. O caminho fica em `sessionStorage`, e só um endereço no formato exato do resumo é aceito.
+- Quem abre o link sem login volta ao resumo depois do código, inclusive quando ainda precisa do segundo fator. O caminho fica em `sessionStorage`, só no formato exato do resumo, e é apagado ao ser usado: vale para uma navegação.
+- Na tela Automações, a rotina aparece como "Toda segunda-feira" (`frequenciaNaTela`), embora dispare de hora em hora.
 
 ## 3. Medições
 
 - **CPU:** 0,67 ms por pedido, média de 30, com 400 pessoas, três aulas e 400 mensagens na semana, 17 consultas distintas. Medido no Mac, com o código já aquecido, sem HTTP e sem o tempo do banco (`resumo-semana-cpu.test.ts`). O Worker em produção não foi medido.
-- **Tarefas:** cada segunda soma uma tarefa por espaço e uma por dono. A rodada processa 50 de todos os espaços juntos, então 25 espaços com um dono enchem uma rodada. O que sobra sai na hora seguinte. Com 100 espaços, o último e-mail sairia por volta das 10h, sem contar as outras rotinas do horário.
+- **Tarefas:** cada segunda soma uma tarefa por espaço e uma por dono. A rodada processa 50 de todos os espaços juntos. As rotinas que já rodam de hora em hora criam três tarefas por espaço e sozinhas passam de 50 a partir de 17 espaços. Desse ponto em diante a fila cresce a cada hora e o e-mail da segunda atrasa sem hora certa para sair: numa simulação da revisão com 42 espaços, nenhum saiu entre 7h e 10h. O limite precisa de card próprio antes disso; este não mexe nele.
 - **Pedidos externos:** um por dono, no máximo 50 por rodada. O limite de subpedidos do plano da Cloudflare não foi conferido.
 - **Suíte completa:** a primeira rodada de `pnpm test` teve 17 falhas em 13 arquivos que este card não alterou, com a carga do Mac acima de 16. Os 13 passaram à parte (148 testes) e a suíte inteira passou com `--maxWorkers=5` (2.136 testes), sem mudar limite de tempo nem asserção.
+- **Depois da revisão, em 01/01/2027:** `pnpm test` teve 2.144 aprovados e 2 falhas em `src/blocos/documentos/pendencias.test.ts`; o e2e teve 131 aprovados e 2 falhas (`termos-pendentes.spec.ts` e `turmas.spec.ts`). As quatro se repetem na base `fa22a18`, sem este card, porque esses testes dependem do dia em que rodam: os de aceite fixam 02/12/2026 e o link de 30 dias venceu em 01/01/2027; o de turmas falha às sextas, quando o seed põe outra turma na segunda. Não foram alterados aqui.
 
 ## 4. Decisões para o Gustavo
 
@@ -78,7 +91,8 @@ Cada meta é avaliada como estava no domingo. Meta criada depois fica de fora. M
 ## 5. Limitações
 
 - O cron roda das 10h à 1h UTC. Em fusos distantes do brasileiro, o e-mail pode sair depois das 7h locais.
-- Contato resolvido depois da semana segue a regra do indicador do ATD.4 e pode sair da conta.
+- Apagar um interessado ou os dados de uma pessoa a pedido dela muda os números de semanas passadas, porque o registro deixa de existir. Trocar o telefone de um interessado também pode mudar os contatos respondidos.
+- Um aviso de resposta do WhatsApp que chegue atrasado, mas com hora dentro do prazo, corrige o número.
 - A lista de metas da página para em 100, o mesmo limite de `/metas`.
 - Migration `0172` gerada sobre a `0171` com `drizzle-kit generate --custom`. Se a `main` avançar com outra migration, gerar de novo, sem renomear.
 
@@ -93,6 +107,8 @@ Cada meta é avaliada como estava no domingo. Meta criada depois fica de fora. M
 | Outro fuso, virada de ano, semana 53, futura e inválida | `src/lib/resumo-semana.test.ts`, `resumo-semana.test.ts`, `resumo-semana-rotina.test.ts` |
 | Falha do e-mail, nova tentativa, falha depois do envio, dois donos | `resumo-semana-rotina.test.ts` |
 | Bloco desligado, sem metas, sem dados, pagamento depois da semana | `resumo-semana.test.ts` |
-| Meta editada, encerrada ou criada depois da semana | `resumo-semana.test.ts` |
+| Meta editada, encerrada ou criada depois da semana, inclusive com início retroativo | `resumo-semana.test.ts` |
+| Cancelamento, acordo, resolução, resposta e "não é interessado" depois da semana não mudam o resumo | `resumo-semana.test.ts` (lê, altera e lê de novo; confere que o painel continua mudando) |
+| Destino do login usado uma vez, com equipe e com segundo fator | `src/web/destino-login.test.tsx` |
 | Equipe 403, quatro usuários, privilégios da `0172` | `resumo-semana.test.ts`, `tests/isolamento/resumo-semana.test.ts` |
 | Valores e nomes longos em 375 px e 320 px, sem rolagem horizontal | `e2e/resumo-semana.spec.ts` |

@@ -16,6 +16,7 @@ import {
 import type { BlocoId } from '../../pacotes/tipos.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
+import { calcularRespostasEm24hNoBanco } from '../atendimento/index.ts'
 import { contarEnviosDoSistemaNoBanco } from '../comunicacao/index.ts'
 import { obterEmAtrasoNoFimDoDiaNoBanco } from '../dinheiro/index.ts'
 import { criarTradutorDoEspaco, espacos, papelAtendeMinimo, sanitizarTrocasDicionario } from '../nucleo/index.ts'
@@ -28,11 +29,13 @@ export const SEMANA_MAIS_RECENTE = 'ultima'
 const EM_ATRASO = 'dinheiro.em_atraso'
 const EM_DIA = 'gestao.clientes_ativos_em_dia'
 const EM_RISCO = 'retencao.em_risco'
+const PAGOS_NO_PRAZO = 'dinheiro.pagos_ate_vencimento'
+const RESPOSTAS_24H = 'atendimento.respostas_em_24h'
 // Sem valor, estes não estão vazios: o sistema não guarda como estavam naquele dia.
-const SEM_HISTORICO = new Set<string>([EM_ATRASO, EM_DIA, EM_RISCO])
+const SEM_HISTORICO = new Set<string>([EM_ATRASO, EM_DIA, EM_RISCO, PAGOS_NO_PRAZO])
 
-// Dois indicadores do catálogo olham a situação de hoje. Aqui eles respondem pelo dia pedido ou não respondem.
-function catalogoNoDia(indicadores: readonly Indicador[], hoje: string): readonly Indicador[] {
+// Estes indicadores do catálogo olham a situação de hoje. Aqui eles respondem pelo dia pedido ou não respondem.
+function catalogoNoDia(indicadores: readonly Indicador[], hoje: string, agora: Date): readonly Indicador[] {
   return indicadores.map((indicador) => {
     if (indicador.id === EM_ATRASO) {
       return {
@@ -41,7 +44,16 @@ function catalogoNoDia(indicadores: readonly Indicador[], hoje: string): readonl
           (await obterEmAtrasoNoFimDoDiaNoBanco(tx, espacoId, { dataReferencia, fuso })).totalEmAtrasoCentavos,
       }
     }
-    if (indicador.id === EM_DIA) {
+    if (indicador.id === RESPOSTAS_24H) {
+      return {
+        ...indicador,
+        // Usa a hora real também na meta: quem escreveu no domingo tem 24 horas para ser respondido.
+        calcular: (contexto: ContextoIndicador, periodo: PeriodoIndicador) =>
+          calcularRespostasEm24hNoBanco({ ...contexto, agora }, periodo, { congelar: true }),
+      }
+    }
+    // Cancelamento e acordo mudam a situação e o vencimento da cobrança, que só guarda os atuais.
+    if (indicador.id === EM_DIA || indicador.id === PAGOS_NO_PRAZO) {
       return {
         ...indicador,
         calcular: async (contexto: ContextoIndicador, periodo: PeriodoIndicador) =>
@@ -122,7 +134,7 @@ export async function obterResumoSemana(
     )
     const limite = new Date(Math.min(new Date(rows[0]!.fim_do_dia).getTime(), agora.getTime()))
 
-    const indicadores = catalogoNoDia(opcoes.indicadores, hoje)
+    const indicadores = catalogoNoDia(opcoes.indicadores, hoje, agora)
     const contextoBase = {
       espacoId,
       usuarioId,
