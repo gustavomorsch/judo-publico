@@ -2006,6 +2006,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
     try {
       const resultado = await executarTransacaoLeitura(c.env, contexto, (tx) =>
         executarEncaixesHoje({
+          ambiente: c.env?.AMBIENTE,
           tx,
           contexto,
           espaco: espacoAtivo,
@@ -2415,7 +2416,7 @@ export function criarApp(dependencias: DependenciasApp = {}) {
   )
   app.route('/api/automacoes', criarRotasAprovacoes({ executarTransacao, executarTransacaoLeitura }))
   app.route('/api/automacoes', criarRotasReceitas({ executarTransacao }))
-  app.route('/api/automacoes', criarRotasRegistroAutomacoes({ executarTransacao: executarTransacaoLeitura, agora }))
+  app.route('/api/automacoes', criarRotasRegistroAutomacoes({ executarTransacao: executarTransacaoLeitura, gravar: executarTransacao, agora }))
   app.route(
     '/api/rahz/rotinas',
     criarRotasRahzRotinas({

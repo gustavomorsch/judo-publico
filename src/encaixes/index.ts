@@ -58,6 +58,7 @@ export interface OpcoesExecutarHoje {
   tx: TransacaoNodePg
   contexto: ContextoSessao
   espaco: Pick<EspacoDoUsuario, 'id' | 'nome' | 'pacoteId' | 'blocosLigados' | 'dicionario'>
+  ambiente?: string
   agora: Date
   encaixes?: readonly Encaixe[]
   aoFalharEncaixe?: (encaixe: Encaixe, erro: unknown) => void
@@ -123,6 +124,7 @@ export async function executarEncaixesHoje(opcoes: OpcoesExecutarHoje): Promise<
     try {
       const gerados = await tx.transaction(async (subTx) => {
         const contextoEncaixe: ContextoEncaixe = {
+          permiteTeste: opcoes.ambiente === 'teste' || opcoes.ambiente === 'desenvolvimento',
           espacoId: contexto.espacoId,
           usuarioId: contexto.usuarioId,
           papel: contexto.papel,

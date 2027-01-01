@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { useState, useRef, type FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useRouterState } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -28,7 +28,29 @@ async function consultarRegistro(query: Record<string, string>, signal?: AbortSi
 }
 
 export default function TelaRegistroAutomacoes({ espaco }: { espaco: EspacoUsuario }) {
-  const [filtros, definirFiltros] = useState<Record<string, string>>({})
+  const busca = useRouterState({ select: (estado) => estado.location.searchStr })
+  const soFalhas = new URLSearchParams(busca).get('falhas') === 'abertas'
+  const [camposAtivos, definirFiltros] = useState<Record<string, string>>({})
+  const filtros = soFalhas ? { ...camposAtivos, falhas: '1' } : camposAtivos
+  const cache = useQueryClient()
+  const aviso = useRef<HTMLParagraphElement>(null)
+  const reprocessar = useMutation({
+    retry: false, networkMode: 'always',
+    mutationFn: async (entrada: { id: string; versao: string }) => {
+      const resposta = await fetch('/api/automacoes/registro/reprocessar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entrada),
+      }).catch(() => { throw new Error('Sem conexão. Confira o registro antes de tentar outra vez.') })
+      if (resposta.status === 401) await limparContextoLocal()
+      if (!resposta.ok) throw new Error(resposta.status === 409
+        ? (await resposta.json()).error.message : 'Não foi possível reprocessar. Consulte o registro novamente.')
+      return 'A automação voltou para a fila. Vamos conferir as condições antes de continuar.'
+    },
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: ['automacoes-registro', espaco.id] })
+      void cache.invalidateQueries({ queryKey: ['hoje', espaco.id] })
+      aviso.current?.focus()
+    },
+  })
   const [pagina, definirPagina] = useState(0)
   const [erroFiltro, definirErroFiltro] = useState('')
   const consulta = useQuery({
@@ -51,6 +73,13 @@ export default function TelaRegistroAutomacoes({ espaco }: { espaco: EspacoUsuar
     <Link to="/configuracoes/automacoes" className="inline-flex min-h-11 items-center text-primary underline">Voltar às automações</Link>
     <h1 className="text-2xl font-semibold">Registro de automações</h1>
     <p className="text-sm text-muted-foreground">O que as receitas fizeram em {espaco.nome}. No envio assistido, o envio é confirmado pelo dono.</p>
+    <Link className="inline-flex min-h-11 items-center text-primary underline" to="/configuracoes/automacoes/registro"
+      search={soFalhas ? {} : { falhas: 'abertas' }} onClick={() => { definirPagina(0); reprocessar.reset() }}>
+      {soFalhas ? 'Ver todas as situações' : 'Só falhas'}
+    </Link>
+    <p ref={aviso} tabIndex={-1} role="status" className="empty:sr-only">
+      {reprocessar.isPending ? 'Conferindo a falha…' : reprocessar.error?.message ?? reprocessar.data}
+    </p>
     {consulta.isPending ? <Card aria-busy="true" aria-label="Carregando registro"><CardContent className="flex flex-col gap-3 pt-6">
       <div className="h-6 w-40 max-w-full animate-pulse rounded bg-muted" /><div className="h-32 animate-pulse rounded bg-muted" />
     </CardContent></Card> : consulta.isError ? <Card><CardContent role="alert" className="flex flex-col gap-3 pt-6">
@@ -73,7 +102,7 @@ export default function TelaRegistroAutomacoes({ espaco }: { espaco: EspacoUsuar
         <Button type="submit" className="min-h-11">Filtrar registro</Button>
       </form>
       {dados.execucoes.length === 0 ? <Card><CardContent className="flex flex-col gap-2 pt-6">
-        <h2 className="font-semibold">Nenhuma execução neste período</h2>
+        <h2 className="font-semibold">{soFalhas ? 'Nenhuma falha em aberto neste período' : 'Nenhuma execução neste período'}</h2>
         <p className="text-sm text-muted-foreground">Confira nas automações se há receitas disponíveis e ligadas. As execuções aparecerão aqui quando elas rodarem. Se você já tem registros, ajuste a receita ou o período.</p>
       </CardContent></Card> : <ul aria-label="Execuções das automações" className="flex min-w-0 flex-col gap-3">
         {dados.execucoes.map((item) => <li key={item.id} className="min-w-0"><Card><CardContent className="flex min-w-0 flex-col gap-2 pt-6">
@@ -81,6 +110,11 @@ export default function TelaRegistroAutomacoes({ espaco }: { espaco: EspacoUsuar
           <p><span className="text-muted-foreground">Destinatário: </span><span>{item.destinatario ?? (item.situacaoDestinatario === 'dados_removidos' ? 'Dados removidos' : 'Destinatário não informado')}</span></p>
           <time dateTime={item.data}>{formatarDataHoraLocalBr(item.data, dados.fuso)}</time>
           <p>{item.resultado}</p>
+          {item.impedimento && <p>{item.impedimento}</p>}
+          {item.versaoFalha && <Button type="button" className="min-h-11" disabled={reprocessar.isPending}
+            onClick={() => reprocessar.mutate({ id: item.id, versao: item.versaoFalha! })}>
+            {reprocessar.isPending && reprocessar.variables.id === item.id ? 'Reprocessando…' : 'Reprocessar'}
+          </Button>}
         </CardContent></Card></li>)}
       </ul>}
       <nav aria-label="Páginas do registro" className="flex min-w-0 flex-wrap items-center gap-3">

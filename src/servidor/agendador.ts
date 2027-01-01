@@ -520,8 +520,11 @@ export async function executarRodadaAgendadorNoBanco<Tx extends ExecutorSql>(
     }
   }
 
+  // Em produção, fecha às 20h de Brasília. As duas rodadas restantes retomam o alerta se o envio falhar.
+  const horaOperacao = Number(new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(agora))
   // 5. Envia o resumo diário de tarefas que chegaram a "desistiu" para a Rahz (AUT.1), uma vez por dia.
   if (
+    (opcoes.env?.AMBIENTE !== 'producao' || horaOperacao >= 20) &&
     opcoes.env?.RESEND_API_KEY?.trim() &&
     opcoes.env?.EMAIL_REMETENTE?.trim() &&
     opcoes.env?.EMAIL_ALERTAS_OPERACAO?.trim()

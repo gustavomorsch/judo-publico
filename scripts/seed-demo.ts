@@ -48,6 +48,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       await cliente.connect()
       await semearEspacosDemo(drizzle(cliente), {
         emailOperador: process.env.SEED_EMAIL_OPERADOR,
+        falhasAutomacoes: true,
       })
       process.stdout.write('Usuários, espaços, membros, organizações e pessoas de demonstração aplicados.\n')
     } catch {

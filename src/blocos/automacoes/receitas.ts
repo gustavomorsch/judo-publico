@@ -15,6 +15,8 @@ import {
   type ExecutorTarefa,
   type RotinaAgendada,
 } from '../nucleo/index.ts'
+import { formatarDiaLocalIso } from '../../lib/automacoes.ts'
+import { retomarEnvioRecusado } from '../comunicacao/index.ts'
 import { execucoes, receitas, type ModoReceita, type Receita, type SituacaoExecucao } from './esquema.ts'
 
 // Motor de receitas (AUT.2): o despachante transforma acontecimento em execução, e cada execução roda como
@@ -346,6 +348,16 @@ export async function executarReceitaNoBanco(
     tx, espacoId, fuso, agora, parametros: validarParametros(definicao, receita.parametros),
     execucaoId, gatilhoId: execucao.gatilhoId, evento, sistema: true,
   }
+  const retomada = execucao.resultado.motivo === 'REPROCESSANDO' || Boolean(execucao.resultado.retomarId)
+  if (retomada && execucao.aprovacaoId && execucao.aguardandoDesde &&
+    execucao.aguardandoDesde.getTime() + 48 * 3_600_000 <= agora.getTime()) {
+    return concluir('cancelada', { motivo: 'SEM_APROVACAO' })
+  }
+  if (retomada && definicao.gatilho.tipo === 'horario' &&
+    (!execucao.chaveIdempotencia.startsWith(`horario:${formatarDiaLocalIso(agora, fuso)}:`) ||
+      !(await definicao.gatilho.alvos(ctx)).includes(execucao.gatilhoId))) {
+    return concluir('ignorada', { motivo: 'NAO_ELEGIVEL' })
+  }
   const motivo = (await definicao.condicao?.(ctx)) ?? null
   if (motivo !== null) return concluir('ignorada', { motivo })
   const esperarAprovacao = async (motivo?: string) => {
@@ -369,6 +381,12 @@ export async function executarReceitaNoBanco(
     ctx.previaAprovada = previa
   } else if (receita.modo !== 'automatico' || execucao.aguardandoDesde) {
     return esperarAprovacao()
+  }
+  if (execucao.resultado.retomarId) {
+    const mensagemId = execucao.resultado.retomarId
+    const bloqueio = await retomarEnvioRecusado(tx, espacoId, mensagemId, agora, ctx.previaAprovada)
+    if (bloqueio) return concluir('ignorada', { motivo: bloqueio })
+    return concluir('executada', { mensagemId })
   }
   try {
     const resultado = await tx.transaction((subTx) => definicao.acao({ ...ctx, tx: subTx }))

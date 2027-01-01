@@ -44,6 +44,7 @@ export interface ContextoEncaixe {
   usuarioId: string
   papel: PapelMembro
   fuso: string
+  permiteTeste?: boolean
   dataHoje: string
   blocosLigados: readonly BlocoId[]
   t: FuncaoTradutorTermos

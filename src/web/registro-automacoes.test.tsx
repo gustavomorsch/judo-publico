@@ -107,4 +107,25 @@ describe('AUT.5: tela do registro', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Você não tem acesso a esta tela.')
     expect(screen.queryByText(dados.execucoes[0]!.destinatario!)).toBeNull()
   })
+  it('só a recusa conhecida permite reprocessar e uma versão antiga provoca consulta e aviso com foco', async () => {
+    const erroLongo = 'O canal não confirmou o envio. Confira a entrega no aparelho antes de continuar.'
+    const execucoes = [
+      { ...dados.execucoes[0]!, receita: 'Cuidado depois de faltas', id: 'falha', versaoFalha: '100.1', resultado: 'Falhou. Houve um problema de conexão' },
+      { ...dados.execucoes[0]!, receita: 'Aviso', id: 'incerta', resultado: 'Falhou. O canal não confirmou o envio.', impedimento: erroLongo },
+    ]
+    const { cache } = montar({ registro: async () => Response.json({ ...dados, execucoes }) })
+    const botao = await screen.findByRole('button', { name: 'Reprocessar' })
+    expect(botao).toBeEnabled()
+    expect(screen.getByText(erroLongo)).toBeVisible()
+    const resposta = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('registro/reprocessar') ? Response.json({ error: { message: 'Outra pessoa já pediu o reprocessamento.' } }, { status: 409 }) :
+        Response.json({ ...dados, execucoes: execucoes.slice(1) }))
+    vi.stubGlobal('fetch', resposta)
+    fireEvent.click(botao)
+    expect(await screen.findByText('Outra pessoa já pediu o reprocessamento.')).toBeVisible()
+    expect(screen.getByText('Outra pessoa já pediu o reprocessamento.')).toHaveFocus()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reprocessar' })).not.toBeInTheDocument())
+    expect(screen.getByText(erroLongo)).toBeVisible()
+    expect(cache.getQueryData(['automacoes-registro', 'espaco-a', {}, 0])).toMatchObject({ execucoes: [{ id: 'incerta' }] })
+  })
 })
