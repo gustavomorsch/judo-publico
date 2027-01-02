@@ -177,6 +177,7 @@ describe('motor de encaixes da tela Hoje com transação somente leitura e savep
       'pendentes.resumo',
       'nucleo.instalar_app',
       'automacoes.aprovacoes',
+      'automacoes.falhas',
       'agenda.grupos_alocados',
       'agenda.compromissos_hoje',
       'dinheiro.pendencias_provedor',

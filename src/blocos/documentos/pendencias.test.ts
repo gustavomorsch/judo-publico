@@ -4,6 +4,7 @@ import { uuidv7 } from 'uuidv7'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../../../scripts/seed-demo.ts'
 import { prepararBanco, type BancoTeste } from '../../../tests/banco/preparar.ts'
+import { formatarDiaLocalIso } from '../../lib/automacoes.ts'
 import {
   formatarDataHoraDocumentos,
   montarMensagemLinkAceite,
@@ -43,7 +44,9 @@ import {
 } from './servico.ts'
 
 const SEGREDO_TESTE = 'segredo-teste-doc3-pendencias-aceite-com-32-chars'
-const AGORA_FIXO = new Date('2026-12-02T15:00:00.000Z')
+// O prazo do link é conferido pelo relógio do banco: o cenário parte do dia real.
+const AGORA_FIXO = new Date()
+const HOJE = formatarDiaLocalIso(AGORA_FIXO, 'America/Sao_Paulo')
 
 const DONO_A: ContextoSessao = { espacoId: DEMO_IDS.espacoA, usuarioId: DEMO_IDS.donoA, papel: 'dono' }
 const DONO_B: ContextoSessao = { espacoId: DEMO_IDS.espacoB, usuarioId: DEMO_IDS.donoB, papel: 'dono' }
@@ -416,7 +419,7 @@ describe('pendências de aceite, envio de link, cartão no Hoje e checklist (DOC
     const executar = criarExecutor(banco)
 
     const concluidoVazio = await executar(ctxNovo, (tx) =>
-      passo.concluido({ tx, espacoId, dataHoje: '2026-12-02' }),
+      passo.concluido({ tx, espacoId, dataHoje: HOJE }),
     )
     expect(concluidoVazio).toBe(false)
 
@@ -440,7 +443,7 @@ describe('pendências de aceite, envio de link, cartão no Hoje e checklist (DOC
     await abrirVinculo(executar, ctxNovo, crianca.dados.id, { grupoId: grupo.dados.id, inicioEm: '2026-12-01' }, { agora: () => AGORA_FIXO })
 
     const concluidoPendente = await executar(ctxNovo, (tx) =>
-      passo.concluido({ tx, espacoId, dataHoje: '2026-12-02' }),
+      passo.concluido({ tx, espacoId, dataHoje: HOJE }),
     )
     expect(concluidoPendente).toBe(false)
 
@@ -452,7 +455,7 @@ describe('pendências de aceite, envio de link, cartão no Hoje e checklist (DOC
           usuarioId: ctxNovo.usuarioId,
           papel: 'dono',
           fuso: 'America/Sao_Paulo',
-          dataHoje: '2026-12-02',
+          dataHoje: HOJE,
           blocosLigados: ['nucleo', 'documentos'],
           t,
           tx: tx as unknown as TransacaoNodePg,
@@ -484,7 +487,7 @@ describe('pendências de aceite, envio de link, cartão no Hoje e checklist (DOC
     `)
 
     const concluidoAceito = await executar(ctxNovo, (tx) =>
-      passo.concluido({ tx, espacoId, dataHoje: '2026-12-02' }),
+      passo.concluido({ tx, espacoId, dataHoje: HOJE }),
     )
     expect(concluidoAceito).toBe(true)
 
@@ -495,7 +498,7 @@ describe('pendências de aceite, envio de link, cartão no Hoje e checklist (DOC
           usuarioId: ctxNovo.usuarioId,
           papel: 'dono',
           fuso: 'America/Sao_Paulo',
-          dataHoje: '2026-12-02',
+          dataHoje: HOJE,
           blocosLigados: ['nucleo', 'documentos'],
           t,
           tx: tx as unknown as TransacaoNodePg,
@@ -509,7 +512,7 @@ describe('pendências de aceite, envio de link, cartão no Hoje e checklist (DOC
     const v2 = await publicarVersao(executar, ctxNovo, termoId, { texto: 'Versão 2 do termo de consentimento.' })
     expect(v2.ok).toBe(true)
     const concluidoV2 = await executar(ctxNovo, (tx) =>
-      passo.concluido({ tx, espacoId, dataHoje: '2026-12-02' }),
+      passo.concluido({ tx, espacoId, dataHoje: HOJE }),
     )
     expect(concluidoV2).toBe(false)
 

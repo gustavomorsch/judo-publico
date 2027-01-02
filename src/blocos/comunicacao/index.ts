@@ -109,3 +109,4 @@ export {
   type ResultadoServicoPreferencias,
 } from './preferencias.ts'
 export { consultarPaginaResponsavelDoLink, atualizarPreferenciaDoLink } from './pagina-responsavel.ts'
+export { conferirMudancaEnvioNoBanco, retomarEnvioRecusado } from './envio-api.ts'

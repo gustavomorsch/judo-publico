@@ -12,6 +12,7 @@ export {
   listarRotinasEspacoNoBanco,
   listarRotinasOperador,
   listarRotinasOperadorNoBanco,
+  listarFalhasResumoNoBanco,
   listarTarefasDesistiramSistemaNoBanco,
   reenfileirarTarefaComoOperador,
   type ExecutorTransacaoAutomacoes,

@@ -162,6 +162,7 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'aprovar',
   'resultado',
   'registro',
+  'reprocessar',
   'rotinas',
   'receitas',
   'tarefas',

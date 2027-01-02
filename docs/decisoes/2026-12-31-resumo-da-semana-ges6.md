@@ -4,14 +4,14 @@
 - **Card:** GES.6 (`t_de59730c`), bloco `gestao`, com uma porta nova em `comunicacao`
 - **Base:** `fa22a18bc71174db7ccd2076797b2d4f7ee864b3` (`main`, com RET.1)
 - **Branch:** `claude/ges6-resumo-da-semana`
-- **Superfície sensível:** migration `0172` (duas funções `SECURITY DEFINER`), leitura do e-mail do dono por `app_sistema`, envio de e-mail, agendador, rota nova e destino depois do login.
+- **Superfície sensível:** migration `0173` (duas funções `SECURITY DEFINER`), leitura do e-mail do dono por `app_sistema`, envio de e-mail, agendador, rota nova e destino depois do login.
 - **Relacionadas:** FUN.8 (tarefas e agendador), GES.1 (catálogo), GES.4 (metas), GES.5 (atraso no fim do dia), RET.1 (mensagem de cuidado). Fora deste card: fechamento do mês (GES.8), envio pelo WhatsApp da Rahz, resposta em horário de aula (ATD.3) e reprocessamento (AUT.6).
 
 ## 1. Como funciona
 
 Na segunda, a partir das 7h do espaço, cada dono recebe um e-mail com o nome da escola, a semana e um link. O link abre `/resumo/semana/AAAA-Snn` dentro do app. Os números são calculados quando a página abre, com a sessão de quem abriu.
 
-A rotina não calcula nada. Assim `app_sistema` não ganha acesso novo a dinheiro, metas ou alunos: só as duas funções da `0172`, que devolvem quem é dono e o e-mail de um dono. O e-mail também não tem de onde tirar esses dados. Não usamos `resumoDoPeriodo` (AUT.5) pelo mesmo motivo: ele depende da sessão do dono.
+A rotina não calcula nada. Assim `app_sistema` não ganha acesso novo a dinheiro, metas ou alunos: só as duas funções da `0173`, que devolvem quem é dono e o e-mail de um dono. O e-mail também não tem de onde tirar esses dados. Não usamos `resumoDoPeriodo` (AUT.5) pelo mesmo motivo: ele depende da sessão do dono.
 
 ## 2. Regras
 
@@ -94,7 +94,7 @@ O painel do ATD.4 e o cartão do GES.5 continuam olhando a situação de hoje. S
 - Apagar um interessado ou os dados de uma pessoa a pedido dela muda os números de semanas passadas, porque o registro deixa de existir. Trocar o telefone de um interessado também pode mudar os contatos respondidos.
 - Um aviso de resposta do WhatsApp que chegue atrasado, mas com hora dentro do prazo, corrige o número.
 - A lista de metas da página para em 100, o mesmo limite de `/metas`.
-- Migration `0172` gerada sobre a `0171` com `drizzle-kit generate --custom`. Se a `main` avançar com outra migration, gerar de novo, sem renomear.
+- Migration `0173` gerada sobre a `0172` (AUT.6) com `drizzle-kit generate --custom`. Se a `main` avançar com outra migration, gerar de novo, sem renomear.
 
 ## 6. Matriz de aceite
 
@@ -110,5 +110,5 @@ O painel do ATD.4 e o cartão do GES.5 continuam olhando a situação de hoje. S
 | Meta editada, encerrada ou criada depois da semana, inclusive com início retroativo | `resumo-semana.test.ts` |
 | Cancelamento, acordo, resolução, resposta e "não é interessado" depois da semana não mudam o resumo | `resumo-semana.test.ts` (lê, altera e lê de novo; confere que o painel continua mudando) |
 | Destino do login usado uma vez, com equipe e com segundo fator | `src/web/destino-login.test.tsx` |
-| Equipe 403, quatro usuários, privilégios da `0172` | `resumo-semana.test.ts`, `tests/isolamento/resumo-semana.test.ts` |
+| Equipe 403, quatro usuários, privilégios da `0173` | `resumo-semana.test.ts`, `tests/isolamento/resumo-semana.test.ts` |
 | Valores e nomes longos em 375 px e 320 px, sem rolagem horizontal | `e2e/resumo-semana.spec.ts` |

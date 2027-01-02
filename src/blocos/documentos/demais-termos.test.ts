@@ -187,7 +187,8 @@ describe('DOC.4: demais termos', () => {
     await preparar()
     const app = new Hono<{ Variables: VariaveisRotasDocumentos }>()
     app.use('*', async (c, next) => { c.set('contexto', DONO); await next() })
-    app.route('/api/documentos', criarRotasDocumentos({ executarTransacao: (_env, ctx, fn) => executar(ctx, fn), agora: () => AGORA }))
+    // O prazo do link é conferido pelo relógio do banco: esta rota usa o dia real.
+    app.route('/api/documentos', criarRotasDocumentos({ executarTransacao: (_env, ctx, fn) => executar(ctx, fn), agora: () => new Date() }))
     const consentimento = await termo('consentimento_dados')
     const imagem = await termo('uso_imagem')
     const enviar = (termoId: string) => app.request('/api/documentos/links-aceite', {

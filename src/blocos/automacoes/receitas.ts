@@ -15,6 +15,8 @@ import {
   type ExecutorTarefa,
   type RotinaAgendada,
 } from '../nucleo/index.ts'
+import { formatarDiaLocalIso } from '../../lib/automacoes.ts'
+import { conferirMudancaEnvioNoBanco, retomarEnvioRecusado } from '../comunicacao/index.ts'
 import { execucoes, receitas, type ModoReceita, type Receita, type SituacaoExecucao } from './esquema.ts'
 
 // Motor de receitas (AUT.2): o despachante transforma acontecimento em execução, e cada execução roda como
@@ -346,6 +348,16 @@ export async function executarReceitaNoBanco(
     tx, espacoId, fuso, agora, parametros: validarParametros(definicao, receita.parametros),
     execucaoId, gatilhoId: execucao.gatilhoId, evento, sistema: true,
   }
+  const retomada = execucao.resultado.motivo === 'REPROCESSANDO' || Boolean(execucao.resultado.retomarId)
+  if (retomada && execucao.aprovacaoId && execucao.aguardandoDesde &&
+    execucao.aguardandoDesde.getTime() + 48 * 3_600_000 <= agora.getTime()) {
+    return concluir('cancelada', { motivo: 'SEM_APROVACAO' })
+  }
+  if (retomada && definicao.gatilho.tipo === 'horario' &&
+    (!execucao.chaveIdempotencia.startsWith(`horario:${formatarDiaLocalIso(agora, fuso)}:`) ||
+      !(await definicao.gatilho.alvos(ctx)).includes(execucao.gatilhoId))) {
+    return concluir('ignorada', { motivo: 'NAO_ELEGIVEL' })
+  }
   const motivo = (await definicao.condicao?.(ctx)) ?? null
   if (motivo !== null) return concluir('ignorada', { motivo })
   const esperarAprovacao = async (motivo?: string) => {
@@ -360,15 +372,29 @@ export async function executarReceitaNoBanco(
       dados: { execucaoId }, proximaTentativaEm: new Date(desde.getTime() + 48 * 3_600_000),
     }, agora)
   }
+  const mensagemId = execucao.resultado.retomarId
+  const pedeAprovacao = receita.modo !== 'automatico' || Boolean(execucao.aguardandoDesde)
+  const previa = execucao.aprovacaoId || (mensagemId && pedeAprovacao) ? await definicao.previa?.(ctx) : undefined
+  // Contato ou texto diferente da mensagem recusada não sai: a execução volta a ser falha, com o motivo.
+  const encerrarRetomada = (motivo: string) =>
+    concluir(['CONTATO_ALTERADO', 'TEXTO_ALTERADO'].includes(motivo) ? 'falhou' : 'ignorada', { motivo })
+  if (mensagemId) {
+    const mudanca = await conferirMudancaEnvioNoBanco(tx, espacoId, mensagemId, { sistema: true, previa })
+    if (mudanca) return encerrarRetomada(mudanca)
+  }
   if (execucao.aprovacaoId) {
     // Aprovação autoriza somente a prévia vista. Alterações exigem nova decisão, mesmo em automático.
-    const previa = await definicao.previa?.(ctx)
     if (!previa || await revisaoPreviaReceita(definicao, ctx, receita, previa) !== execucao.previaAprovada) {
       return esperarAprovacao('PREVIA_ALTERADA')
     }
     ctx.previaAprovada = previa
-  } else if (receita.modo !== 'automatico' || execucao.aguardandoDesde) {
+  } else if (pedeAprovacao) {
     return esperarAprovacao()
+  }
+  if (mensagemId) {
+    const bloqueio = await retomarEnvioRecusado(tx, espacoId, mensagemId, agora, ctx.previaAprovada)
+    if (bloqueio) return encerrarRetomada(bloqueio)
+    return concluir('executada', { mensagemId })
   }
   try {
     const resultado = await tx.transaction((subTx) => definicao.acao({ ...ctx, tx: subTx }))

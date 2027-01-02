@@ -75,7 +75,7 @@ describe('isolamento do resumo da semana (GES.6)', () => {
     expect(await abrir({ ...donoB, espacoId: DEMO_IDS.espacoA })).toMatchObject({ ok: false, status: 404 })
   })
 
-  it('as funções da 0172 são SECURITY DEFINER, com search_path vazio e EXECUTE só para app_sistema', async () => {
+  it('as funções da 0173 são SECURITY DEFINER, com search_path vazio e EXECUTE só para app_sistema', async () => {
     for (const assinatura of FUNCOES) {
       const { rows } = await banco.db.execute<{ papel: string; exec: boolean }>(sql`
         select p.papel, pg_catalog.has_function_privilege(p.papel, ${assinatura}, 'EXECUTE') as exec

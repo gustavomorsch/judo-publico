@@ -79,9 +79,9 @@ async function servirArquivoEstatico(caminhoUrl: string, res: ServerResponse): P
   }
 }
 
-async function subirServidorAutomacoesE2e() {
+async function subirServidorAutomacoesE2e(falhasAutomacoes = false) {
   const banco: BancoTeste = await prepararBanco()
-  await semearEspacosDemo(banco.db, { ambiente: 'teste', agora: AGORA_FIXO_E2E })
+  await semearEspacosDemo(banco.db, { ambiente: 'teste', agora: AGORA_FIXO_E2E, falhasAutomacoes })
 
   const codigosEnviados: Array<{ email: string; codigo: string }> = []
   const emailsResumo: Array<{ subject: string; text: string }> = []
@@ -214,6 +214,32 @@ async function entrarComCodigo(
     email,
   })
 }
+
+test('AUT.6: Hoje abre as falhas e reprocessa só a tarefa segura em 375 px', async ({ browser }) => {
+  const srv = await subirServidorAutomacoesE2e(true)
+  const contexto = await browser.newContext({ viewport: { width: 375, height: 812 } })
+  try {
+    const page = await contexto.newPage()
+    await entrarComCodigo(page, srv.urlBase, DEMO_EMAILS.donoA, srv.aguardarCodigo, srv.banco)
+    await page.goto(`${srv.urlBase}/hoje`)
+    await expect(page.getByText('2 automações falharam', { exact: true })).toBeVisible()
+    await page.getByRole('link', { name: 'Ver falhas', exact: true }).click()
+    await expect(page).toHaveURL(/registro\?falhas=abertas/)
+    const botao = page.getByRole('button', { name: 'Reprocessar', exact: true })
+    await expect(botao).toHaveCount(1)
+    await expect(page.getByText(/A mensagem pode ter chegado/)).toBeVisible()
+    expect((await botao.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await botao.click()
+    await expect(page.getByRole('status').filter({ hasText: 'voltou para a fila' })).toBeVisible()
+    await expect(botao).toHaveCount(0)
+    await page.goto(`${srv.urlBase}/hoje`)
+    await expect(page.getByText('1 automação falhou', { exact: true })).toBeVisible()
+  } finally {
+    await contexto.close()
+    await srv.fechar()
+  }
+})
 
 test('AUT.5: registro real, filtros, páginas e estados em 320 e 375 px', async ({ browser }) => {
   const srv = await subirServidorAutomacoesE2e()

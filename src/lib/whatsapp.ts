@@ -59,6 +59,7 @@ const FALHAS_CONHECIDAS: Readonly<Record<string, string>> = {
   FORA_DA_JANELA: 'A janela de 24 horas fechou antes do envio. Use um modelo aprovado.',
   MODELO_NAO_APROVADO: 'Este modelo não está aprovado na Meta.',
   SEM_CONEXAO: 'O WhatsApp oficial não está ligado neste espaço.',
+  CONTATO_ALTERADO: 'O contato mudou depois da tentativa. A mensagem não foi reenviada para o contato novo.',
   CONEXAO_ALTERADA: 'A conexão mudou antes do envio. Tente de novo.',
 }
 

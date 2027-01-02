@@ -78,6 +78,7 @@ export const CLASSIFICACAO_ROTAS: Readonly<Record<string, ClassificacaoRota>> = 
   'POST /api/automacoes/aprovacoes': { bloco: 'nucleo', papelMinimo: 'dono' },
   'POST /api/automacoes/aprovacoes/resultado': { bloco: 'nucleo', papelMinimo: 'dono' },
   'GET /api/automacoes/registro': { bloco: 'nucleo', papelMinimo: 'dono' },
+  'POST /api/automacoes/registro/reprocessar': { bloco: 'nucleo', papelMinimo: 'dono' },
   'PATCH /api/automacoes/receitas/:chave': { bloco: 'nucleo', papelMinimo: 'dono' },
   'GET /api/automacoes/rotinas': { bloco: 'nucleo', papelMinimo: 'dono' },
   'GET /api/espacos/ativo': { bloco: 'nucleo', papelMinimo: 'equipe' },

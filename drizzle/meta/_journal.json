@@ -1209,8 +1209,15 @@
     {
       "idx": 172,
       "version": "7",
-      "when": 1798742523291,
-      "tag": "0172_donos_resumo_semana_ges6",
+      "when": 1798742268513,
+      "tag": "0172_falhas_automacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1798896300536,
+      "tag": "0173_donos_resumo_semana_ges6",
       "breakpoints": true
     }
   ]

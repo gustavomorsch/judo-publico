@@ -279,6 +279,7 @@ export interface SeedBloco {
 }
 
 export interface OpcoesSeedDemo {
+  falhasAutomacoes?: boolean
   emailOperador?: string
   ambiente?: 'teste'
   agora?: Date

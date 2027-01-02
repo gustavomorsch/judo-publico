@@ -1,4 +1,5 @@
-import { sql } from 'drizzle-orm'
+import { SQL, sql } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { uuidv7 } from 'uuidv7'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../../scripts/seed-demo.ts'
@@ -649,13 +650,23 @@ describe('checklist de implantação (NUC.7)', () => {
     ])
 
     // 1. Medição no Hoje para dono: 1 SELECT do espaço + 1 SELECT do checklist.
+    const dialeto = new PgDialect()
     let consultasSelectDono = 0
+    let consultasFalhas = 0
+    function contarDemaisConsultas(instrucoes: unknown[]) {
+      const consulta = instrucoes[0]
+      if (consulta instanceof SQL && dialeto.sqlToQuery(consulta).sql.includes('privado.falhas_espaco()')) {
+        consultasFalhas += 1
+        return 0
+      }
+      return 1
+    }
     await comTransacaoLeituraNoBanco(banco.db, DONO_A, async (tx) => {
       const txEspiao = new Proxy(tx as unknown as TransacaoNodePg, {
         get(alvo, prop, receptor) {
           if (prop === 'execute') {
             return (...args: unknown[]) => {
-              consultasSelectDono += 1
+              consultasSelectDono += contarDemaisConsultas(args)
               return (alvo.execute as (...a: unknown[]) => unknown)(...args)
             }
           }
@@ -667,7 +678,7 @@ describe('checklist de implantação (NUC.7)', () => {
                     get(subAlvo, subProp, subRec) {
                       if (subProp === 'execute') {
                         return (...args: unknown[]) => {
-                          consultasSelectDono += 1
+                          consultasSelectDono += contarDemaisConsultas(args)
                           return (subAlvo.execute as (...a: unknown[]) => unknown)(...args)
                         }
                       }
@@ -688,16 +699,19 @@ describe('checklist de implantação (NUC.7)', () => {
         encaixes: ENCAIXES_PRODUCAO,
       })
     })
+    // AUT.6 tem uma consulta própria no Hoje. O orçamento das consultas anteriores continua o mesmo.
+    expect(consultasFalhas).toBe(1)
     expect(consultasSelectDono).toBe(4) // Inclui as leituras de compromissos do dia e de interessados a perguntar (VND.1), vazias nesta fixture.
 
     // 2. Medição no Hoje para equipe: 0 execuções do checklist, 1 consulta do cartão instalar_app.
+    consultasFalhas = 0
     let consultasHojeEquipe = 0
     await comTransacaoLeituraNoBanco(banco.db, EQUIPE_A, async (tx) => {
       const txEspiao = new Proxy(tx as unknown as TransacaoNodePg, {
         get(alvo, prop, receptor) {
           if (prop === 'execute') {
             return (...args: unknown[]) => {
-              consultasHojeEquipe += 1
+              consultasHojeEquipe += contarDemaisConsultas(args)
               return (alvo.execute as (...a: unknown[]) => unknown)(...args)
             }
           }
@@ -709,7 +723,7 @@ describe('checklist de implantação (NUC.7)', () => {
                     get(subAlvo, subProp, subRec) {
                       if (subProp === 'execute') {
                         return (...args: unknown[]) => {
-                          consultasHojeEquipe += 1
+                          consultasHojeEquipe += contarDemaisConsultas(args)
                           return (subAlvo.execute as (...a: unknown[]) => unknown)(...args)
                         }
                       }
@@ -731,6 +745,7 @@ describe('checklist de implantação (NUC.7)', () => {
       })
       expect(resposta.cartoes.map((c) => c.id)).toEqual(['nucleo.instalar_app', 'agenda.grupos_alocados'])
     })
+    expect(consultasFalhas).toBe(0)
     expect(consultasHojeEquipe).toBe(3) // Inclui a leitura de compromissos do dia.
 
     // 2b. Medição no Hoje para rahz: 1 consulta do checklist e 0 do cartão instalar_app (filtrado antes da consulta).
@@ -739,13 +754,14 @@ describe('checklist de implantação (NUC.7)', () => {
       usuarioId: DEMO_IDS.membroAmbos,
       papel: 'rahz',
     }
+    consultasFalhas = 0
     let consultasHojeRahz = 0
     await comTransacaoLeituraNoBanco(banco.db, RAHZ_A, async (tx) => {
       const txEspiao = new Proxy(tx as unknown as TransacaoNodePg, {
         get(alvo, prop, receptor) {
           if (prop === 'execute') {
             return (...args: unknown[]) => {
-              consultasHojeRahz += 1
+              consultasHojeRahz += contarDemaisConsultas(args)
               return (alvo.execute as (...a: unknown[]) => unknown)(...args)
             }
           }
@@ -757,7 +773,7 @@ describe('checklist de implantação (NUC.7)', () => {
                     get(subAlvo, subProp, subRec) {
                       if (subProp === 'execute') {
                         return (...args: unknown[]) => {
-                          consultasHojeRahz += 1
+                          consultasHojeRahz += contarDemaisConsultas(args)
                           return (subAlvo.execute as (...a: unknown[]) => unknown)(...args)
                         }
                       }
@@ -779,6 +795,7 @@ describe('checklist de implantação (NUC.7)', () => {
       })
       expect(resposta.cartoes.map((c) => c.id)).toEqual(['nucleo.implantacao', 'pendentes.resumo'])
     })
+    expect(consultasFalhas).toBe(1)
     expect(consultasHojeRahz).toBe(3) // Inclui as leituras de compromissos do dia e de interessados a perguntar (VND.1).
 
     // 3. Medição direta de avaliarImplantacao (tela /implantacao): exatamente 1 SQL SELECT.
