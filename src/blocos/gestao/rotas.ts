@@ -11,6 +11,7 @@ import {
 } from './cartoes-indicador.ts'
 import { atualizarMeta, criarMeta, listarMetas } from './metas.ts'
 import { obterPainelClientes } from './painel-clientes.ts'
+import { obterResumoSemana } from './resumo-semana.ts'
 import { calcularIndicadores, obterPainelFinanceiro } from './servico.ts'
 
 export type VariaveisRotasGestao = {
@@ -249,6 +250,48 @@ export function criarRotasPainel(dependencias: {
       )
       return c.json(
         { error: { code: 'INTERNAL', message: 'Não foi possível registrar o toque no momento.' } },
+        500,
+      )
+    }
+  })
+
+  return rotas
+}
+
+export function criarRotasResumo(dependencias: {
+  executarTransacaoLeitura: ExecutorTransacaoGestaoComEnv
+  indicadores: readonly Indicador[]
+  agora?: () => Date
+}) {
+  const rotas = new Hono<{ Bindings: Bindings; Variables: VariaveisRotasGestao }>()
+
+  // Papel mínimo: dono. Resumo de uma semana ISO, ou de "ultima" para a última completa (GES.6).
+  rotas.get('/semana/:semana', exigirPapel('dono'), async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const contexto = c.get('contexto')
+    const executar = <T,>(ctx: ContextoSessao, fn: (tx: TransacaoNodePg) => Promise<T>) =>
+      dependencias.executarTransacaoLeitura(c.env, ctx, fn)
+
+    try {
+      const resultado = await obterResumoSemana(executar, contexto, c.req.param('semana'), {
+        indicadores: dependencias.indicadores,
+        agora: dependencias.agora,
+      })
+      if (!resultado.ok) {
+        return c.json({ error: { code: resultado.code, message: resultado.message } }, resultado.status)
+      }
+      return c.json(resultado.dados, 200)
+    } catch (erro) {
+      console.error(
+        JSON.stringify({
+          rota: '/api/resumo/semana',
+          espacoId: contexto.espacoId,
+          usuarioId: contexto.usuarioId,
+          codigo: extrairCodigoErroBanco(erro),
+        }),
+      )
+      return c.json(
+        { error: { code: 'INTERNAL', message: 'Não foi possível carregar o resumo da semana no momento.' } },
         500,
       )
     }

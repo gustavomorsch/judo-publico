@@ -4,6 +4,7 @@ import { EXECUTORES_AGENDA, ROTINAS_AGENDA } from '../blocos/agenda/index.ts'
 import { EXECUTORES_ATENDIMENTO } from '../blocos/atendimento/index.ts'
 import { criarExecutoresReceitas, ROTINAS_AUTOMACOES } from '../blocos/automacoes/index.ts'
 import { EXECUTORES_DINHEIRO, ROTINAS_DINHEIRO } from '../blocos/dinheiro/index.ts'
+import { ROTINAS_GESTAO } from '../blocos/gestao/index.ts'
 import {
   EXECUTORES_NUCLEO,
   ROTINAS_NUCLEO,
@@ -24,6 +25,8 @@ export const ROTINAS_PRODUCAO: ReadonlyArray<RotinaAgendada> = [
   ...ROTINAS_DOCUMENTOS,
   ...ROTINAS_VENDAS,
   ...ROTINAS_AUTOMACOES,
+  // Os executores precisam do canal de envio do ambiente e entram no agendador (GES.6).
+  ...ROTINAS_GESTAO,
 ]
 
 export const EXECUTORES_PRODUCAO: Readonly<Record<string, ExecutorTarefa>> = {

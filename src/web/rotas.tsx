@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createRootRoute,
@@ -8,7 +8,9 @@ import {
   Outlet,
   redirect,
   useNavigate,
+  useParams,
   useRouterState,
+  useSearch,
   type RouterHistory,
 } from '@tanstack/react-router'
 import { ArrowLeftRight, LogOut } from 'lucide-react'
@@ -31,6 +33,7 @@ import {
   limparDadosLocais,
   type UsuarioSessao,
 } from './autenticacao'
+import { esquecerDestinoLogin, guardarDestinoLogin } from './destino-login'
 import { TelaEntrar } from './entrar'
 import { TelaEspacos } from './espacos'
 import { ConteudoHoje } from './hoje'
@@ -81,6 +84,7 @@ const TelaContasPagarPreguicosa = lazy(() => import('./contas-pagar'))
 const TelaPainelFinanceiroPreguicosa = lazy(() => import('./painel-financeiro'))
 const TelaPainelClientesPreguicosa = lazy(() => import('./painel-clientes'))
 const TelaMetasPreguicosa = lazy(() => import('./metas'))
+const TelaResumoSemanaPreguicosa = lazy(() => import('./resumo-semana'))
 const TelaDescontosPreguicosa = lazy(() => import('./descontos'))
 const TelaFeriasEPausasPreguicosa = lazy(() => import('./ferias-e-pausas'))
 const TelaCalendarioPreguicosa = lazy(() => import('./calendario'))
@@ -172,6 +176,7 @@ export const NOMES_TELAS_FIXAS: Readonly<Record<string, DefinicaoNomeTela>> = {
   '/instalar': { label: 'Instalar o app' },
   '/eventos/$id': { termoLabel: 'evento' },
   '/eventos/$id/presenca': { label: 'Presença' },
+  '/resumo/semana/$semana': { label: 'Resumo da semana' },
 }
 
 export const NOMES_TELAS_POR_ROTA: Readonly<Record<string, DefinicaoNomeTela>> = {
@@ -325,6 +330,7 @@ function LayoutPrincipal() {
       await limparDadosLocais()
     },
     onSuccess: () => {
+      esquecerDestinoLogin()
       setErroSair(null)
       setAvisoSairItens(null)
       setEspacoAtivo(null)
@@ -560,12 +566,17 @@ function RotaAutenticada({
     !permitirSemSegundoFator &&
     Boolean(sessao.data?.exigeSegundoFator && !sessao.data?.segundoFatorVerificado)
 
+  // Quem acabou de sair não volta para cá no próximo login: o destino é só de quem abriu o link sem estar logado.
+  const jaEntrou = useRef(false)
   useEffect(() => {
+    if (sessao.data) jaEntrou.current = true
     if (!sessao.isPending && !sessao.isError && sessao.data === null) {
+      if (!jaEntrou.current) guardarDestinoLogin()
       void navigate({ to: '/entrar', replace: true })
       return
     }
     if (!sessao.isPending && !sessao.isError && precisaSegundoFator) {
+      guardarDestinoLogin()
       void navigate({ to: '/seguranca/segundo-fator', replace: true })
     }
   }, [sessao.isPending, sessao.isError, sessao.data, precisaSegundoFator, navigate])
@@ -669,11 +680,13 @@ function ConteudoComEspaco({
       return
     }
     if (erro instanceof ErroApiAuth && erro.status === 403 && erro.code === CODIGO_SEGUNDO_FATOR_NECESSARIO) {
+      guardarDestinoLogin()
       definirEspacoAtivo(null)
       void navigate({ to: '/seguranca/segundo-fator', replace: true })
       return
     }
     if (erro instanceof ErroApiAuth && (erro.status === 403 || erro.status === 409)) {
+      guardarDestinoLogin()
       definirEspacoAtivo(null)
       void limparCacheDeEspacos(queryClient).then(() => {
         void navigate({ to: '/espacos', replace: true })
@@ -1277,6 +1290,39 @@ function PaginaPainelClientes() {
               <TelaPainelClientesPreguicosa key={espaco.id} espaco={espaco} />
             </Suspense>
           </GuardaBloco>
+        )}
+      </ConteudoComEspaco>
+    </RotaAutenticada>
+  )
+}
+
+// Sem semana no caminho, abre a última completa.
+function PaginaResumoSemana() {
+  const { semana = 'ultima' } = useParams({ strict: false }) as { semana?: string }
+  const { espaco: espacoLink } = useSearch({ strict: false }) as { espaco?: unknown }
+  const { definirEspacoAtivo } = useContext(ContextoEspacoWeb)
+  return (
+    <RotaAutenticada>
+      <ConteudoComEspaco papelMinimo="dono">
+        {({ espaco }) => (
+          <Suspense
+            fallback={
+              <Card aria-busy="true" aria-label="Carregando resumo da semana">
+                <CardContent className="flex flex-col gap-3 pt-6">
+                  <div className="h-7 w-44 max-w-full animate-pulse rounded bg-muted" />
+                  <div className="h-24 w-full animate-pulse rounded bg-muted" />
+                </CardContent>
+              </Card>
+            }
+          >
+            <TelaResumoSemanaPreguicosa
+              key={`${espaco.id}-${semana}`}
+              espaco={espaco}
+              semana={semana}
+              espacoLink={typeof espacoLink === 'string' ? espacoLink : null}
+              aoTrocarEspaco={definirEspacoAtivo}
+            />
+          </Suspense>
         )}
       </ConteudoComEspaco>
     </RotaAutenticada>
@@ -2235,6 +2281,7 @@ const componentesBlocos = {
   'painel-financeiro': PaginaPainelFinanceiro,
   'painel-clientes': PaginaPainelClientes,
   metas: PaginaMetas,
+  'resumo-semana': PaginaResumoSemana,
   'campanha-avaliacoes': PaginaCampanhaAvaliacoes,
   eventos: PaginaEventos,
   interessados: PaginaInteressados,
@@ -2327,6 +2374,12 @@ const eventoRota = createRoute({
   component: PaginaEvento,
 })
 
+const resumoSemanaRota = createRoute({
+  getParentRoute: () => raiz,
+  path: '/resumo/semana/$semana',
+  component: PaginaResumoSemana,
+})
+
 const eventoPresencaRota = createRoute({
   getParentRoute: () => raiz,
   path: '/eventos/$id/presenca',
@@ -2401,6 +2454,7 @@ const arvore = raiz.addChildren([
   fichaRota,
   eventoRota,
   eventoPresencaRota,
+  resumoSemanaRota,
   cobrancasAtrasosRota,
   entrar,
   linkPublicoRaiz.addChildren([linkPublicoSemToken, linkPublicoComToken]),

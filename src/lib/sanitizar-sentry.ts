@@ -127,6 +127,8 @@ const TIPOS_TAREFA_PERMITIDOS = new Set([
   'automacoes.despachar_receitas',
   'automacoes.executar_receita',
   'automacoes.expirar_aprovacao',
+  'gestao.resumo_semana',
+  'gestao.enviar_resumo_semana',
 ])
 const MEDIDAS_PERMITIDAS = new Set([
   'cloudflare_workers_requisicoes_dia',
@@ -244,6 +246,8 @@ const SEGMENTOS_ROTA_PERMITIDOS = new Set([
   'toques',
   'financeiro',
   'metas',
+  'resumo',
+  'ultima',
   'entrar',
   'demo',
   'l',

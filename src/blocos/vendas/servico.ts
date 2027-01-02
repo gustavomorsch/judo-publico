@@ -460,13 +460,62 @@ export async function marcarInteressadoRespondidoWhatsappNoBanco(
   return res.rows.map((linha) => linha.oportunidade_id)
 }
 
+// A linha do interessado só guarda a situação de hoje. A de antes sai do último evento gravado até `ate`.
+function consultaInteressadosNaData(espacoId: string, telefonesPg: string, ate: Date) {
+  const momento = ate.toISOString()
+  return sql`
+    with candidatas as (
+      select o.id, o.telefone, o.etapa, o.nao_interessado_em, o.criado_em
+      from public.oportunidades o
+      where o.espaco_id = ${espacoId}::uuid
+        and o.telefone = any(${telefonesPg}::text[])
+        and o.criado_em <= ${momento}::timestamptz
+    ),
+    ultimos as (
+      select distinct on (ev.alvo_id) ev.alvo_id, ev.tipo
+      from public.eventos ev
+      where ev.espaco_id = ${espacoId}::uuid
+        and ev.alvo_tipo = 'oportunidade'
+        and ev.alvo_id in (select c.id from candidatas c)
+        and ev.tipo in (
+          ${TIPOS_EVENTO_VENDAS.criado}, ${TIPOS_EVENTO_VENDAS.experimentalMarcada},
+          ${TIPOS_EVENTO_VENDAS.naoInteressadoDesfeito}, ${TIPOS_EVENTO_VENDAS.naoInteressado},
+          ${TIPOS_EVENTO_VENDAS.perdido}, ${TIPOS_EVENTO_VENDAS.matriculado}
+        )
+        and ev.ocorrido_em <= ${momento}::timestamptz
+      order by ev.alvo_id, ev.ocorrido_em desc, ev.id desc
+    ),
+    na_data as (
+      select
+        c.id, c.telefone, c.etapa, c.nao_interessado_em, c.criado_em, u.tipo,
+        coalesce(c.nao_interessado_em <= ${momento}::timestamptz, false)
+          or coalesce(u.tipo = ${TIPOS_EVENTO_VENDAS.naoInteressado}, false) as marcado
+      from candidatas c
+      left join ultimos u on u.alvo_id = c.id
+    )
+    select
+      n.telefone,
+      case
+        when n.marcado or n.tipo in (${TIPOS_EVENTO_VENDAS.perdido}, ${TIPOS_EVENTO_VENDAS.matriculado}) then 'perdido'
+        -- Só se marca quem está em "novo": a marca posterior prova que o interessado estava aberto.
+        when n.tipo is not null or n.nao_interessado_em is not null then 'novo'
+        else n.etapa
+      end as etapa,
+      case when n.marcado then ${momento}::text end as nao_interessado_em
+    from na_data n
+    order by n.criado_em desc, n.id desc
+  `
+}
+
 // Porta para o bloco atendimento (ATD.4): devolve os telefones canônicos que estão marcados como
 // "Não é interessado" (ATD.8) no espaço ativo (sem interessado aberto e com o registro mais recente marcado),
 // cobrindo equivalência com e sem o nono dígito nos dois sentidos.
+// Com `ate`, responde como estava naquele momento (GES.6): marca, volta e encerramento posteriores não contam.
 export async function listarTelefonesNaoInteressadosAtivosNoBanco(
   tx: TransacaoNodePg,
   espacoId: string,
   telefonesCanonicos: readonly string[],
+  ate?: Date,
 ): Promise<Set<string>> {
   const unicos = [
     ...new Set(
@@ -488,7 +537,7 @@ export async function listarTelefonesNaoInteressadosAtivosNoBanco(
     telefone: string
     etapa: EtapaOportunidade
     nao_interessado_em: string | null
-  }>(sql`
+  }>(ate ? consultaInteressadosNaData(espacoId, listaPg, ate) : sql`
     select o.telefone, o.etapa, o.nao_interessado_em::text as nao_interessado_em
     from public.oportunidades o
     where o.espaco_id = ${espacoId}::uuid

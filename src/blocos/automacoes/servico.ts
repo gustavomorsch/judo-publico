@@ -122,7 +122,7 @@ export async function listarRotinasEspacoNoBanco(
   const rotinasResultado: RotinaEspacoDto[] = rotinasAtivas.map((rotina) => ({
     tipo: rotina.nome,
     nome: resolverNomeRotina(rotina.nome, t),
-    frequencia: rotina.quando as FrequenciaRotinaDto,
+    frequencia: rotina.frequenciaNaTela ?? rotina.quando,
     ultimaExecucaoEm: porTipo.get(rotina.nome) ?? null,
   }))
 
@@ -254,7 +254,7 @@ export async function listarRotinasOperadorNoBanco(
 
   const frequenciaPorTipo = new Map<string, FrequenciaRotinaDto>()
   for (const rotina of opcoes.rotinas) {
-    frequenciaPorTipo.set(rotina.nome, rotina.quando as FrequenciaRotinaDto)
+    frequenciaPorTipo.set(rotina.nome, rotina.frequenciaNaTela ?? rotina.quando)
   }
 
   const espacosDto: EspacoRotinasOperadorDto[] = resEspacos.rows.map((espaco) => {

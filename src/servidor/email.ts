@@ -251,3 +251,59 @@ export async function enviarResumoFalhasRotinasEmail(opcoes: {
     )
   }
 }
+
+// Aviso das segundas com o link do resumo da semana (GES.6). Sem números, nomes de pessoas nem dinheiro.
+export async function enviarResumoSemanaEmail(opcoes: {
+  env?: AmbienteEmail
+  destinatario: string
+  chaveIdempotencia: string
+  espacoNome: string
+  inicio: string
+  fim: string
+  link: string
+  simulacao?: boolean
+  fetchImpl?: FetchEmail
+}): Promise<void> {
+  const remetente = validarRemetente(opcoes.env?.EMAIL_REMETENTE)
+  const chave = opcoes.env?.RESEND_API_KEY?.trim()
+  if (!chave) {
+    throw new ErroEnvioEmail('RESEND_CHAVE_AUSENTE', 'Chave do provedor de e-mail não configurada.')
+  }
+
+  // O assunto é um cabeçalho: quebra de linha no nome não pode chegar até ele.
+  const nome = opcoes.espacoNome.replace(/\s+/g, ' ').trim()
+  const periodo = `${formatarDiaIsoParaBr(opcoes.inicio)} a ${formatarDiaIsoParaBr(opcoes.fim)}`
+  const prefixoAssunto = opcoes.simulacao ? '[SIMULAÇÃO DE TESTE] ' : ''
+
+  const fetchImpl = opcoes.fetchImpl ?? ((url: string, init?: RequestInit) => fetch(url, init))
+  const resposta = await fetchImpl(URL_RESEND_EMAILS, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${chave}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': opcoes.chaveIdempotencia,
+    },
+    body: JSON.stringify({
+      from: remetente,
+      to: [opcoes.destinatario],
+      subject: `${prefixoAssunto}Resumo da semana: ${nome}`,
+      text: [
+        `O resumo de ${nome} na semana de ${periodo} está pronto.`,
+        '',
+        'Abra para ver os números, as metas e o que o sistema fez por você:',
+        opcoes.link,
+        '',
+        'Por segurança, os números ficam só no aplicativo.',
+      ].join('\n'),
+    }),
+    signal: AbortSignal.timeout(8_000),
+  })
+  if (resposta.ok) return
+
+  // A chave já foi aceita com outro conteúdo (o nome do espaço mudou entre as tentativas): o aviso já saiu.
+  if (resposta.status === 409) {
+    const corpo = (await resposta.json().catch(() => null)) as { name?: string } | null
+    if (corpo?.name === 'invalid_idempotent_request') return
+  }
+  throw new ErroEnvioEmail('RESEND_ERRO', 'Não foi possível enviar o resumo da semana.', resposta.status)
+}

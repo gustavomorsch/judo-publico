@@ -26,6 +26,7 @@ export {
   criarRotasComunicacao,
   type ExecutorTransacaoComunicacaoComEnv,
 } from './rotas.ts'
+export { contarEnviosDoSistemaNoBanco } from './envios-do-sistema.ts'
 export { criarRotasDemoMensagens } from './rotas-mensagens.ts'
 export { criarRotasDemoEnvioApi } from './rotas-envio-api.ts'
 export {

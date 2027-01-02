@@ -568,3 +568,9 @@ it('GES.5 normaliza rotas de cartões explicados e toques sem vazar query nem te
   expect(normalizarCaminhoRota('/api/demo/painel/toques?limite=10')).toBe('/api/demo/painel/toques')
   expect(normalizarCaminhoRota('/api/painel/cartoes/Indicador-Privado')).toBe('/api/painel/cartoes/:param')
 })
+
+it('GES.6 preserva o caminho do resumo da semana e remove a semana, o espaço e o que vier no lugar deles', () => {
+  expect(normalizarCaminhoRota('/resumo/semana/2026-S46?espaco=019a0000-0000-7000-8000-000000000001')).toBe('/resumo/semana/:param')
+  expect(normalizarCaminhoRota('/api/resumo/semana/Maria-Silva')).toBe('/api/resumo/semana/:param')
+  expect(normalizarCaminhoRota('/api/resumo/semana/ultima')).toBe('/api/resumo/semana/ultima')
+})

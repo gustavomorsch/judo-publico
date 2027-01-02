@@ -23,7 +23,7 @@ export {
   type ResultadoReconhecimentoContato,
   type ResultadoServicoAtendimento,
 } from './servico.ts'
-export { INDICADORES_ATENDIMENTO } from './indicadores.ts'
+export { calcularRespostasEm24hNoBanco, INDICADORES_ATENDIMENTO } from './indicadores.ts'
 export {
   criarRotasAtendimento,
   type ExecutorTransacaoAtendimentoComEnv,

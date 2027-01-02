@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -15,6 +15,7 @@ import {
   verificarSegundoFatorLoginApi,
   type UsuarioSessao,
 } from './autenticacao'
+import { usarDestinoLogin } from './destino-login'
 import { limparCacheDeEspacos } from './espacos-api'
 
 type EtapaLogin = 'email' | 'codigo' | 'segundo_fator'
@@ -44,24 +45,27 @@ export function TelaEntrar() {
     staleTime: 30_000,
   })
 
-  useEffect(() => {
-    if (sessao.data) {
+  // O efeito e a conclusão do login podem navegar os dois: o destino, lido uma vez só, tem de ser o mesmo.
+  const destinoUsado = useRef<string | null>(null)
+  const irParaDestino = useCallback(
+    (usuario: UsuarioSessao) => {
       const destino =
-        sessao.data.exigeSegundoFator && !sessao.data.segundoFatorVerificado
+        usuario.exigeSegundoFator && !usuario.segundoFatorVerificado
           ? '/seguranca/segundo-fator'
-          : '/hoje'
-      void navigate({ to: destino, replace: true })
-    }
-  }, [sessao.data, navigate])
+          : (destinoUsado.current ??= usarDestinoLogin())
+      void navigate({ href: destino, replace: true })
+    },
+    [navigate],
+  )
+
+  useEffect(() => {
+    if (sessao.data) irParaDestino(sessao.data)
+  }, [sessao.data, irParaDestino])
 
   async function concluirEntrada(usuario: UsuarioSessao) {
     await limparCacheDeEspacos(queryClient)
     queryClient.setQueryData(CHAVE_SESSAO, usuario)
-    const destino =
-      usuario.exigeSegundoFator && !usuario.segundoFatorVerificado
-        ? '/seguranca/segundo-fator'
-        : '/hoje'
-    void navigate({ to: destino, replace: true })
+    irParaDestino(usuario)
   }
 
   const mutacaoPedir = useMutation({

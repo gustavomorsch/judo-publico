@@ -12,6 +12,8 @@ export const seedGestao: SeedBloco = {
     const hoje = obterDiaIsoNoFuso(agora, 'America/Sao_Paulo')
     const inicio = subtrairDiasIso(hoje, 30)
     const fim = somarDiasIso(hoje, 90)
+    // As metas existem desde o início, para aparecerem no resumo das semanas passadas (GES.6).
+    const criadoEm = new Date(agora.getTime() - 30 * 24 * 60 * 60 * 1000)
     const toqueHa2Dias = new Date(agora.getTime() - 2 * 24 * 60 * 60 * 1000)
     const toqueOntem = new Date(agora.getTime() - 24 * 60 * 60 * 1000)
 
@@ -27,6 +29,7 @@ export const seedGestao: SeedBloco = {
           valorInicial: 3,
           valorAlvo: 22,
           ativa: true,
+          criadoEm,
           criadoPor: DEMO_IDS.donoA,
         },
         {
@@ -38,6 +41,7 @@ export const seedGestao: SeedBloco = {
           valorInicial: 150_000,
           valorAlvo: 20_000,
           ativa: true,
+          criadoEm,
           criadoPor: DEMO_IDS.donoA,
         },
         {
@@ -49,6 +53,7 @@ export const seedGestao: SeedBloco = {
           valorInicial: 75,
           valorAlvo: 90,
           ativa: true,
+          criadoEm,
           criadoPor: DEMO_IDS.donoA,
         },
         {
@@ -60,6 +65,7 @@ export const seedGestao: SeedBloco = {
           valorInicial: 1,
           valorAlvo: 10,
           ativa: true,
+          criadoEm,
           criadoPor: DEMO_IDS.donoB,
         },
       ])

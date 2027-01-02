@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { EstadoSegundoFatorDto, InicioSegundoFatorDto } from '@/lib/segundo-fator'
 import { CHAVE_SESSAO, ErroApiAuth, ErroSemRede, type UsuarioSessao } from './autenticacao'
+import { lerDestinoLogin, usarDestinoLogin } from './destino-login'
 import { limparCacheDeEspacos } from './espacos-api'
 
 const CHAVE_ESTADO_SEGUNDO_FATOR = ['segundo-fator-estado'] as const
@@ -460,6 +461,8 @@ export default function TelaSegundoFatorObrigatorio() {
     )
   }
 
+  const destinoPadrao = consulta.data.obrigatorio ? '/rahz/espacos' : '/hoje'
+
   if (consulta.data.ativo && consulta.data.verificadoNestaSessao) {
     return (
       <Card className="min-w-0 wrap-anywhere">
@@ -473,11 +476,13 @@ export default function TelaSegundoFatorObrigatorio() {
           <Button
             type="button"
             className="min-h-11 max-w-full wrap-anywhere"
-            onClick={() =>
-              void navigate({ to: consulta.data.obrigatorio ? '/rahz/espacos' : '/hoje' })
-            }
+            onClick={() => void navigate({ href: usarDestinoLogin(destinoPadrao) })}
           >
-            {consulta.data.obrigatorio ? 'Ir para espaços da Rahz' : 'Ir para Hoje'}
+            {lerDestinoLogin()
+              ? 'Ir para o resumo da semana'
+              : consulta.data.obrigatorio
+                ? 'Ir para espaços da Rahz'
+                : 'Ir para Hoje'}
           </Button>
         </CardContent>
       </Card>
@@ -492,7 +497,7 @@ export default function TelaSegundoFatorObrigatorio() {
       aoConcluirPosCodigos={() => {
         void limparCacheDeEspacos(queryClient)
         void queryClient.invalidateQueries({ queryKey: CHAVE_ESTADO_SEGUNDO_FATOR })
-        void navigate({ to: consulta.data.obrigatorio ? '/rahz/espacos' : '/hoje', replace: true })
+        void navigate({ href: usarDestinoLogin(destinoPadrao), replace: true })
       }}
     />
   )
