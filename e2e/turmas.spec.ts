@@ -2,7 +2,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { DEMO_EMAILS, semearEspacosDemo } from '../scripts/seed-demo.ts'
+import { inArray } from 'drizzle-orm'
+import { DEMO_EMAILS, DEMO_IDS, semearEspacosDemo } from '../scripts/seed-demo.ts'
+import { grupos } from '../src/blocos/agenda/index.ts'
 import { MENSAGEM_ENVIO_CODIGO } from '../src/lib/validacao-auth.ts'
 import { criarApp } from '../src/servidor/app.ts'
 import { comBancoAuthNoBanco, type TransacaoAuth } from '../src/servidor/autenticacao.ts'
@@ -60,6 +62,13 @@ async function servirArquivoEstatico(caminhoUrl: string, res: ServerResponse): P
 async function subirServidorTurmasE2e() {
   const banco: BancoTeste = await prepararBanco()
   await semearEspacosDemo(banco.db, { ambiente: 'teste' })
+  // O seed põe estas duas turmas em dias da semana relativos a hoje: o sábado as tira dos dias conferidos na Semana.
+  const movidas = await banco.db
+    .update(grupos)
+    .set({ diasSemana: [6] })
+    .where(inArray(grupos.id, [DEMO_IDS.grupoPaginaResponsavelManha, DEMO_IDS.grupoPaginaResponsavelTarde]))
+    .returning({ id: grupos.id })
+  expect(movidas).toHaveLength(2)
 
   const codigosEnviados: Array<{ email: string; codigo: string }> = []
   const tarefas: Promise<unknown>[] = []
