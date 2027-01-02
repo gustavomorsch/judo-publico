@@ -21,11 +21,12 @@ CREATE INDEX tarefas_envio_automacao_idx ON public.tarefas (espaco_id, (dados->>
 --> statement-breakpoint
 CREATE VIEW privado.falhas_receitas AS
 SELECT e.espaco_id, e.id, r.id AS receita_id, r.chave, e.resultado,
-  coalesce(m.atualizado_em, t.concluida_em, e.concluida_em, e.criado_em) AS momento,
+  coalesce(CASE WHEN motor.depois THEN t.concluida_em END, m.atualizado_em, t.concluida_em, e.concluida_em, e.criado_em) AS momento,
   CASE WHEN m.id IS NULL THEN 'execucao' ELSE 'envio' END AS origem,
-  coalesce(m.falha_codigo, t.ultimo_erro, e.resultado->>'motivo') AS codigo,
+  coalesce(CASE WHEN motor.depois THEN coalesce(t.ultimo_erro, e.resultado->>'motivo') END,
+    m.falha_codigo, t.ultimo_erro, e.resultado->>'motivo') AS codigo,
   t.id AS tarefa_id, m.id AS mensagem_id,
-  extract(epoch from coalesce(m.atualizado_em, t.atualizado_em, e.atualizado_em))::text AS versao,
+  extract(epoch from coalesce(CASE WHEN motor.depois THEN t.atualizado_em END, m.atualizado_em, t.atualizado_em, e.atualizado_em))::text AS versao,
   CASE
     WHEN e.gatilho_tipo <> 'horario' AND NOT EXISTS (
       SELECT 1 FROM public.eventos g WHERE g.espaco_id = e.espaco_id AND g.id = e.gatilho_id
@@ -67,9 +68,13 @@ LEFT JOIN LATERAL (
     AND a.dados->>'execucaoId' = e.id::text
     AND a.chave_idempotencia IN ('automacoes.executar_receita:' || e.id::text,
                                 'automacoes.aprovacao:' || e.aprovacao_id::text)
-    AND a.situacao = CASE WHEN e.situacao = 'falhou' THEN 'desistiu' ELSE 'feita' END
+    -- Com mensagem, a retomada pode falhar por desistência ou por uma recusa decidida pelo motor (tarefa feita).
+    AND (a.situacao = CASE WHEN e.situacao = 'falhou' THEN 'desistiu' ELSE 'feita' END
+      OR (e.situacao = 'falhou' AND m.id IS NOT NULL AND a.situacao = 'feita'))
   ORDER BY a.atualizado_em DESC, a.id DESC LIMIT 1
 ) t ON true
+-- A execução só fica em falhou com mensagem depois de uma retomada: vale a falha do motor, a mais recente.
+CROSS JOIN LATERAL (SELECT e.situacao = 'falhou' AND t.atualizado_em >= m.atualizado_em AS depois) motor
 WHERE (e.situacao = 'falhou' AND m.id IS NULL AND t.id IS NOT NULL AND privado.falha_tecnica_envio(e.resultado->>'motivo'))
    OR (m.situacao IN ('falhou','sem_confirmacao') AND privado.falha_tecnica_envio(m.falha_codigo))
    OR (m.situacao = 'na_fila' AND EXISTS (
@@ -86,10 +91,14 @@ SELECT t.espaco_id, t.id, r.id, r.chave, '{}'::jsonb, coalesce(t.concluida_em,t.
   CASE WHEN NOT r.ligada OR t.criado_em < r.ligada_em THEN 'RECEITA_DESLIGADA' END
 FROM public.tarefas t JOIN public.receitas r ON r.espaco_id = t.espaco_id AND r.chave = t.dados->>'receita'
 WHERE t.situacao = 'desistiu' AND t.tipo = 'automacoes.despachar_receitas'
+  -- A mais nova só substitui esta se terminou bem ou se já desistiu, mesmo que tenha voltado à fila por reprocessamento.
   AND NOT EXISTS (
     SELECT 1 FROM public.tarefas depois WHERE depois.espaco_id = t.espaco_id
       AND depois.tipo = t.tipo AND depois.dados->>'receita' = r.chave
-      AND depois.criado_em > t.criado_em
+      AND (depois.criado_em, depois.id) > (t.criado_em, t.id)
+      AND (depois.situacao IN ('feita','desistiu') OR EXISTS (
+        SELECT 1 FROM public.eventos g WHERE g.espaco_id = depois.espaco_id
+          AND g.tipo = 'automacoes.reprocessada' AND g.alvo_id = depois.id))
   );
 --> statement-breakpoint
 REVOKE ALL ON privado.falhas_receitas FROM PUBLIC, app_usuario, app_sistema, app_auth, app_publico;
@@ -134,7 +143,7 @@ BEGIN
   UPDATE public.tarefas SET situacao = 'pendente', tentativas = 0, proxima_tentativa_em = instante,
     iniciada_em = NULL, ultimo_erro = NULL, concluida_em = NULL
   WHERE espaco_id = esp AND id = f.tarefa_id
-    AND situacao = CASE WHEN f.origem = 'envio' AND EXISTS (SELECT 1 FROM public.execucoes WHERE espaco_id = esp AND id = p_id AND situacao = 'executada') THEN 'feita' ELSE 'desistiu' END;
+    AND (situacao = 'desistiu' OR (f.origem = 'envio' AND situacao = 'feita'));
   IF NOT FOUND THEN RETURN 'INDISPONIVEL'; END IF;
   IF f.origem <> 'despacho' THEN
     UPDATE public.execucoes SET situacao = 'agendada', concluida_em = NULL,
@@ -177,11 +186,11 @@ CREATE TRIGGER execucoes_manter_retomada BEFORE UPDATE OF situacao ON public.exe
 CREATE POLICY eventos_reprocessamento ON public.eventos AS RESTRICTIVE FOR SELECT TO app_usuario
   USING (tipo <> 'automacoes.reprocessada' OR privado.papel_atual() IN ('dono','rahz'));
 --> statement-breakpoint
--- O resumo já lê as tarefas em desistiu. A junção entrega o ID para eliminar a linha repetida.
+-- O resumo já lê as tarefas em desistiu. A junção entrega os IDs das tarefas do envio e da execução para eliminar linhas repetidas.
 CREATE FUNCTION privado.falhas_envio_sistema()
-RETURNS TABLE (id uuid, espaco_id uuid, fuso text, codigo text, momento timestamptz, tarefa_id uuid)
+RETURNS TABLE (id uuid, espaco_id uuid, fuso text, codigo text, momento timestamptz, tarefa_id uuid, execucao_tarefa_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT f.id,f.espaco_id,e.fuso,coalesce(f.codigo,t.ultimo_erro),f.momento,t.id
+  SELECT f.id,f.espaco_id,e.fuso,coalesce(f.codigo,t.ultimo_erro),f.momento,t.id,f.tarefa_id
   FROM privado.falhas_receitas f JOIN public.espacos e ON e.id = f.espaco_id
   LEFT JOIN LATERAL (
     SELECT a.id,a.ultimo_erro FROM public.tarefas a WHERE a.espaco_id = f.espaco_id

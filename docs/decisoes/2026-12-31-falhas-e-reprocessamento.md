@@ -12,7 +12,7 @@ O motor da AUT.2 prepara a mensagem e termina seu trabalho antes da resposta da 
 
 O cartão do Hoje e a opção Só falhas consultam `privado.falhas_espaco()`. Contam falhas abertas dos últimos 30 dias, incluindo hoje no fuso do espaço. O link abre esse mesmo período em `/configuracoes/automacoes/registro?falhas=abertas`. Para ver uma falha antiga, o dono pode mudar as datas. O cartão some quando a última falha sai da lista. A equipe não recebe o cartão nem o registro. A Rahz com vínculo ativo segue a regra de Aprovar.
 
-A consulta considera a tarefa da execução que desistiu, a repetição individual do despacho que desistiu antes de criar uma execução e o envio pela API. O despacho geral da hora pertence à operação. Um despacho individual mais novo substitui a ocorrência anterior. Para uma falha de envio, a data é a da mudança na mensagem. Para a tarefa, vale a conclusão ou a última atualização.
+A consulta considera a tarefa da execução que desistiu, a repetição individual do despacho que desistiu antes de criar uma execução e o envio pela API. O despacho geral da hora pertence à operação. Um despacho individual mais novo substitui a ocorrência anterior só quando termina bem ou quando também desiste. Enquanto ele está pendente ou tentando, a falha anterior continua contando. Para uma falha de envio, a data é a da mudança na mensagem. Se o motor falhou depois, ao reprocessar, valem a data, o motivo e a versão da tarefa do motor. Para a tarefa, vale a conclusão ou a última atualização.
 
 A migration 0172 concentra a classificação em uma consulta no banco. O registro consulta a situação da comunicação em lote pela porta pública do bloco. A consulta técnica cruza o ID da mensagem no mesmo espaço para filtrar antes de paginar e servir também ao resumo entre espaços. O código desconhecido aparece como falha com explicação em português. A falta de aceite, a saída da lista, o limite semanal e as demais regras de envio ficam fora do filtro. O resumo do período continua contando as ações executadas pelo motor.
 
@@ -20,15 +20,26 @@ A migration 0172 concentra a classificação em uma consulta no banco. O registr
 
 O dono ou um membro Rahz do espaço ativo pode reprocessar. O operador global continua usando Rotinas para tarefas a que tem acesso. A função `privado.reprocessar_automacao` lê o papel da sessão, exige vínculo ativo e trava receita, execução e tarefa. Se houver mensagem, confere o estado sob trava. O segundo pedido recebe conflito quando a falha saiu da lista ou a versão mudou. O evento `automacoes.reprocessada` usa o ator e o horário definidos pelo banco e guarda somente IDs. A equipe não lê esse evento.
 
-A função reaproveita a tarefa da execução, inclusive a criada por aprovação. O motor volta a conferir a receita, os blocos, o gatilho, a condição e a prévia antes da ação. Uma mudança de prévia pede nova aprovação dentro das 48 horas originais. Passado o prazo, a execução é cancelada. No gatilho por horário, o alvo precisa estar na lista do dia original e a ocasião ainda precisa ser de hoje. A transação da ação conserva a chave que já identifica cada efeito.
+A função reaproveita a tarefa da execução, inclusive a criada por aprovação. O motor volta a conferir a receita, os blocos, o gatilho, a condição e a prévia antes da ação. Uma mudança de prévia pede nova aprovação dentro das 48 horas originais, exceto na retomada de um envio recusado cujo contato ou texto mudou (seção seguinte). Passado o prazo, a execução é cancelada. No gatilho por horário, o alvo precisa estar na lista do dia original e a ocasião ainda precisa ser de hoje. A transação da ação conserva a chave que já identifica cada efeito.
 
 O envio que o canal recusou antes de aceitar pode voltar à fila. O motor confere o contato atual e as regras de comunicação. O canal usa a mesma linha de mensagem, a mesma chave e a tarefa original. A referência de retorno identifica a tentativa para que um aviso antigo não altere o resultado da seguinte. O horário de silêncio adia a saída. O executor volta a consultar as regras antes da chamada externa.
 
 Se houver confirmação de envio, identificador externo, tentativa incerta ou envio em curso, o botão fica indisponível. A mensagem sem confirmação aparece para conferência. Uma confirmação posterior atualiza a situação. A exclusão dos dados do titular remove a execução ou a referência ao alvo, conforme o fluxo já existente.
 
+## Contato ou texto alterado depois da recusa
+
+Versão reduzida, decidida por Gustavo: a mensagem recusada não é reenviada para o contato novo nem com o texto novo. Nenhuma receita real envia pela API hoje.
+
+- No clique, `reprocessarFalhaNoBanco` compara o contato atual com o da mensagem. Quando a execução depende de aprovação, compara também a prévia. Se algo mudou, responde com conflito e o motivo, e nada muda na fila.
+- Se a mudança vier depois do clique, o motor confere antes de pedir aprovação e antes de liberar o canal. A execução volta para `falhou` com `CONTATO_ALTERADO` ou `TEXTO_ALTERADO` e continua no Hoje, no registro e no e-mail.
+- Se o reenvio estiver esperando o fim do silêncio, o canal confere o contato outra vez antes de chamar a Meta. Essa conferência vale só para o reenvio. O primeiro envio segue como antes.
+- Se o contato ou o texto voltar ao que era, o botão volta a funcionar. “Dados removidos” fica só para quando o evento, a mensagem ou a pessoa não existem mais.
+- No modo automático não há prévia a comparar: sem mudança de telefone, sai o texto já gravado na mensagem.
+- Se a mudança acontecer enquanto a retomada espera aprovação, a tela de aprovação ainda mostra o item. Ao aprovar, nada sai e a falha reaparece com o motivo.
+
 ## Resumo da operação
 
-Em produção, o agendador fecha o resumo às 20h de Brasília. As rodadas das 21h e 22h podem retomar o alerta se o provedor de e-mail falhar. A operação usa a fila de alertas da AUT.1 e a mesma chave diária nas retomadas e no disparo manual. A lista reúne as desistências e as mensagens que falharam mesmo com tarefa concluída. O ID da tarefa permite eliminar repetições. Para automações, a identificação usa IDs, rotina, erro e horário, sem contato ou conteúdo.
+Em produção, o agendador fecha o resumo às 20h de Brasília. As rodadas das 21h e 22h podem retomar o alerta se o provedor de e-mail falhar. A operação usa a fila de alertas da AUT.1 e a mesma chave diária nas retomadas e no disparo manual. A lista reúne as desistências e as mensagens que falharam mesmo com tarefa concluída. Os IDs da tarefa do envio e da tarefa da execução permitem eliminar repetições: cada execução sai em uma linha. Para automações, a identificação usa IDs, rotina, erro e horário, sem contato ou conteúdo.
 
 O corte cobre as falhas abertas até a rodada das 20h. As posteriores aparecem imediatamente no registro e entram no próximo resumo se continuarem abertas. Uma falha que se resolve entre dois fechamentos pode aparecer só no registro. Para incluir uma ocorrência das 22h no próprio dia seria preciso abrir mão das rodadas de recuperação ou mudar a programação da operação.
 
@@ -82,3 +93,28 @@ Os comandos rodaram com `mise exec --`, trava por PID, limite de carga e confer�
 | `git diff --check` | Passou |
 
 O Drizzle Kit gerou a migration com `generate --custom`. A execução local aplicou as migrations do zero. A varredura de backend registrou zero obrigatórios e zero alertas. A leitura de alguns arquivos auxiliares das skills retornou erro 60 do macOS. A conferência local cobriu a autorização da rota, os privilégios das funções, o filtro de dados pessoais e o bloqueio de envio duplo. O resultado do Gitleaks pertence ao SHA da entrega e fica no repasse após o commit.
+
+## Correções depois da revisão independente
+
+Feitas sobre `ce8ee4c00862661170d0150d096aea6e03e69ef1`, na nuvem. A 0172 foi alterada no lugar, porque ainda não tinha sido aplicada em nenhum banco. Journal e snapshot continuam iguais e `pnpm db:gerar` não cria arquivo.
+
+| Item | Mudança | Prova em `falhas.test.ts` |
+| --- | --- | --- |
+| 1. Despacho que falha sempre | A tarefa mais nova só substitui a antiga se terminou como `feita` ou se já desistiu. Reprocessar a mais nova não traz a antiga de volta | Dez rodadas do agendador com o despacho quebrado e uma com ele consertado |
+| 2. Contato ou texto alterado | Recusa no clique e volta para falha no motor | Troca antes, depois e durante a fila, nos dois modos, contando os pedidos à Meta |
+| 3. Linha repetida no e-mail | Elimina também pela tarefa da execução | Recusa, reprocessamento e desistência do motor, com uma linha |
+| 4. Segunda falha | Erro, data e versão da tarefa do motor quando ela é a mais recente | Mesmo cenário, com a aba antiga recebendo `INDISPONIVEL` |
+| 5. Testes que faltavam | Corte das 20h, janela de 30 dias, aceite seguido de falha, horário em outro dia, prazo de 48 horas e aprovação na retomada | Cada regra foi desfeita por um instante e o teste correspondente falhou |
+
+Continuam sem decisão: a falha sem saída que se repete todo dia no e-mail e o botão “Dar por resolvida”.
+
+Verificação na nuvem, com Node 26.12.1 e pnpm 12.15.0:
+
+| Comando | Resultado |
+| --- | --- |
+| `pnpm typecheck`, `pnpm lint`, `pnpm checar:termos`, `pnpm checar:tabelas` | Passaram, 65 tabelas |
+| `pnpm db:gerar` | Nenhuma mudança a gerar |
+| `pnpm test` | 2.118 de 2.120. As duas falhas são as de DOC.3, já conhecidas |
+| `pnpm test:isolamento` | 160 de 160 |
+| `pnpm build` e `pnpm tamanho` | Passaram, 214,96 KB gzip |
+| `pnpm test:e2e e2e/automacoes.spec.ts` | 5 de 5, com o Chromium 1243 instalado na nuvem, e não o 1255 fixado pelo Playwright do projeto |

@@ -7,10 +7,11 @@ import {
 import { formatarDiaLocalIso } from '../../lib/automacoes.ts'
 import { obterPacote } from '../../pacotes/index.ts'
 import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.ts'
-import { listarMensagensDoRegistroNoBanco } from '../comunicacao/index.ts'
-import { criarTradutorDoEspaco, lerConfiguracaoEspacoNoBanco, listarMeusEspacosComContextoNoBanco, papelAtendeMinimo } from '../nucleo/index.ts'
+import { conferirMudancaEnvioNoBanco, listarMensagensDoRegistroNoBanco } from '../comunicacao/index.ts'
+import { criarTradutorDoEspaco, lerConfiguracaoEspacoNoBanco, listarMeusEspacosComContextoNoBanco, obterEventoNoBanco, papelAtendeMinimo } from '../nucleo/index.ts'
 import { listarNomesPessoasNoBanco } from '../pessoas/index.ts'
 import { execucoes, receitas } from './esquema.ts'
+import { validarParametros, type DefinicaoReceita } from './receitas.ts'
 import type { ExecutorTransacaoAutomacoes, ResultadoServicoAutomacoes } from './servico.ts'
 
 const proibido = { ok: false, status: 403, code: 'FORBIDDEN', message: 'Você não tem acesso ao registro de automações.' } as const
@@ -62,6 +63,8 @@ interface LinhaRegistro extends Record<string, unknown> {
 
 function descreverFalha(linha: LinhaRegistro) {
   if (linha.origem === 'envio' && linha.impedimento === 'ENVIO_INCERTO') return 'Falhou. O canal não confirmou o envio.'
+  // Com motivo na execução, a falha mais recente é a do motor ao reprocessar, não a resposta do canal.
+  if (linha.origem === 'envio' && linha.resultado.motivo) return `Falhou ao reprocessar. ${textoMotivoExecucao(linha.codigo ?? '')}`
   if (linha.origem === 'envio' && !linha.codigo) return 'Falhou. Não foi possível concluir o envio pelo WhatsApp.'
   if (linha.origem === 'envio') {
     if (linha.codigo === 'SEM_CONEXAO') return 'Falhou. Confira a conexão do WhatsApp deste espaço.'
@@ -148,6 +151,42 @@ export async function listarRegistroNoBanco(
       }
     }),
   } }
+}
+
+// Recusa no clique o que não vai sair. Se a mudança vier depois, o motor confere de novo e devolve a falha.
+async function mudancaNoCliqueNoBanco(
+  tx: TransacaoNodePg, contexto: ContextoSessao, alvo: { id: string; versao: string }, definicoes: readonly DefinicaoReceita[],
+): Promise<string | null> {
+  const { espacoId } = contexto
+  const { rows } = await tx.execute<{ mensagem_id: string }>(sql`select mensagem_id from privado.falhas_espaco()
+    where id = ${alvo.id}::uuid and versao = ${alvo.versao} and origem = 'envio' and impedimento is null`)
+  const mensagemId = rows[0]?.mensagem_id
+  if (!mensagemId) return null
+  const [linha] = await tx.select({ execucao: execucoes, receita: receitas }).from(execucoes)
+    .innerJoin(receitas, and(eq(receitas.espacoId, execucoes.espacoId), eq(receitas.id, execucoes.receitaId)))
+    .where(and(eq(execucoes.espacoId, espacoId), eq(execucoes.id, alvo.id)))
+  if (!linha) return null
+  const { execucao, receita } = linha
+  const definicao = definicoes.find((item) => item.chave === receita.chave)
+  const pedeAprovacao = Boolean(execucao.aprovacaoId || execucao.aguardandoDesde) || receita.modo !== 'automatico'
+  // Sem prévia disponível agora, a conferência do texto fica para o motor.
+  const previa = pedeAprovacao && definicao?.previa ? await tx.transaction(async (subTx) => {
+    const evento = execucao.gatilhoTipo === 'horario' ? null : await obterEventoNoBanco(subTx, espacoId, execucao.gatilhoId)
+    const { fuso } = await lerConfiguracaoEspacoNoBanco(subTx, espacoId)
+    return definicao.previa!({ tx: subTx, espacoId, fuso, agora: new Date(), parametros: validarParametros(definicao, receita.parametros),
+      execucaoId: execucao.id, gatilhoId: execucao.gatilhoId, evento })
+  }).catch(() => undefined) : undefined
+  return conferirMudancaEnvioNoBanco(tx, espacoId, mensagemId, { sistema: false, previa })
+}
+
+export async function reprocessarFalhaNoBanco(
+  tx: TransacaoNodePg, contexto: ContextoSessao, alvo: { id: string; versao: string }, definicoes: readonly DefinicaoReceita[],
+): Promise<string> {
+  const mudanca = await mudancaNoCliqueNoBanco(tx, contexto, alvo, definicoes)
+  if (mudanca) return mudanca
+  const { rows } = await tx.execute<{ resposta: string }>(
+    sql`select privado.reprocessar_automacao(${alvo.id}::uuid, ${alvo.versao}) as resposta`)
+  return rows[0]?.resposta ?? 'INDISPONIVEL'
 }
 
 export async function resumoDoPeriodoNoBanco(

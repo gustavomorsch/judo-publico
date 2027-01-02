@@ -1,11 +1,11 @@
-import { sql } from 'drizzle-orm'
 import { bodyLimit } from 'hono/body-limit'
 import { esquemaReprocessamento, textoImpedimento } from '../../lib/registro-automacoes.ts'
 import { Hono } from 'hono'
+import { receitasDoAmbiente } from '../../receitas/index.ts'
 import type { Bindings } from '../../servidor/bindings.ts'
 import { extrairCodigoErroBanco } from '../../servidor/banco.ts'
 import { exigirPapel } from '../nucleo/index.ts'
-import { listarRegistroNoBanco } from './registro.ts'
+import { listarRegistroNoBanco, reprocessarFalhaNoBanco } from './registro.ts'
 import type { ExecutorTransacaoAutomacoesComEnv, VariaveisRotasAutomacoes } from './rotas.ts'
 
 export function criarRotasRegistroAutomacoes(dependencias: {
@@ -35,12 +35,10 @@ export function criarRotasRegistroAutomacoes(dependencias: {
     if (!entrada.success) return c.json({ error: { code: 'VALIDATION_FAILED', message: 'Escolha uma falha do registro.' } }, 400)
     const contexto = c.get('contexto')
     try {
-      const { id, versao } = entrada.data
       const gravar = dependencias.gravar ?? dependencias.executarTransacao
-      const { rows } = await gravar(c.env, contexto, (tx) =>
-        tx.execute<{ resposta: string }>(sql`select privado.reprocessar_automacao(${id}::uuid, ${versao}) as resposta`))
-      const situacao = rows[0]?.resposta
-      if (situacao !== 'AGENDADA') return c.json({ error: { code: 'CONFLICT', message: textoImpedimento(situacao ?? '') } }, 409)
+      const situacao = await gravar(c.env, contexto, (tx) =>
+        reprocessarFalhaNoBanco(tx, contexto, entrada.data, receitasDoAmbiente(c.env?.AMBIENTE)))
+      if (situacao !== 'AGENDADA') return c.json({ error: { code: 'CONFLICT', message: textoImpedimento(situacao) } }, 409)
       return c.json({ mensagem: 'A automação voltou para a fila. Vamos conferir as condições antes de continuar.' }, 202)
     } catch (erro) {
       console.error(JSON.stringify({ rota: '/api/automacoes/registro/reprocessar', codigo: extrairCodigoErroBanco(erro), espacoId: contexto.espacoId }))

@@ -462,10 +462,11 @@ interface LinhaTarefaDesistidaSistemaSql {
 
 export async function listarFalhasResumoNoBanco(tx: ExecutorSqlNucleo): Promise<TarefaDesistidaResumo[]> {
   const tarefasAbertas = await listarTarefasDesistiramSistemaNoBanco(tx)
-  const api = await tx.execute(sql`select id,espaco_id,fuso,codigo,momento,tarefa_id from privado.falhas_envio_sistema()`) as {
-    rows: { id: string; espaco_id: string; fuso: string; codigo: string | null; momento: string; tarefa_id: string | null }[]
+  const api = await tx.execute(sql`select id,espaco_id,fuso,codigo,momento,tarefa_id,execucao_tarefa_id from privado.falhas_envio_sistema()`) as {
+    rows: { id: string; espaco_id: string; fuso: string; codigo: string | null; momento: string; tarefa_id: string | null; execucao_tarefa_id: string | null }[]
   }
-  const ids = new Set(api.rows.map((item) => item.tarefa_id))
+  // A mesma execução pode ter desistido no canal e no motor: a linha do envio já traz a falha mais recente.
+  const ids = new Set(api.rows.flatMap((item) => [item.tarefa_id, item.execucao_tarefa_id]))
   const falhas = tarefasAbertas.filter((item) => !ids.has(item.id))
   for (const item of api.rows) falhas.push({
     id: item.id, espacoId: item.espaco_id, espacoNome: 'Automação', espacoFuso: item.fuso,

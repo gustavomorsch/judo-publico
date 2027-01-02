@@ -16,7 +16,7 @@ import {
   type RotinaAgendada,
 } from '../nucleo/index.ts'
 import { formatarDiaLocalIso } from '../../lib/automacoes.ts'
-import { retomarEnvioRecusado } from '../comunicacao/index.ts'
+import { conferirMudancaEnvioNoBanco, retomarEnvioRecusado } from '../comunicacao/index.ts'
 import { execucoes, receitas, type ModoReceita, type Receita, type SituacaoExecucao } from './esquema.ts'
 
 // Motor de receitas (AUT.2): o despachante transforma acontecimento em execução, e cada execução roda como
@@ -372,20 +372,28 @@ export async function executarReceitaNoBanco(
       dados: { execucaoId }, proximaTentativaEm: new Date(desde.getTime() + 48 * 3_600_000),
     }, agora)
   }
+  const mensagemId = execucao.resultado.retomarId
+  const pedeAprovacao = receita.modo !== 'automatico' || Boolean(execucao.aguardandoDesde)
+  const previa = execucao.aprovacaoId || (mensagemId && pedeAprovacao) ? await definicao.previa?.(ctx) : undefined
+  // Contato ou texto diferente da mensagem recusada não sai: a execução volta a ser falha, com o motivo.
+  const encerrarRetomada = (motivo: string) =>
+    concluir(['CONTATO_ALTERADO', 'TEXTO_ALTERADO'].includes(motivo) ? 'falhou' : 'ignorada', { motivo })
+  if (mensagemId) {
+    const mudanca = await conferirMudancaEnvioNoBanco(tx, espacoId, mensagemId, { sistema: true, previa })
+    if (mudanca) return encerrarRetomada(mudanca)
+  }
   if (execucao.aprovacaoId) {
     // Aprovação autoriza somente a prévia vista. Alterações exigem nova decisão, mesmo em automático.
-    const previa = await definicao.previa?.(ctx)
     if (!previa || await revisaoPreviaReceita(definicao, ctx, receita, previa) !== execucao.previaAprovada) {
       return esperarAprovacao('PREVIA_ALTERADA')
     }
     ctx.previaAprovada = previa
-  } else if (receita.modo !== 'automatico' || execucao.aguardandoDesde) {
+  } else if (pedeAprovacao) {
     return esperarAprovacao()
   }
-  if (execucao.resultado.retomarId) {
-    const mensagemId = execucao.resultado.retomarId
+  if (mensagemId) {
     const bloqueio = await retomarEnvioRecusado(tx, espacoId, mensagemId, agora, ctx.previaAprovada)
-    if (bloqueio) return concluir('ignorada', { motivo: bloqueio })
+    if (bloqueio) return encerrarRetomada(bloqueio)
     return concluir('executada', { mensagemId })
   }
   try {
