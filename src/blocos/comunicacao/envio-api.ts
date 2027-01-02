@@ -7,11 +7,12 @@ import type { ContextoSessao, TransacaoNodePg } from '../../servidor/transacao.t
 import {
   enfileirarTarefaNoBanco,
   ErroTarefaCodigo,
+  gerarId,
   registrarEvento,
   tarefas,
   type ExecutorTarefa,
 } from '../nucleo/index.ts'
-import { obterContatoPessoaSistemaNoBanco } from '../pessoas/index.ts'
+import { obterContatoPessoaNoBanco, obterContatoPessoaSistemaNoBanco } from '../pessoas/index.ts'
 import { janelasWhatsapp, mensagens } from './esquema.ts'
 import { TIPO_EVENTO_MENSAGEM_PREPARADA, type ResultadoServicoMensagens } from './mensagens.ts'
 import { podeEnviar, travarEnvioPessoa } from './regras-envio.ts'
@@ -221,7 +222,66 @@ export async function consultarEnvioApiNoBanco(tx: TransacaoNodePg, espacoId: st
 // Abre a conexão do espaço dentro da transação e devolve a função que faz o envio. Quem liga é src/servidor.
 export type AbrirEnvioWhatsapp = (tx: TransacaoNodePg, espacoId: string) => Promise<AberturaEnvioWhatsapp>
 
-const esquemaDadosTarefa = z.object({ mensagemId: z.uuid() })
+interface PreviaRetomada { destinatarioId: string; destino: string; texto: string }
+
+// O reenvio usa a mensagem gravada. Se o contato ou o texto de hoje são outros, ela não sai.
+function mudancaDesdeTentativa(
+  item: { pessoaId: string; telefone: string; textoFinal: string }, telefoneAtual: string | null, previa?: PreviaRetomada,
+): 'CONTATO_ALTERADO' | 'TEXTO_ALTERADO' | null {
+  if (!telefoneAtual || normalizarTelefoneE164(telefoneAtual) !== item.telefone) return 'CONTATO_ALTERADO'
+  if (previa && (previa.destinatarioId !== item.pessoaId || normalizarTelefoneE164(previa.destino) !== item.telefone)) return 'CONTATO_ALTERADO'
+  return previa && previa.texto !== item.textoFinal ? 'TEXTO_ALTERADO' : null
+}
+
+// Somente leitura, para avisar no clique e antes de pedir uma aprovação que não levaria a nada.
+export async function conferirMudancaEnvioNoBanco(
+  tx: TransacaoNodePg, espacoId: string, mensagemId: string, opcoes: { sistema: boolean; previa?: PreviaRetomada },
+): Promise<'DADOS_REMOVIDOS' | 'CONTATO_ALTERADO' | 'TEXTO_ALTERADO' | null> {
+  const [item] = await tx.select({ pessoaId: mensagens.pessoaId, telefone: mensagens.telefone, textoFinal: mensagens.textoFinal })
+    .from(mensagens).where(and(eq(mensagens.espacoId, espacoId), eq(mensagens.id, mensagemId)))
+  const contato = item && (opcoes.sistema
+    ? await obterContatoPessoaSistemaNoBanco(tx, item.pessoaId)
+    : await obterContatoPessoaNoBanco(tx, espacoId, item.pessoaId))
+  return item && contato ? mudancaDesdeTentativa(item, contato.telefone, opcoes.previa) : 'DADOS_REMOVIDOS'
+}
+
+// AUT.6: a recusa síncrona não tem identificador externo. Uma resposta incerta,
+// uma aceitação ou um aviso de falha após o aceite não permitem zerar a tentativa.
+export async function retomarEnvioRecusado(
+  tx: TransacaoNodePg, espacoId: string, mensagemId: string, agora: Date,
+  previa?: PreviaRetomada,
+): Promise<string | null> {
+  const daMensagem = and(eq(mensagens.espacoId, espacoId), eq(mensagens.id, mensagemId))
+  const [alvo] = await tx.select({ pessoaId: mensagens.pessoaId }).from(mensagens).where(daMensagem)
+  if (!alvo) return 'DADOS_REMOVIDOS'
+  await travarEnvioPessoa(tx, espacoId, alvo.pessoaId)
+  const [item] = await tx.select().from(mensagens).where(daMensagem).for('update')
+  if (!item) return 'DADOS_REMOVIDOS'
+  const filaInterrompida = item.situacao === 'na_fila' && !item.tentativaEm
+  if (item.canal !== 'api' || item.resumoExterno || item.enviadaEm ||
+      (item.situacao !== 'falhou' && !filaInterrompida)) return 'ENVIO_REGISTRADO'
+  const contato = await obterContatoPessoaSistemaNoBanco(tx, item.pessoaId)
+  if (!contato) return 'DADOS_REMOVIDOS'
+  const mudanca = mudancaDesdeTentativa(item, contato.telefone, previa)
+  if (mudanca) return mudanca
+  const regra = await podeEnviar(tx, { espacoId }, item.pessoaId, item.modeloChave, { agora, canal: 'api' })
+  if (regra.decisao === 'so_assistido') return 'SEM_ACEITE'
+  if (regra.decisao === 'bloqueado') return regra.codigo ?? 'LIMITE_SEMANAL'
+  const para = regra.decisao === 'agendar' ? new Date(regra.para) : agora
+  const [tarefa] = await tx.update(tarefas).set({
+    situacao: 'pendente', tentativas: 0, iniciadaEm: null, concluidaEm: null, ultimoErro: null,
+    // A referência da tentativa distingue o aviso atrasado. A chave de envio permanece a mesma.
+    proximaTentativaEm: para, dados: { mensagemId, referencia: gerarId() },
+  }).where(and(eq(tarefas.espacoId, espacoId), eq(tarefas.tipo, TIPO_TAREFA_ENVIAR_API),
+    eq(tarefas.chaveIdempotencia, `comunicacao:enviar_api:${mensagemId}`),
+    sql`${tarefas.dados}->>'mensagemId' = ${mensagemId}`, inArray(tarefas.situacao, ['feita', 'desistiu']))).returning({ id: tarefas.id })
+  if (!tarefa) return 'SEM_TAREFA'
+  await tx.update(mensagens).set({ situacao: 'na_fila', tentativaEm: null, falhaCodigo: null,
+    agendadaPara: regra.decisao === 'agendar' ? para : null, motivoRegra: null }).where(daMensagem)
+  return null
+}
+
+const esquemaDadosTarefa = z.object({ mensagemId: z.uuid(), referencia: z.uuid().optional() })
 
 /**
  * Nunca envia em dobro. A tentativa é gravada e confirmada no banco antes da chamada à Meta, que acontece fora de
@@ -275,6 +335,11 @@ export function criarExecutoresEnvioApi(opcoes: {
       }
 
       await travarEnvioPessoa(tx, espacoId, mensagem.pessoaId)
+      // Só o reenvio tem referência própria. Ele pode esperar o fim do silêncio, e o contato pode mudar nesse tempo.
+      if (dados.data.referencia) {
+        const contato = await obterContatoPessoaSistemaNoBanco(tx, mensagem.pessoaId)
+        if (contato && mudancaDesdeTentativa(mensagem, contato.telefone)) return falharSemChamar('CONTATO_ALTERADO')
+      }
       const agora = opcoes.agora?.() ?? instante
       // A aprovação e a exceção de confirmação de saída só foram persistidas pelo servidor.
       const regra = await podeEnviar(tx, { espacoId, papel: mensagem.urgenteAprovada ? 'dono' : undefined },
@@ -285,7 +350,7 @@ export function criarExecutoresEnvioApi(opcoes: {
         await tx.update(mensagens).set({ agendadaPara: new Date(regra.para), motivoRegra: regra.motivo }).where(naFila)
         await enfileirarTarefaNoBanco(tx, espacoId, { tipo: TIPO_TAREFA_ENVIAR_API,
           chaveIdempotencia: `comunicacao:adiar:${mensagem.id}:${agora.toISOString()}`,
-          dados: { mensagemId: mensagem.id }, proximaTentativaEm: new Date(regra.para) }, agora)
+          dados: dados.data, proximaTentativaEm: new Date(regra.para) }, agora)
         return
       }
       if (regra.decisao === 'so_assistido') {
@@ -333,7 +398,7 @@ export function criarExecutoresEnvioApi(opcoes: {
         const resultado = await envio.enviar({
           destinoE164: mensagem.telefone,
           conteudo,
-          referencia: mensagem.id,
+          referencia: dados.data.referencia ?? mensagem.id,
         })
         return async (txResultado) => {
           // Um aviso da Meta pode ter chegado antes daqui: a situação só muda se ainda estiver em aberto.
@@ -395,7 +460,11 @@ export async function registrarSituacaoEnvioApi(aviso: {
         or(
           eq(mensagens.resumoExterno, aviso.resumoExterno),
           // A referência só serve enquanto o identificador da Meta não foi gravado.
-          aviso.referencia ? and(isNull(mensagens.resumoExterno), eq(mensagens.id, aviso.referencia)) : undefined,
+          aviso.referencia ? and(isNull(mensagens.resumoExterno), sql`
+            coalesce((select t.dados->>'referencia' from public.tarefas t
+              where t.espaco_id = ${mensagens.espacoId}
+                and t.chave_idempotencia = 'comunicacao:enviar_api:' || ${mensagens.id}::text),
+              ${mensagens.id}::text) = ${aviso.referencia}`) : undefined,
         ),
       ),
     )

@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import {
-  listarTarefasDesistiramSistemaNoBanco,
+  listarFalhasResumoNoBanco,
   type TarefaDesistidaResumo,
 } from '../blocos/automacoes/index.ts'
 import { alertasOperacao, gerarId } from '../blocos/nucleo/index.ts'
@@ -119,7 +119,7 @@ export async function executarResumoFalhasRotinasNoBanco<Tx extends ExecutorSql>
   }
 
   const tarefasDesistidas = await comTransacaoSistemaSemEspacoNoBanco(db, (tx) =>
-    listarTarefasDesistiramSistemaNoBanco(tx, 200),
+    listarFalhasResumoNoBanco(tx),
   )
   resumo.tarefasDesistidas = tarefasDesistidas.length
 

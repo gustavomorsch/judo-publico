@@ -173,23 +173,25 @@ export function montarConteudoEmailFalhasRotinas(opcoes: {
   const diaBr = formatarDiaIsoParaBr(opcoes.diaReferencia)
   const total = opcoes.itens.length
   const prefixoAssunto = opcoes.simulacao ? '[SIMULAÇÃO DE TESTE] ' : ''
-  const assunto = `${prefixoAssunto}Tarefas em desistiu em ${diaBr}: ${total}`
+  const incluiEnvio = opcoes.itens.some((item) => item.tipo === 'automacoes.envio')
+  const assunto = incluiEnvio ? `${prefixoAssunto}Falhas de automações e rotinas em ${diaBr}: ${total}` : `${prefixoAssunto}Tarefas em desistiu em ${diaBr}: ${total}`
   const avisoSimulacao = opcoes.simulacao
     ? 'AVISO: este e-mail foi gerado em ambiente de teste.\n\n'
     : ''
 
   const blocosItens = opcoes.itens.map((item) =>
     [
-      `- Espaço: ${item.espacoNome} (ID: ${item.espacoId})`,
+      item.tipo.startsWith('automacoes.') || item.tipo === 'comunicacao.enviar_api' ? `- Espaço ID: ${item.espacoId}` : `- Espaço: ${item.espacoNome} (ID: ${item.espacoId})`,
       `  Rotina: ${item.rotinaNome} (${item.tipo})`,
       `  Erro: ${item.ultimoErro}`,
-      `  Tarefa ID: ${item.id}`,
+      item.tipo === 'automacoes.envio' ? `  Execução ID: ${item.id}` : `  Tarefa ID: ${item.id}`,
       `  Tentativas: ${item.tentativas}`,
       `  Momento: ${item.momentoFormatado}`,
     ].join('\n'),
   )
 
   const texto = [
+    incluiEnvio ? `${avisoSimulacao}Falhas em aberto em ${diaBr}. Confira os envios no registro de automações de cada espaço.` :
     `${avisoSimulacao}Resumo diário das tarefas atualmente em "desistiu" em ${diaBr} (inclui pendências abertas de dias anteriores):`,
     '',
     ...blocosItens,

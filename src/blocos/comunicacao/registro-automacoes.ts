@@ -11,6 +11,6 @@ export async function listarMensagensDoRegistroNoBanco(
   if (ids.length === 0) return []
   return tx.select({
     id: mensagens.id, pessoaId: mensagens.pessoaId,
-    situacao: mensagens.situacao, canal: mensagens.canal,
+    situacao: mensagens.situacao, canal: mensagens.canal, falhaCodigo: mensagens.falhaCodigo,
   }).from(mensagens).where(and(eq(mensagens.espacoId, espacoId), inArray(mensagens.id, [...new Set(ids)])))
 }

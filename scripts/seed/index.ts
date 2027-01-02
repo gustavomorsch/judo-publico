@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { seedAgenda } from './agenda.ts'
 import { seedAtendimento } from './atendimento.ts'
-import { seedAutomacoes } from './automacoes.ts'
+import { seedAutomacoes, semearFalhasAutomacoes } from './automacoes.ts'
 import { seedComunicacao } from './comunicacao.ts'
 import { seedDinheiro } from './dinheiro.ts'
 import { seedDocumentos } from './documentos.ts'
@@ -140,5 +140,6 @@ export async function semearEspacosDemo(db: DbInsercao, opcoes: OpcoesSeedDemo =
         await bloco.semearDepois(txInsercao, contexto)
       }
     }
+    if (opcoes.falhasAutomacoes) await semearFalhasAutomacoes(txInsercao, contexto.agora)
   })
 }

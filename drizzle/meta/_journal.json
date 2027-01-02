@@ -1205,6 +1205,13 @@
       "when": 1798588196898,
       "tag": "0171_retencao_cuidado_ret1",
       "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1798742268513,
+      "tag": "0172_falhas_automacoes",
+      "breakpoints": true
     }
   ]
 }
